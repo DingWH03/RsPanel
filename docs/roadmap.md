@@ -1,0 +1,105 @@
+# 路线图与活跃任务
+
+本文是 rspanel **唯一活跃计划入口**：记录未完成的里程碑、功能范围、工程任务与缺陷。已完成并通过验收的能力移入 [features.md](features.md) 并从此处移除；历史过程摘要归档到 `docs/archive/`（首次归档时创建）。
+
+- 编号规则：新增任务使用下一个 `ISSUE-NNN`，历史编号不复用。
+- 状态：`todo` / `in-progress` / `blocked` / `review`（验收中）。
+- 优先级：`P0`（安全/基础阻塞）、`P1`（v0.1 必需）、`P2`（增强/后续）。
+- 当前基线：v0.1.0 文档基线（M0），尚无业务代码。
+
+## 1. 里程碑
+
+| 里程碑 | 目标 | 状态 |
+|--------|------|------|
+| M0 文档基线 | 产品/架构/详细设计/模块/协议/数据模型/安全/ADR/路线/用户文档基线，仓库初始化 | review（本文档提交后待维护者确认） |
+| M1 基础骨架 | Cargo workspace、核心契约、三后端存储与迁移、server/agent UDS 握手、认证/RBAC/setup、审计基础设施、前端壳与 OpenAPI 生成、CI 门禁 | todo |
+| M2 主机与终端/文件 | 主机监控与历史、进程/systemd 服务、Web 终端（PTY+WS）、文件管理/上传下载/归档、前端页面 | todo |
+| M3 容器与应用商店 | Docker 管理、Compose stack、应用模板与目录、内置模板、前端页面 | todo |
+| M4 网站/数据库/安全 | Nginx/OpenResty 站点与 ACME、数据库引擎管理、防火墙/SSH 加固/fail2ban/基线、前端页面 | todo |
+| M5 告警/插件/打包 | 告警规则与 SMTP/Webhook、审计导出/保留、WASM 插件宿主 MVP、deb/rpm/pacman 与 systemd 打包、release 草稿流程 | todo |
+| M6 v0.1 硬化与发布 | 安全审查、跨发行版/架构矩阵验证、性能基准、文档收口、CHANGELOG/发布 | todo |
+
+依赖关系：M1 →（M2、M3、M4 可部分并行）→ M5 → M6；M5 插件与打包可在 M2–M4 期间并行准备。
+
+## 2. 活跃任务
+
+### M1 基础骨架
+
+| ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
+|----|------|--------|------|------|----------|
+| ISSUE-001 | 初始化 Cargo workspace、前端工程与 CI 门禁 | P1 | todo | 工程 | 按架构 §3 建立 crate 骨架、依赖方向检查；web/ Vite+React+TS 可构建；fmt/clippy/test/lint/typecheck/build/文档链接/deny 门禁运行 |
+| ISSUE-002 | 实现核心契约与配置加载 | P1 | todo | core-contracts | ID/时间/权限/错误/ProblemDetails/配置结构 + 未知字段拒绝；黄金样例测试通过；OpenAPI 导出链路可运行 |
+| ISSUE-003 | 三后端存储层与迁移基线 | P1 | todo | storage | 仓储 trait + SQLite/PostgreSQL/MySQL 迁移与核心表（用户/角色/会话/settings/secrets/audit/jobs）；空库与升级迁移测试通过 |
+| ISSUE-004 | Server↔Agent UDS 通信与能力框架 | P1 | todo | server/agent | UDS 权限与 SO_PEERCRED 校验；JSON-RPC/SSE/文件流/WS 通道骨架；健康检查与能力发现；错误映射；契约测试 |
+| ISSUE-005 | 初始化、认证、会话、TOTP、RBAC、API Token | P1 | todo | users-rbac | setup token 全流程；登录/登出/限速/CSRF/会话；TOTP+恢复码；内置角色与权限矩阵；Token scope/撤销；审计与测试 |
+| ISSUE-006 | 前端壳、OpenAPI 生成与认证页面 | P1 | todo | frontend/server | 路由/布局/主题/i18n；生成类型客户端；setup/login/个人设置/用户角色页面；SSE/Job hooks 基础；门禁通过 |
+| ISSUE-007 | 审计服务与通用 Job 调度器 | P1 | todo | server/audit | 审计记录/查询/脱敏；Job 状态机/并发限额/取消/恢复/日志截断；SSE 网关（主题权限过滤/心跳/重放/溢出）与测试 |
+
+### M2 主机、终端与文件
+
+| ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
+|----|------|--------|------|------|----------|
+| ISSUE-008 | 主机信息、指标采集与历史存储 | P1 | todo | host-monitoring | `/proc` 等采集、首采样处理、SSE 推送、rollup 持久化与清理、查询降采样；开销与准确度验证 |
+| ISSUE-009 | 进程与 systemd 服务管理 | P1 | todo | host-monitoring | 进程分页/排序/结束确认；服务列表/启停/日志；参数校验与命令注入测试；审计；前端页面 |
+| ISSUE-010 | Web 终端（PTY + WS） | P1 | todo | terminal-files | 终端会话创建/WS 双向/resize/关闭/超时/并发上限/清理；权限/Origin/审计；xterm.js 页面与端到端测试 |
+| ISSUE-011 | 文件管理与流式传输 | P1 | todo | terminal-files | 路径安全（openat2/cap-std 策略）、列表/读写/原子写冲突/上传下载/重命名删除/归档/权限；攻击用例测试；前端页面 |
+
+### M3 容器与应用商店
+
+| ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
+|----|------|--------|------|------|----------|
+| ISSUE-012 | Docker 引擎探测与安装引导、容器/镜像/网络/卷管理 | P1 | todo | containers-apps | 能力探测与引导安装 Job；容器列表/操作/日志/统计/exec；镜像/网络/卷；确认与审计；测试 |
+| ISSUE-013 | Compose Stack 与声明式应用商店 | P1 | todo | containers-apps | 受管 stack 目录、compose 校验/apply/up/down/logs；模板 manifest/变量 schema/渲染安全/升级/卸载数据保留；内置模板 2–3 个；前端页面 |
+
+### M4 网站、数据库与安全
+
+| ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
+|----|------|--------|------|------|----------|
+| ISSUE-014 | 网站与反向代理（Nginx/OpenResty 配置生命周期） | P1 | todo | sites-proxy | 后端探测/安装引导；站点 CRUD + apply（校验/备份/替换/reload/健康检查/回滚）；漂移检测；日志尾部；前端页面 |
+| ISSUE-015 | 证书管理与 ACME HTTP-01 | P1 | todo | sites-proxy | 证书上传解析/匹配/存储；ACME 账户/签发/续期（含 staging 测试）；绑定站点与自动续期检查；测试 |
+| ISSUE-016 | 数据库引擎管理（MySQL/PostgreSQL/Redis） | P1 | todo | databases | 能力探测/安装 Job/纳管/启停；数据库/用户/授权/密码管理（无明文泄露路径）；连通性测试；前端页面；三发行版适配验证 |
+| ISSUE-017 | 防火墙、SSH 加固确认窗口、fail2ban 与安全基线 | P1 | todo | security-firewall | UFW/firewalld 规则抽象/apply/回滚；SSH 白名单配置+延迟确认自动回滚（Agent 本地定时器）；fail2ban；基线检查；前端页面 |
+
+### M5 告警、插件、打包
+
+| ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
+|----|------|--------|------|------|----------|
+| ISSUE-018 | 告警规则评估与通知通道 | P1 | todo | audit-alerts | metric/event/cert_expiry/agent_offline 规则；冷却/恢复/去重；SMTP 与 Webhook（HMAC/重试/SSRF 防护）；测试发送；前端页面 |
+| ISSUE-019 | 审计导出与保留策略清理 | P1 | todo | audit-alerts | 筛选/导出（CSV/NDJSON）/大小限制；分批清理任务；保留配置；测试 |
+| ISSUE-020 | WASM 插件宿主 MVP 与示例插件 | P1 | todo | plugin-system | wasmtime Component 加载/manifest/权限/签名校验/KV/http/notify/capability 代理/限额；安装启停升级卸载；UI iframe 桥；示例插件端到端；前端页面 |
+| ISSUE-021 | 打包（deb/rpm/pacman）、systemd 与安装初始化 | P1 | todo | packaging | 三格式包构建（x86_64/arm64 矩阵）、sysusers/tmpfiles、服务单元、setup-token/初始化、升级/卸载冒烟；文档/用户手册安装章节 |
+| ISSUE-022 | 发布工具链与诊断命令 | P2 | todo | release/ctl | set-version/check-version、CHANGELOG/版本一致性检查、`rspanel-ctl doctor`、产物校验和与发布草稿流程 |
+
+### M6 硬化与发布
+
+| ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
+|----|------|--------|------|------|----------|
+| ISSUE-023 | 安全审查与攻击面测试 | P0 | todo | security | 按 security-model §4 执行认证/权限/路径/命令/归档/插件/SSRF/默认配置审查与修复闭环；记录证据 |
+| ISSUE-024 | 发行版/架构集成矩阵与 E2E | P1 | todo | testing | 在 Debian/Ubuntu、Fedora 系、Arch（x86_64/arm64）systemd 环境验证安装/升级与模块黄金路径；记录未覆盖项 |
+| ISSUE-025 | 性能基准与资源预算验证 | P1 | todo | performance | 按 performance §7 执行并记录结果；超出预算项优化或记录风险 |
+| ISSUE-026 | 文档收口、用户手册与 v0.1 发布 | P1 | todo | docs/release | features/roadmap/CHANGELOG/模块文档/用户手册中英同步；发布检查清单；产物与 Release notes（需用户授权发布） |
+
+## 3. v0.2 及以后（预留，不纳入 v0.1 验收）
+
+- **计划任务与备份**（[scheduler-backup.md](modules/scheduler-backup.md)）：Cron 调度器、备份策略/存储（本地/S3/WebDAV）、恢复、保留策略、面板数据库/配置备份；新增权限 `scheduler:*`/`backups:*`。
+- **PHP-FPM 运行环境**与站点类型；伪静态模板。
+- 数据库备份恢复、参数/慢查询/远程数据库纳管；Redis ACL。
+- ACME DNS-01、证书导出/备份；站点自定义片段（带校验）。
+- 插件 SDK/CLI、插件仓库/签名信任根、更多 host ABI 与事件订阅；独立插件进程评估。
+- 多节点 Agent（mTLS 传输、`hosts` 多行、节点选择 UI）；批量操作与节点分组。
+- 通知通道扩展（钉钉/企微/Telegram 等）、告警静默/维护窗口/分组、通知模板。
+- 容器：Podman 适配、registry 凭据/镜像加速、应用模板升级迁移动作、日志实时流。
+- 系统更新管理、SELinux/AppArmor 状态、nftables 后端、SSH 公钥管理。
+- OIDC/SSO、Passkey、资源级细粒度权限；审计转发/哈希链；Prometheus 指标导出。
+- 国际化更多语言、移动端适配优化、无障碍审计。
+
+## 4. 已知风险与待决事项（汇总）
+
+| 事项 | 说明 | 处理 |
+|------|------|------|
+| Agent 以 root 运行 | 最大攻击面；server 被攻陷仍可调用白名单能力 | 能力白名单/参数校验/审计/安全测试；见 [security-model.md](security-model.md) §5 |
+| WASM 插件同进程 | wasmtime 沙箱依赖；资源隔离需充分测试 | 严格 host ABI/限额/自动禁用；后续评估独立进程 |
+| 跨发行版差异 | 包名/服务/配置路径差异 | 能力探测 + 适配层 + 矩阵验证（ISSUE-024） |
+| 三数据库后端复杂度 | SQL 方言/迁移/测试成本 | 逻辑模型统一 + 三套迁移 + CI 矩阵 |
+| 文档与实现同步 | 文档驱动容易漂移 | 契约测试 + PR 清单 + ISSUE-023/026 收口检查 |
+| 用户手册实现前为规划稿 | 安装/界面在实现后可能调整 | 实现阶段同步更新中英用户手册 |

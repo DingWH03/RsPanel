@@ -1,0 +1,81 @@
+# 发布流程
+
+本文定义 rspanel 的版本策略、分支/tag 流程、构建产物（deb/rpm/pacman）、签名现状、发布检查清单与升级/回滚约定。版本号唯一来源为仓库根目录 [`VERSION`](../VERSION)（同步于 Cargo workspace 与 `web/package.json`）。
+
+> 当前为文档基线阶段，尚未建立发布流水线；以下为 M5/M6 目标约定，工具落地后更新具体命令。
+
+## 1. 版本与分支
+
+- **版本号**：Semantic Versioning；0.x 阶段 minor 表示功能迭代，patch 表示修复/安全更新；预发布用 `-rc.N`。发布版本写入 `VERSION`、`Cargo.toml`、`web/package.json` 与 `CHANGELOG.md`（脚本 `scripts/set-version.sh` 在 M1 提供并校验一致）。
+- **分支模型**：
+  - `develop`：日常集成（默认分支），所有功能/修复/文档经 PR 合入。
+  - `RC`：发布候选分支，由 `develop` 的 promotion PR 同步；在 RC 上完成发布验证与修复（修复需同时回合 develop）。
+  - `master`：稳定发布分支，由 `RC` 的 promotion PR 同步；仅接受经发布验证的提交。
+  - 发布时在 `master` 上打 tag `vX.Y.Z` 并触发/执行发布；三分支发布后 tree 应一致（可用 `git rev-parse <ref>^{tree}` 校验）。
+- **禁止**：未经维护者明确指令不打 tag、不推送、不创建 Release；不在已发布 tag 上重写历史。
+
+## 2. 发布产物
+
+| 产物 | 说明 |
+|------|------|
+| `rspanel_<version>_<arch>.deb` | Debian/Ubuntu（amd64/arm64），包含二进制、systemd units、sysusers/tmpfiles 配置、默认配置模板、前端静态资源（内嵌或 `/usr/share/rspanel/web`） |
+| `rspanel-<version>-<rel>.<arch>.rpm` | Fedora/RHEL 系（x86_64/aarch64） |
+| `rspanel-<version>-<rel>-<arch>.pkg.tar.zst` | Arch Linux（x86_64/aarch64） |
+| `rspanel-<version>-linux-<arch>.tar.gz` | 便携二进制包（可选） |
+| `SHA256SUMS` | 所有产物校验和 |
+| `SHA256SUMS.asc`（规划） | GPG 签名（见 §3） |
+| Release notes | 从 CHANGELOG 精简生成，包含升级/迁移注意事项与已知问题 |
+
+包内路径约定（详见 [deployment.md](deployment.md)）：
+
+- 二进制：`/usr/bin/rspanel-server`、`/usr/bin/rspanel-agent`、`/usr/bin/rspanel-ctl`
+- 配置模板：`/etc/rspanel/server.toml.example`、`/etc/rspanel/agent.toml.example`（不覆盖已有用户配置）
+- 状态目录：`/var/lib/rspanel/server`、`/var/lib/rspanel/agent`（由 tmpfiles 创建，属主 `rspanel`）
+- 运行时目录：`/run/rspanel`（tmpfiles；agent 创建 socket）
+- systemd 单元：`rspanel-agent.service`、`rspanel-server.service`
+- 用户/组：`rspanel:rspanel`（sysusers 创建）
+
+## 3. 签名与信任现状
+
+- 产物必须提供 `SHA256SUMS`；GPG 签名、仓库签名与上游发行版仓维护（PPA/COPR/AUR）在首个稳定发布前评估，当前文档标记为**待配置**，发布说明中如实标注签名状态。
+- 插件/应用源签名信任根与发布签名体系独立，在插件/应用商店功能中定义（v0.1 插件支持可选签名校验）。
+
+## 4. 打包要求
+
+- 构建可复现：锁定 Rust toolchain（stable 快照于 CI 镜像/日期记录）、Cargo.lock、pnpm-lock.yaml、Node 版本；产物包含构建信息（`--version` 输出 git commit/构建时间/目标三元组）。
+- 安装脚本（postinst 等）：创建用户/组（sysusers）、目录权限、不覆盖已有配置；默认**不自动启动**服务还是启用？**约定**：安装后启用并启动 `rspanel-agent`/`rspanel-server`（首次访问会引导 setup token），但若检测到管理员未生成 setup token，服务启动本身安全；管理员随后执行 `rspanel-ctl setup-token`。卸载保留 `/var/lib/rspanel` 与 `/etc/rspanel` 数据与配置（purge 时提示或显式删除）。
+- 升级：停止/重启服务顺序由包脚本处理（先 agent 后 server 启动；升级后重启两者）；数据库迁移在 server 启动时自动执行（保持向后兼容）；失败时保留旧二进制在包管理器缓存便于回滚。
+- 包内容检查脚本：列出文件清单、权限（配置文件 0640/0600、socket 由运行时创建）、systemd 单元语法（`systemd-analyze verify`）、在干净容器中安装/卸载冒烟测试。
+
+## 5. 发布前检查清单
+
+- [ ] `VERSION`、`Cargo.toml`、`web/package.json`、`CHANGELOG.md` 版本一致；CHANGELOG 面向用户、简洁、无内部路径/密钥。
+- [ ] 质量门禁全部通过：Rust fmt/clippy/test/doc/deny；前端 lint/typecheck/test/build；OpenAPI 与生成类型无漂移；文档链接检查。
+- [ ] 三数据库后端迁移/集成测试通过（SQLite 必须；PG/MySQL 至少 CI 通过并记录）。
+- [ ] 目标发行版/架构安装与升级冒烟测试通过（矩阵中最低要求已覆盖，未覆盖项在发布说明注明）。
+- [ ] 安全清单复核：认证/CSRF/权限/Agent UDS/路径/命令/归档/插件/SSRF/默认配置；依赖漏洞无未处理高危项。
+- [ ] `features.md` 已更新本版本新增/变更能力；`roadmap.md` 已移除已完成项；ADR 与模块文档同步；用户文档（中英）同步关键行为变化。
+- [ ] 默认配置、systemd 单元、打包脚本与文档一致；`rspanel-ctl doctor`（诊断）可用。
+- [ ] 产物构建、校验和生成；在干净环境完成安装→初始化→黄金路径冒烟→卸载/升级验证。
+- [ ] Release notes 与已知问题/未验证平台如实列出。
+
+## 6. 发布步骤（目标流程）
+
+1. 在 `develop` 完成版本号与 CHANGELOG 更新（`chore(release): 发布 vX.Y.Z 准备`），提交并验证门禁。
+2. 创建 `develop → RC` promotion PR 并合并；在 RC 上完成发布验证与必要修复（同步回 develop）。
+3. 创建 `RC → master` promotion PR 并合并；确认三分支 tree 一致。
+4. 在 `master` 打 annotated tag `vX.Y.Z`（签名 tag 在签名体系配置后启用），触发发布构建或本地构建产物。
+5. 校验产物与 SHA256SUMS，执行干净环境安装/升级冒烟。
+6. 创建 GitHub Release，附 Release notes 与产物；若仓库尚未创建/推送需先获得维护者明确授权。
+7. 发布后：如发现严重问题，发布 patch 版本 `X.Y.Z+1`；撤回/警示流程与旧版本支持策略在发布说明记录。
+
+## 7. 回滚与兼容
+
+- **应用回滚**：重新安装上一版本包；元数据迁移保持向后兼容一个版本周期（扩展-收缩），旧版本可在新 schema 上运行；配置模板新增字段带默认值。
+- **数据备份**：发布前提醒用户备份 `/var/lib/rspanel`（尤其主密钥与元数据库）；跨大版本升级按发布说明操作。
+- **协议兼容**：Agent 协议/插件 ABI 破坏性变更需提升主版本并新增 ADR；server 与 agent 同包发布，升级时同步重启。
+
+## 8. 版本支持
+
+- v0.x 阶段：最新 minor 获得功能与安全修复；上一 minor 在必要范围内接受安全修复（视资源）；更旧版本建议升级。
+- 安全修复发布遵循 [../SECURITY.md](../SECURITY.md) 的披露协调流程。

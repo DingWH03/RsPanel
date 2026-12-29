@@ -1,0 +1,34 @@
+# rspanel User Guide
+
+> **Document status: v0.1 planning baseline.** rspanel has not been implemented yet; this guide describes the intended v0.1 behavior and will be updated as each module is implemented and accepted. Defaults and commands may change before release.
+
+rspanel is a self-hosted Linux server operations panel: monitor the host, open a terminal and manage files, deploy websites and reverse proxies, run databases, manage containers and an app store, configure firewall/SSH security, and control users, roles, audit and alerts from a browser.
+
+## Guide index
+
+| Topic | Document |
+|-------|----------|
+| Install, initial setup, upgrade and uninstall | [install.md](install.md) |
+| First login, dashboard and common tasks | [getting-started.md](getting-started.md) |
+| Settings, ports, reverse proxy and database backend | [configuration.md](configuration.md) |
+| Users, roles, 2FA, API tokens and permission model | [permissions.md](permissions.md) |
+| FAQ, troubleshooting, recovery and known limitations | [troubleshooting.md](troubleshooting.md) |
+
+## Supported platforms (v0.1 target)
+
+| Distribution family | Package | Package manager |
+|---------------------|---------|-----------------|
+| Debian / Ubuntu | `.deb` | apt |
+| Fedora / RHEL family | `.rpm` | dnf |
+| Arch Linux | `.pkg.tar.zst` | pacman |
+
+- Architectures: x86_64 and arm64.
+- Requires systemd. Other init systems are not supported in v0.1.
+- See [install.md](install.md) for the validated matrix; platforms not tested are stated explicitly in release notes.
+
+## Documentation languages
+
+- English: this guide (`docs/user-guide/`).
+- 简体中文：[docs/user-guide/zh-CN/README.md](zh-CN/README.md).
+
+Engineering, architecture and security documentation lives in [../README.md](../README.md); contributions are described in [../../CONTRIBUTING.md](../../CONTRIBUTING.md).

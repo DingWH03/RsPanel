@@ -1,0 +1,156 @@
+# 核心契约模块（rspanel-core / rspanel-proto）
+
+## 1. 职责与边界
+
+- **rspanel-core**：纯领域模型与策略，无 I/O、无 tokio/axum/sqlx 依赖。包含：ID/时间工具（UUID v7、UTC ms）、领域枚举（Job 状态、角色、权限常量、错误码分类）、配置结构（`server.toml`/`agent.toml` 强类型映射）、共享值对象（分页、排序、SecretRef 等）。
+- **rspanel-proto**：线协议模型。包含：浏览器 API DTO（serde + utoipa `ToSchema`）、Agent JSON-RPC 请求/响应/事件模型、SSE 事件信封、插件 manifest 与 host ABI 请求/响应结构、错误结构（Problem Details / JSON-RPC Error）。不包含业务逻辑与数据库访问。
+- **不负责**：持久化（`rspanel-storage`）、HTTP 路由与中间件（`rspanel-server`）、特权系统调用（Agent 领域 crate）、前端组件。
+
+## 2. 关键设计
+
+### 2.1 ID 与时间
+
+- 所有实体 ID 使用 UUID v7 字符串（`Id::now_v7()` 辅助）；API 与存储格式一致，小写带连字符。
+- 持久化与内部时间为 UTC epoch 毫秒 `i64`；`rspanel-proto` 提供 `TimestampMs` 序列化为 RFC 3339（毫秒）并在反序列化校验范围。
+- 请求 ID 同样为 UUID v7，由中间件生成/接受合法 `X-Request-Id`。
+
+### 2.2 权限常量
+
+`rspanel-core::permissions` 定义常量与解析/校验，禁止在业务代码中硬编码字符串：
+
+```text
+host:read, host:manage
+terminal:use
+files:read, files:write
+sites:read, sites:manage
+databases:read, databases:manage
+containers:read, containers:manage
+apps:read, apps:manage
+security:read, security:manage
+users:read, users:manage
+audit:read
+alerts:read, alerts:manage
+plugins:read, plugins:manage
+settings:read, settings:manage
+secrets:reveal
+scheduler:read, scheduler:manage        # v0.2 预留
+backups:read, backups:manage            # v0.2 预留
+*                                        # 仅 super_admin 内置角色使用
+```
+
+- 权限集合匹配：`*` 匹配全部；`resource:*` 可选简写解析为 read+manage（文档统一列完整字符串）。
+- 角色、权限字符串与中文/英文展示名由前端映射（稳定 key）。
+
+### 2.3 领域枚举与错误
+
+- Job 状态：`queued / running / cancelling / succeeded / failed / cancelled`；Job kind 常量集中定义（如 `sites.apply`、`apps.install`、`databases.install`、`pkg.install`）。
+- 浏览器 API 错误：`ProblemDetails { type_uri, title, status, detail, code, request_id, errors[] }`；`ApiError` 内部枚举映射到稳定 `code` 与 HTTP 状态（实现集中映射，禁止散落 `StatusCode::INTERNAL_SERVER_ERROR` 硬编码）。
+- Agent RPC 错误：`RpcError { code, message, data: { code, details? } }`；错误码表见 [protocols.md](../protocols.md) §4.3。
+- 错误消息不含内部路径/SQL/密钥；`details` 仅放结构化、可展示的安全字段（字段名、行号、限制值等）。
+
+### 2.4 配置结构
+
+**`server.toml`（示例）**
+
+```toml
+[server]
+bind = "127.0.0.1:7080"
+public_url = "https://panel.example.com"   # 可选，用于生成链接
+trusted_proxies = ["127.0.0.1/32"]         # 可信反代，启用后信任 X-Forwarded-*（仅取最后一跳）
+
+[database]
+url = "sqlite:///var/lib/rspanel/server/rspanel.db"  # 或 postgres://... / mysql://...
+max_connections = 8
+run_migrations = true
+
+[agent]
+socket = "/run/rspanel/agent.sock"
+request_timeout_ms = 10000
+
+[secrets]
+master_key_file = "/var/lib/rspanel/server/master.key"
+
+[security]
+session_idle_minutes = 120
+session_absolute_hours = 24
+setup_token_ttl_hours = 24
+cookie_secure = "auto"        # auto（按 public_url / trusted proxy）/ always / never
+
+[retention]
+audit_days = 180
+job_days = 30
+job_log_days = 14
+metric_1m_days = 7
+metric_5m_days = 30
+
+[plugin]
+enabled = true
+max_memory_mb = 64
+max_execution_ms = 5000
+
+[telemetry]
+log_level = "info"
+```
+
+**`agent.toml`（示例）**
+
+```toml
+[socket]
+path = "/run/rspanel/agent.sock"
+allowed_uid = 0            # 0 表示自动解析 rspanel 系统用户 UID；也可显式写 UID 或用户名
+mode = "0660"
+
+[host]
+metric_sample_interval_ms = 1000
+ring_buffer_seconds = 60
+
+[terminal]
+default_shell = ""          # 空则取 root 用户默认 shell
+idle_timeout_minutes = 30
+max_session_hours = 8
+max_sessions_per_user = 5
+
+[files]
+managed_root_mode = "host"  # host: 允许经权限校验的宿主路径；chroot 模式留待后续
+max_edit_bytes = 2097152
+max_upload_bytes = 2147483648
+
+[sites]
+managed_include_dir = ""    # 空则按探测到的 Web 服务器配置决定
+cert_dir = "/etc/rspanel/certs"
+
+[security]
+ssh_confirm_window_secs = 60
+
+[log]
+level = "info"
+```
+
+- 配置加载：`figment`/`config` 等库或自定义 serde 加载；未知字段默认拒绝（`deny_unknown_fields`），避免拼写错误导致不安全默认；路径类配置必须为绝对路径（测试/开发可用显式 `--config` 临时文件）。
+- 环境变量覆盖前缀：`RSPANEL_SERVER__...` / `RSPANEL_AGENT__...`（双下划线表示嵌套）；仅用于部署便利，文档示例注明敏感值优先通过文件权限保护而非明文 env。
+
+### 2.5 分页与查询类型
+
+`PageQuery { limit: Option<u32>, cursor: Option<String> }`（默认 20，上限 100）；`Page<T> { items: Vec<T>, next_cursor: Option<String> }`；`Cursor` 编解码集中在 `rspanel-proto`/`rspanel-server`，客户端不解析。
+
+## 3. 接口与产出
+
+- 导出 OpenAPI：`rspanel-proto` 的 DTO 均标注 `utoipa::ToSchema`；`rspanel-ctl export-openapi` 汇总生成 `docs/api/openapi.json`。
+- 契约测试：序列化/反序列化 golden 样例（时间格式、Problem Details、JSON-RPC 信封、事件信封、插件 manifest）。
+- 后端配置解析单元测试：合法示例、未知字段拒绝、非法路径、环境变量覆盖。
+
+## 4. 权限与审计
+
+- 本模块不直接处理请求；权限常量被 server/agent 共同引用。新增权限必须同步 [users-rbac.md](users-rbac.md)、[security-model.md](../security-model.md) 与测试。
+- 新增错误码必须同步 [api/README.md](../api/README.md) 或 [protocols.md](../protocols.md)。
+
+## 5. 验收要点
+
+- `cargo test -p rspanel-core -p rspanel-proto` 覆盖 ID/时间/权限匹配/配置解析/DTO golden 样例。
+- 任何 crate 若需要新的跨模块类型，先放入 `rspanel-proto` 再使用；不存在重复定义。
+- 配置示例与文档一致；未知字段拒绝测试通过。
+
+## 6. 后续
+
+- 插件 WIT 生成绑定（`wasmtime::component::bindgen!`）类型与 `rspanel-proto` 的关系在 M6 细化。
+- 配置 schema 迁移/兼容策略（版本字段）随首个发布版本补充。
