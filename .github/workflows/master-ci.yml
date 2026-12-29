@@ -60,3 +60,5 @@ jobs:
             *) echo "verify-packages failed or cancelled: ${{ needs.verify-packages.result }}" >&2; exit 1 ;;
           esac
           echo "Master CI gate passed"
+
+# RsPanel workflow

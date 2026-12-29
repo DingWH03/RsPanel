@@ -114,3 +114,5 @@ jobs:
           name: rspanel-${{ matrix.arch }}
           path: dist/*
           if-no-files-found: error
+
+# RsPanel workflow

@@ -90,3 +90,5 @@ jobs:
         if: hashFiles('web/scripts/generate-api.mjs') != '' && hashFiles('web/package.json') != ''
         working-directory: web
         run: pnpm run generate-api -- --check
+
+# RsPanel workflow
