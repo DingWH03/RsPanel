@@ -1,0 +1,1125 @@
+//! Metadata storage for RsPanel. Uses sqlx Any drivers so SQLite (default),
+//! PostgreSQL and MySQL can be selected through `[database].url`.
+use rspanel_core::ids::now_ms;
+use rspanel_core::permissions as perms;
+use serde::{Deserialize, Serialize};
+use sqlx::any::{AnyPoolOptions, install_default_drivers};
+use sqlx::{AnyPool, Row};
+use std::path::Path;
+use std::sync::OnceLock;
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum StorageError {
+    #[error("database error: {0}")]
+    Sqlx(#[from] sqlx::Error),
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("unsupported database backend: {0}")]
+    Unsupported(String),
+    #[error("invalid data: {0}")]
+    Invalid(String),
+}
+
+pub type Result<T> = std::result::Result<T, StorageError>;
+
+fn init_drivers() {
+    static ONCE: OnceLock<()> = OnceLock::new();
+    ONCE.get_or_init(install_default_drivers);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DbKind {
+    Sqlite,
+    Postgres,
+    MySql,
+}
+
+impl DbKind {
+    fn from_url(url: &str) -> Result<Self> {
+        if url.starts_with("sqlite:") {
+            Ok(Self::Sqlite)
+        } else if url.starts_with("postgres://") || url.starts_with("postgresql://") {
+            Ok(Self::Postgres)
+        } else if url.starts_with("mysql://") {
+            Ok(Self::MySql)
+        } else {
+            Err(StorageError::Unsupported(
+                url.split(':').next().unwrap_or("").to_string(),
+            ))
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct Store {
+    pool: AnyPool,
+    kind: DbKind,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct UserRow {
+    pub id: String,
+    pub username: String,
+    pub display_name: String,
+    pub email: Option<String>,
+    pub password_hash: String,
+    pub status: String,
+    pub totp_enabled: bool,
+    pub last_login_at: Option<i64>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoleRow {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub built_in: bool,
+    pub permissions: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoleBindingRow {
+    pub role_id: String,
+    pub role_name: String,
+    pub scope_type: String,
+    pub scope_id: String,
+    pub permissions: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SessionRow {
+    pub id: String,
+    pub user_id: String,
+    pub csrf_hash: String,
+    pub created_at: i64,
+    pub last_seen_at: i64,
+    pub expires_at: i64,
+    pub idle_expires_at: i64,
+    pub ip: Option<String>,
+    pub user_agent: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HostRow {
+    pub id: String,
+    pub name: String,
+    pub status: String,
+    pub transport: String,
+    pub os_info: Option<serde_json::Value>,
+    pub agent_version: Option<String>,
+    pub last_seen_at: Option<i64>,
+    pub host_group_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JobRow {
+    pub id: String,
+    pub host_id: String,
+    pub kind: String,
+    pub target_type: Option<String>,
+    pub target_id: Option<String>,
+    pub status: String,
+    pub progress: Option<i64>,
+    pub message: Option<String>,
+    pub result_json: Option<serde_json::Value>,
+    pub error_json: Option<serde_json::Value>,
+    pub created_by: Option<String>,
+    pub created_at: i64,
+    pub started_at: Option<i64>,
+    pub finished_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JobLogRow {
+    pub seq: i64,
+    pub ts: i64,
+    pub stream: String,
+    pub line: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuditRow {
+    pub id: String,
+    pub ts: i64,
+    pub host_id: Option<String>,
+    pub actor_type: String,
+    pub actor_id: Option<String>,
+    pub actor_name: String,
+    pub action: String,
+    pub resource_type: Option<String>,
+    pub resource_id: Option<String>,
+    pub result: String,
+    pub error_code: Option<String>,
+    pub source_ip: Option<String>,
+    pub request_id: Option<String>,
+    pub job_id: Option<String>,
+    pub detail: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SiteRow {
+    pub id: String,
+    pub host_id: String,
+    pub name: String,
+    pub kind: String,
+    pub domains: Vec<String>,
+    pub listen_port: u16,
+    pub root_path: Option<String>,
+    pub upstream: Option<String>,
+    pub ssl_enabled: bool,
+    pub status: String,
+    pub last_error: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AlertRuleRow {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub host_selector: serde_json::Value,
+    pub target: serde_json::Value,
+    pub severity: String,
+    pub channel_ids: Vec<String>,
+    pub cooldown_secs: i64,
+    pub enabled: bool,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AlertChannelRow {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub config: serde_json::Value,
+    pub enabled: bool,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AlertEventRow {
+    pub id: String,
+    pub rule_id: Option<String>,
+    pub host_id: Option<String>,
+    pub fingerprint: String,
+    pub severity: String,
+    pub status: String,
+    pub title: String,
+    pub summary: String,
+    pub started_at: i64,
+    pub resolved_at: Option<i64>,
+    pub notify_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PluginRow {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub status: String,
+    pub signature_status: String,
+    pub permissions: Vec<String>,
+    pub installed_at: i64,
+}
+
+fn parse_bool_i64(v: i64) -> bool {
+    v != 0
+}
+fn json_opt(raw: Option<String>) -> Option<serde_json::Value> {
+    raw.and_then(|s| serde_json::from_str(&s).ok())
+}
+
+impl Store {
+    pub async fn connect(url: &str, max_connections: u32) -> Result<Self> {
+        init_drivers();
+        let kind = DbKind::from_url(url)?;
+        if kind == DbKind::Sqlite {
+            // `sqlite:///abs/path` -> `/abs/path`
+            if let Some(rest) = url.strip_prefix("sqlite://") {
+                let path_part = rest.split('?').next().unwrap_or(rest);
+                let path = Path::new(path_part);
+                if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+                    std::fs::create_dir_all(parent)?;
+                }
+                if !path.exists() {
+                    std::fs::OpenOptions::new()
+                        .create(true)
+                        .write(true)
+                        .truncate(false)
+                        .open(path)?;
+                }
+            }
+        }
+        let pool = AnyPoolOptions::new()
+            .max_connections(max_connections.max(1))
+            .connect(url)
+            .await?;
+        Ok(Self { pool, kind })
+    }
+
+    pub fn kind(&self) -> DbKind {
+        self.kind
+    }
+
+    pub async fn ping(&self) -> Result<()> {
+        sqlx::query("SELECT 1").execute(&self.pool).await?;
+        Ok(())
+    }
+
+    pub async fn migrate(&self) -> Result<()> {
+        let sql: &str = match self.kind {
+            DbKind::Sqlite => include_str!("../migrations/sqlite/0001_init.sql"),
+            DbKind::Postgres => include_str!("../migrations/postgres/0001_init.sql"),
+            DbKind::MySql => include_str!("../migrations/mysql/0001_init.sql"),
+        };
+        // Execute statement by statement for maximum driver compatibility.
+        for stmt in sql.split(';') {
+            let trimmed = stmt.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            sqlx::query(trimmed)
+                .execute(&self.pool)
+                .await
+                .map_err(|e| {
+                    StorageError::Invalid(format!(
+                        "migration failed: {e}: {}",
+                        trimmed.chars().take(80).collect::<String>()
+                    ))
+                })?;
+        }
+        self.seed().await
+    }
+
+    pub async fn seed(&self) -> Result<()> {
+        let now = now_ms();
+        for (id, name, desc, perms_list) in [
+            (
+                "role-super-admin",
+                "super_admin",
+                "Full access including users, plugins and settings",
+                vec!["*".to_string()],
+            ),
+            (
+                "role-operator",
+                "operator",
+                "Daily operations",
+                perms::builtin_roles()[1]
+                    .1
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect(),
+            ),
+            (
+                "role-viewer",
+                "viewer",
+                "Read-only access",
+                perms::builtin_roles()[2]
+                    .1
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect(),
+            ),
+        ] {
+            sqlx::query("INSERT INTO roles (id, name, description, built_in, permissions_json, created_at, updated_at, version) VALUES (?, ?, ?, 1, ?, ?, ?, 1)")
+                .bind(id).bind(name).bind(desc).bind(serde_json::to_string(&perms_list).unwrap_or_else(|_| "[]".into()))
+                .bind(now).bind(now)
+                .execute(&self.pool).await.ok();
+        }
+        // Seed local host row (idempotent).
+        sqlx::query("INSERT INTO hosts (id, name, status, transport, created_at, updated_at, version) VALUES ('local', 'local', 'offline', 'unix', ?, ?, 1)")
+            .bind(now).bind(now).execute(&self.pool).await.ok();
+        Ok(())
+    }
+
+    // ---- bootstrap state ----
+    pub async fn get_state(&self, key: &str) -> Result<Option<String>> {
+        let row = sqlx::query("SELECT value FROM bootstrap_state WHERE state_key = ?")
+            .bind(key)
+            .fetch_optional(&self.pool)
+            .await?;
+        match row {
+            Some(r) => Ok(Some(r.try_get::<String, _>("value")?)),
+            None => Ok(None),
+        }
+    }
+    pub async fn set_state(&self, key: &str, value: &str) -> Result<()> {
+        let now = now_ms();
+        // Portable delete+insert (avoids dialect-specific upsert).
+        sqlx::query("DELETE FROM bootstrap_state WHERE state_key = ?")
+            .bind(key)
+            .execute(&self.pool)
+            .await?;
+        sqlx::query("INSERT INTO bootstrap_state (state_key, value, updated_at) VALUES (?, ?, ?)")
+            .bind(key)
+            .bind(value)
+            .bind(now)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+    pub async fn delete_state(&self, key: &str) -> Result<()> {
+        sqlx::query("DELETE FROM bootstrap_state WHERE state_key = ?")
+            .bind(key)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    // ---- users / roles ----
+    pub async fn count_users(&self) -> Result<i64> {
+        let row = sqlx::query("SELECT COUNT(*) AS c FROM users")
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(row.try_get::<i64, _>("c")?)
+    }
+    fn map_user(row: &sqlx::any::AnyRow) -> Result<UserRow> {
+        Ok(UserRow {
+            id: row.try_get("id")?,
+            username: row.try_get("username")?,
+            display_name: row.try_get("display_name")?,
+            email: row.try_get("email")?,
+            password_hash: row.try_get("password_hash")?,
+            status: row.try_get("status")?,
+            totp_enabled: parse_bool_i64(row.try_get::<i64, _>("totp_enabled")?),
+            last_login_at: row.try_get("last_login_at")?,
+            created_at: row.try_get("created_at")?,
+            updated_at: row.try_get("updated_at")?,
+        })
+    }
+    pub async fn create_user(
+        &self,
+        id: &str,
+        username: &str,
+        display_name: &str,
+        email: Option<&str>,
+        password_hash: &str,
+        status: &str,
+    ) -> Result<()> {
+        let now = now_ms();
+        sqlx::query("INSERT INTO users (id, username, display_name, email, password_hash, status, totp_enabled, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, 1)")
+            .bind(id).bind(username).bind(display_name).bind(email).bind(password_hash).bind(status).bind(now).bind(now)
+            .execute(&self.pool).await?;
+        Ok(())
+    }
+    pub async fn get_user_by_username(&self, username: &str) -> Result<Option<UserRow>> {
+        let row = sqlx::query("SELECT * FROM users WHERE username = ?")
+            .bind(username)
+            .fetch_optional(&self.pool)
+            .await?;
+        row.as_ref().map(Self::map_user).transpose()
+    }
+    pub async fn get_user_by_id(&self, id: &str) -> Result<Option<UserRow>> {
+        let row = sqlx::query("SELECT * FROM users WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        row.as_ref().map(Self::map_user).transpose()
+    }
+    pub async fn list_users(&self) -> Result<Vec<UserRow>> {
+        let rows = sqlx::query("SELECT * FROM users ORDER BY created_at ASC")
+            .fetch_all(&self.pool)
+            .await?;
+        rows.iter().map(Self::map_user).collect()
+    }
+    pub async fn update_last_login(&self, id: &str) -> Result<()> {
+        let now = now_ms();
+        sqlx::query("UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?")
+            .bind(now)
+            .bind(now)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+    pub async fn update_password(&self, id: &str, password_hash: &str) -> Result<()> {
+        let now = now_ms();
+        sqlx::query("UPDATE users SET password_hash = ?, updated_at = ?, version = version + 1 WHERE id = ?").bind(password_hash).bind(now).bind(id).execute(&self.pool).await?;
+        Ok(())
+    }
+    pub async fn update_user(
+        &self,
+        id: &str,
+        display_name: &str,
+        email: Option<&str>,
+        status: &str,
+    ) -> Result<()> {
+        let now = now_ms();
+        sqlx::query("UPDATE users SET display_name = ?, email = ?, status = ?, updated_at = ?, version = version + 1 WHERE id = ?")
+            .bind(display_name).bind(email).bind(status).bind(now).bind(id).execute(&self.pool).await?;
+        Ok(())
+    }
+    pub async fn delete_user(&self, id: &str) -> Result<()> {
+        sqlx::query("DELETE FROM user_roles WHERE user_id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        sqlx::query("DELETE FROM users WHERE id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+    pub async fn list_roles(&self) -> Result<Vec<RoleRow>> {
+        let rows = sqlx::query("SELECT * FROM roles ORDER BY built_in DESC, name ASC")
+            .fetch_all(&self.pool)
+            .await?;
+        rows.iter()
+            .map(|r| {
+                Ok(RoleRow {
+                    id: r.try_get("id")?,
+                    name: r.try_get("name")?,
+                    description: r.try_get("description")?,
+                    built_in: parse_bool_i64(r.try_get::<i64, _>("built_in")?),
+                    permissions: serde_json::from_str(&r.try_get::<String, _>("permissions_json")?)
+                        .unwrap_or_default(),
+                })
+            })
+            .collect()
+    }
+    pub async fn create_role(
+        &self,
+        id: &str,
+        name: &str,
+        description: &str,
+        permissions: &[String],
+    ) -> Result<()> {
+        let now = now_ms();
+        sqlx::query("INSERT INTO roles (id, name, description, built_in, permissions_json, created_at, updated_at, version) VALUES (?, ?, ?, 0, ?, ?, ?, 1)")
+            .bind(id).bind(name).bind(description).bind(serde_json::to_string(permissions).unwrap_or_else(|_| "[]".into())).bind(now).bind(now)
+            .execute(&self.pool).await?;
+        Ok(())
+    }
+    pub async fn assign_role(&self, user_id: &str, role_id: &str) -> Result<()> {
+        let now = now_ms();
+        sqlx::query(
+            "DELETE FROM user_roles WHERE user_id = ? AND role_id = ? AND scope_type = 'global'",
+        )
+        .bind(user_id)
+        .bind(role_id)
+        .execute(&self.pool)
+        .await?;
+        sqlx::query("INSERT INTO user_roles (user_id, role_id, scope_type, scope_id, created_at) VALUES (?, ?, 'global', '', ?)")
+            .bind(user_id).bind(role_id).bind(now).execute(&self.pool).await?;
+        Ok(())
+    }
+    pub async fn clear_user_roles(&self, user_id: &str) -> Result<()> {
+        sqlx::query("DELETE FROM user_roles WHERE user_id = ?")
+            .bind(user_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+    pub async fn role_bindings(&self, user_id: &str) -> Result<Vec<RoleBindingRow>> {
+        let rows = sqlx::query("SELECT r.id AS role_id, r.name AS role_name, ur.scope_type, ur.scope_id, r.permissions_json FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = ?")
+            .bind(user_id).fetch_all(&self.pool).await?;
+        rows.iter()
+            .map(|r| {
+                Ok(RoleBindingRow {
+                    role_id: r.try_get("role_id")?,
+                    role_name: r.try_get("role_name")?,
+                    scope_type: r.try_get("scope_type")?,
+                    scope_id: r.try_get("scope_id")?,
+                    permissions: serde_json::from_str(&r.try_get::<String, _>("permissions_json")?)
+                        .unwrap_or_default(),
+                })
+            })
+            .collect()
+    }
+    pub async fn user_permissions(&self, user_id: &str) -> Result<Vec<String>> {
+        let mut out: Vec<String> = Vec::new();
+        for b in self.role_bindings(user_id).await? {
+            for p in b.permissions {
+                if !out.contains(&p) {
+                    out.push(p);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    // ---- sessions ----
+    #[allow(clippy::too_many_arguments)]
+    pub async fn create_session(
+        &self,
+        id: &str,
+        user_id: &str,
+        token_hash: &str,
+        csrf_hash: &str,
+        expires_at: i64,
+        idle_expires_at: i64,
+        ip: Option<&str>,
+        user_agent: Option<&str>,
+    ) -> Result<()> {
+        let now = now_ms();
+        sqlx::query("INSERT INTO sessions (id, user_id, token_hash, csrf_hash, created_at, last_seen_at, expires_at, idle_expires_at, ip, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(id).bind(user_id).bind(token_hash).bind(csrf_hash).bind(now).bind(now).bind(expires_at).bind(idle_expires_at).bind(ip).bind(user_agent)
+            .execute(&self.pool).await?;
+        Ok(())
+    }
+    pub async fn get_session_by_token_hash(&self, token_hash: &str) -> Result<Option<SessionRow>> {
+        let row = sqlx::query("SELECT * FROM sessions WHERE token_hash = ? AND revoked_at IS NULL")
+            .bind(token_hash)
+            .fetch_optional(&self.pool)
+            .await?;
+        match row {
+            None => Ok(None),
+            Some(r) => Ok(Some(SessionRow {
+                id: r.try_get("id")?,
+                user_id: r.try_get("user_id")?,
+                csrf_hash: r.try_get("csrf_hash")?,
+                created_at: r.try_get("created_at")?,
+                last_seen_at: r.try_get("last_seen_at")?,
+                expires_at: r.try_get("expires_at")?,
+                idle_expires_at: r.try_get("idle_expires_at")?,
+                ip: r.try_get("ip")?,
+                user_agent: r.try_get("user_agent")?,
+            })),
+        }
+    }
+    pub async fn touch_session(&self, id: &str, idle_expires_at: i64) -> Result<()> {
+        let now = now_ms();
+        sqlx::query("UPDATE sessions SET last_seen_at = ?, idle_expires_at = ? WHERE id = ?")
+            .bind(now)
+            .bind(idle_expires_at)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+    pub async fn update_session_csrf(&self, id: &str, csrf_hash: &str) -> Result<()> {
+        sqlx::query("UPDATE sessions SET csrf_hash = ? WHERE id = ?")
+            .bind(csrf_hash)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+    pub async fn revoke_session(&self, id: &str) -> Result<()> {
+        sqlx::query("UPDATE sessions SET revoked_at = ? WHERE id = ?")
+            .bind(now_ms())
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+    pub async fn revoke_user_sessions(&self, user_id: &str) -> Result<()> {
+        sqlx::query("UPDATE sessions SET revoked_at = ? WHERE user_id = ?")
+            .bind(now_ms())
+            .bind(user_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+    pub async fn list_sessions(&self, user_id: &str) -> Result<Vec<SessionRow>> {
+        let rows = sqlx::query("SELECT * FROM sessions WHERE user_id = ? AND revoked_at IS NULL ORDER BY created_at DESC")
+            .bind(user_id).fetch_all(&self.pool).await?;
+        rows.iter()
+            .map(|r| {
+                Ok(SessionRow {
+                    id: r.try_get("id")?,
+                    user_id: r.try_get("user_id")?,
+                    csrf_hash: r.try_get("csrf_hash")?,
+                    created_at: r.try_get("created_at")?,
+                    last_seen_at: r.try_get("last_seen_at")?,
+                    expires_at: r.try_get("expires_at")?,
+                    idle_expires_at: r.try_get("idle_expires_at")?,
+                    ip: r.try_get("ip")?,
+                    user_agent: r.try_get("user_agent")?,
+                })
+            })
+            .collect()
+    }
+
+    // ---- audit ----
+    pub async fn insert_audit(&self, row: &AuditRow) -> Result<()> {
+        sqlx::query("INSERT INTO audit_logs (id, ts, host_id, actor_type, actor_id, actor_name, action, resource_type, resource_id, result, error_code, source_ip, request_id, job_id, detail_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(&row.id).bind(row.ts).bind(&row.host_id).bind(&row.actor_type).bind(&row.actor_id).bind(&row.actor_name)
+            .bind(&row.action).bind(&row.resource_type).bind(&row.resource_id).bind(&row.result).bind(&row.error_code)
+            .bind(&row.source_ip).bind(&row.request_id).bind(&row.job_id)
+            .bind(row.detail.as_ref().map(|v| serde_json::to_string(v).unwrap_or_default()))
+            .execute(&self.pool).await?;
+        Ok(())
+    }
+    pub async fn list_audit(
+        &self,
+        limit: i64,
+        host_id: Option<&str>,
+        action: Option<&str>,
+    ) -> Result<Vec<AuditRow>> {
+        let rows = if let Some(h) = host_id {
+            sqlx::query("SELECT * FROM audit_logs WHERE host_id = ? ORDER BY ts DESC LIMIT ?")
+                .bind(h)
+                .bind(limit)
+                .fetch_all(&self.pool)
+                .await?
+        } else if let Some(a) = action {
+            sqlx::query("SELECT * FROM audit_logs WHERE action = ? ORDER BY ts DESC LIMIT ?")
+                .bind(a)
+                .bind(limit)
+                .fetch_all(&self.pool)
+                .await?
+        } else {
+            sqlx::query("SELECT * FROM audit_logs ORDER BY ts DESC LIMIT ?")
+                .bind(limit)
+                .fetch_all(&self.pool)
+                .await?
+        };
+        rows.iter()
+            .map(|r| {
+                Ok(AuditRow {
+                    id: r.try_get("id")?,
+                    ts: r.try_get("ts")?,
+                    host_id: r.try_get("host_id")?,
+                    actor_type: r.try_get("actor_type")?,
+                    actor_id: r.try_get("actor_id")?,
+                    actor_name: r.try_get("actor_name")?,
+                    action: r.try_get("action")?,
+                    resource_type: r.try_get("resource_type")?,
+                    resource_id: r.try_get("resource_id")?,
+                    result: r.try_get("result")?,
+                    error_code: r.try_get("error_code")?,
+                    source_ip: r.try_get("source_ip")?,
+                    request_id: r.try_get("request_id")?,
+                    job_id: r.try_get("job_id")?,
+                    detail: json_opt(r.try_get("detail_json")?),
+                })
+            })
+            .collect()
+    }
+
+    // ---- jobs ----
+    pub async fn create_job(&self, job: &JobRow) -> Result<()> {
+        sqlx::query("INSERT INTO jobs (id, host_id, kind, target_type, target_id, status, attempt, progress, message, params_json, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, '{}', ?, ?)")
+            .bind(&job.id).bind(&job.host_id).bind(&job.kind).bind(&job.target_type).bind(&job.target_id)
+            .bind(&job.status).bind(job.progress).bind(&job.message).bind(&job.created_by).bind(job.created_at)
+            .execute(&self.pool).await?;
+        Ok(())
+    }
+    pub async fn update_job(
+        &self,
+        id: &str,
+        status: &str,
+        progress: Option<i64>,
+        message: Option<&str>,
+        result: Option<&serde_json::Value>,
+        error: Option<&serde_json::Value>,
+    ) -> Result<()> {
+        let now = now_ms();
+        let finished = if matches!(status, "succeeded" | "failed" | "cancelled") {
+            Some(now)
+        } else {
+            None
+        };
+        let started = if status == "running" { Some(now) } else { None };
+        sqlx::query("UPDATE jobs SET status = ?, progress = COALESCE(?, progress), message = COALESCE(?, message), result_json = COALESCE(?, result_json), error_json = COALESCE(?, error_json), started_at = COALESCE(started_at, ?), finished_at = COALESCE(?, finished_at) WHERE id = ?")
+            .bind(status).bind(progress).bind(message)
+            .bind(result.map(|v| serde_json::to_string(v).unwrap_or_default()))
+            .bind(error.map(|v| serde_json::to_string(v).unwrap_or_default()))
+            .bind(started).bind(finished).bind(id)
+            .execute(&self.pool).await?;
+        Ok(())
+    }
+    pub async fn get_job(&self, id: &str) -> Result<Option<JobRow>> {
+        let row = sqlx::query("SELECT * FROM jobs WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        match row {
+            None => Ok(None),
+            Some(r) => Ok(Some(JobRow {
+                id: r.try_get("id")?,
+                host_id: r.try_get("host_id")?,
+                kind: r.try_get("kind")?,
+                target_type: r.try_get("target_type")?,
+                target_id: r.try_get("target_id")?,
+                status: r.try_get("status")?,
+                progress: r.try_get("progress")?,
+                message: r.try_get("message")?,
+                result_json: json_opt(r.try_get("result_json")?),
+                error_json: json_opt(r.try_get("error_json")?),
+                created_by: r.try_get("created_by")?,
+                created_at: r.try_get("created_at")?,
+                started_at: r.try_get("started_at")?,
+                finished_at: r.try_get("finished_at")?,
+            })),
+        }
+    }
+    pub async fn list_jobs(&self, limit: i64, host_id: Option<&str>) -> Result<Vec<JobRow>> {
+        let rows = if let Some(h) = host_id {
+            sqlx::query("SELECT * FROM jobs WHERE host_id = ? ORDER BY created_at DESC LIMIT ?")
+                .bind(h)
+                .bind(limit)
+                .fetch_all(&self.pool)
+                .await?
+        } else {
+            sqlx::query("SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?")
+                .bind(limit)
+                .fetch_all(&self.pool)
+                .await?
+        };
+        rows.iter()
+            .map(|r| {
+                Ok(JobRow {
+                    id: r.try_get("id")?,
+                    host_id: r.try_get("host_id")?,
+                    kind: r.try_get("kind")?,
+                    target_type: r.try_get("target_type")?,
+                    target_id: r.try_get("target_id")?,
+                    status: r.try_get("status")?,
+                    progress: r.try_get("progress")?,
+                    message: r.try_get("message")?,
+                    result_json: json_opt(r.try_get("result_json")?),
+                    error_json: json_opt(r.try_get("error_json")?),
+                    created_by: r.try_get("created_by")?,
+                    created_at: r.try_get("created_at")?,
+                    started_at: r.try_get("started_at")?,
+                    finished_at: r.try_get("finished_at")?,
+                })
+            })
+            .collect()
+    }
+    pub async fn append_job_log(&self, job_id: &str, stream: &str, line: &str) -> Result<i64> {
+        let row = sqlx::query("SELECT COALESCE(MAX(seq), 0) AS m FROM job_logs WHERE job_id = ?")
+            .bind(job_id)
+            .fetch_one(&self.pool)
+            .await?;
+        let seq = row.try_get::<i64, _>("m")? + 1;
+        sqlx::query("INSERT INTO job_logs (job_id, seq, ts, stream, line) VALUES (?, ?, ?, ?, ?)")
+            .bind(job_id)
+            .bind(seq)
+            .bind(now_ms())
+            .bind(stream)
+            .bind(line)
+            .execute(&self.pool)
+            .await?;
+        Ok(seq)
+    }
+    pub async fn list_job_logs(
+        &self,
+        job_id: &str,
+        after_seq: i64,
+        limit: i64,
+    ) -> Result<Vec<JobLogRow>> {
+        let rows = sqlx::query(
+            "SELECT * FROM job_logs WHERE job_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?",
+        )
+        .bind(job_id)
+        .bind(after_seq)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|r| {
+                Ok(JobLogRow {
+                    seq: r.try_get("seq")?,
+                    ts: r.try_get("ts")?,
+                    stream: r.try_get("stream")?,
+                    line: r.try_get("line")?,
+                })
+            })
+            .collect()
+    }
+
+    // ---- settings ----
+    pub async fn get_setting(&self, key: &str) -> Result<Option<serde_json::Value>> {
+        let row = sqlx::query("SELECT value_json FROM settings WHERE setting_key = ?")
+            .bind(key)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row
+            .and_then(|r| r.try_get::<String, _>("value_json").ok())
+            .and_then(|s| serde_json::from_str(&s).ok()))
+    }
+    pub async fn set_setting(
+        &self,
+        key: &str,
+        value: &serde_json::Value,
+        updated_by: Option<&str>,
+    ) -> Result<()> {
+        let now = now_ms();
+        sqlx::query("DELETE FROM settings WHERE setting_key = ?")
+            .bind(key)
+            .execute(&self.pool)
+            .await?;
+        sqlx::query("INSERT INTO settings (setting_key, value_json, updated_at, updated_by) VALUES (?, ?, ?, ?)")
+            .bind(key).bind(serde_json::to_string(value).unwrap_or_default()).bind(now).bind(updated_by)
+            .execute(&self.pool).await?;
+        Ok(())
+    }
+
+    // ---- hosts ----
+    pub async fn list_hosts(&self) -> Result<Vec<HostRow>> {
+        let rows = sqlx::query("SELECT * FROM hosts ORDER BY id ASC")
+            .fetch_all(&self.pool)
+            .await?;
+        rows.iter()
+            .map(|r| {
+                Ok(HostRow {
+                    id: r.try_get("id")?,
+                    name: r.try_get("name")?,
+                    status: r.try_get("status")?,
+                    transport: r.try_get("transport")?,
+                    os_info: json_opt(r.try_get("os_info_json")?),
+                    agent_version: r.try_get("agent_version")?,
+                    last_seen_at: r.try_get("last_seen_at")?,
+                    host_group_id: r.try_get("host_group_id")?,
+                })
+            })
+            .collect()
+    }
+    pub async fn get_host(&self, id: &str) -> Result<Option<HostRow>> {
+        Ok(self.list_hosts().await?.into_iter().find(|h| h.id == id))
+    }
+    pub async fn update_host_status(
+        &self,
+        id: &str,
+        status: &str,
+        os_info: Option<&serde_json::Value>,
+        agent_version: Option<&str>,
+        last_seen_at: i64,
+    ) -> Result<()> {
+        sqlx::query("UPDATE hosts SET status = ?, os_info_json = ?, agent_version = ?, last_seen_at = ?, updated_at = ? WHERE id = ?")
+            .bind(status).bind(os_info.map(|v| serde_json::to_string(v).unwrap_or_default()))
+            .bind(agent_version).bind(last_seen_at).bind(now_ms()).bind(id)
+            .execute(&self.pool).await?;
+        Ok(())
+    }
+
+    // ---- sites ----
+    pub async fn list_sites(&self, host_id: Option<&str>) -> Result<Vec<SiteRow>> {
+        let rows = if let Some(h) = host_id {
+            sqlx::query("SELECT * FROM sites WHERE host_id = ? ORDER BY created_at DESC")
+                .bind(h)
+                .fetch_all(&self.pool)
+                .await?
+        } else {
+            sqlx::query("SELECT * FROM sites ORDER BY created_at DESC")
+                .fetch_all(&self.pool)
+                .await?
+        };
+        rows.iter()
+            .map(|r| {
+                Ok(SiteRow {
+                    id: r.try_get("id")?,
+                    host_id: r.try_get("host_id")?,
+                    name: r.try_get("name")?,
+                    kind: r.try_get("kind")?,
+                    domains: serde_json::from_str(&r.try_get::<String, _>("domains_json")?)
+                        .unwrap_or_default(),
+                    listen_port: r.try_get::<i64, _>("listen_port")? as u16,
+                    root_path: r.try_get("root_path")?,
+                    upstream: r.try_get("upstream")?,
+                    ssl_enabled: parse_bool_i64(r.try_get::<i64, _>("ssl_enabled")?),
+                    status: r.try_get("status")?,
+                    last_error: r.try_get("last_error")?,
+                    created_at: r.try_get("created_at")?,
+                    updated_at: r.try_get("updated_at")?,
+                })
+            })
+            .collect()
+    }
+    pub async fn insert_site(&self, s: &SiteRow) -> Result<()> {
+        sqlx::query("INSERT INTO sites (id, host_id, name, kind, domains_json, listen_port, root_path, upstream, ssl_enabled, status, last_error, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)")
+            .bind(&s.id).bind(&s.host_id).bind(&s.name).bind(&s.kind).bind(serde_json::to_string(&s.domains).unwrap_or_default())
+            .bind(s.listen_port as i64).bind(&s.root_path).bind(&s.upstream).bind(if s.ssl_enabled {1i64} else {0i64})
+            .bind(&s.status).bind(&s.last_error).bind(s.created_at).bind(s.updated_at)
+            .execute(&self.pool).await?;
+        Ok(())
+    }
+    pub async fn delete_site(&self, id: &str) -> Result<()> {
+        sqlx::query("DELETE FROM sites WHERE id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    // ---- alerts ----
+    pub async fn list_alert_rules(&self) -> Result<Vec<AlertRuleRow>> {
+        let rows = sqlx::query("SELECT * FROM alert_rules ORDER BY created_at DESC")
+            .fetch_all(&self.pool)
+            .await?;
+        rows.iter()
+            .map(|r| {
+                Ok(AlertRuleRow {
+                    id: r.try_get("id")?,
+                    name: r.try_get("name")?,
+                    kind: r.try_get("kind")?,
+                    host_selector: serde_json::from_str(
+                        &r.try_get::<String, _>("host_selector_json")?,
+                    )
+                    .unwrap_or_default(),
+                    target: serde_json::from_str(&r.try_get::<String, _>("target_json")?)
+                        .unwrap_or_default(),
+                    severity: r.try_get("severity")?,
+                    channel_ids: serde_json::from_str(&r.try_get::<String, _>("channel_ids_json")?)
+                        .unwrap_or_default(),
+                    cooldown_secs: r.try_get("cooldown_secs")?,
+                    enabled: parse_bool_i64(r.try_get::<i64, _>("enabled")?),
+                    created_at: r.try_get("created_at")?,
+                    updated_at: r.try_get("updated_at")?,
+                })
+            })
+            .collect()
+    }
+    pub async fn insert_alert_rule(&self, rule: &AlertRuleRow) -> Result<()> {
+        sqlx::query("INSERT INTO alert_rules (id, name, kind, host_selector_json, target_json, severity, channel_ids_json, cooldown_secs, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(&rule.id).bind(&rule.name).bind(&rule.kind).bind(serde_json::to_string(&rule.host_selector).unwrap_or_default())
+            .bind(serde_json::to_string(&rule.target).unwrap_or_default()).bind(&rule.severity)
+            .bind(serde_json::to_string(&rule.channel_ids).unwrap_or_default()).bind(rule.cooldown_secs)
+            .bind(if rule.enabled {1i64} else {0i64}).bind(rule.created_at).bind(rule.updated_at)
+            .execute(&self.pool).await?;
+        Ok(())
+    }
+    pub async fn list_alert_channels(&self) -> Result<Vec<AlertChannelRow>> {
+        let rows = sqlx::query("SELECT * FROM alert_channels ORDER BY created_at DESC")
+            .fetch_all(&self.pool)
+            .await?;
+        rows.iter()
+            .map(|r| {
+                Ok(AlertChannelRow {
+                    id: r.try_get("id")?,
+                    name: r.try_get("name")?,
+                    kind: r.try_get("kind")?,
+                    config: serde_json::from_str(&r.try_get::<String, _>("config_json")?)
+                        .unwrap_or_default(),
+                    enabled: parse_bool_i64(r.try_get::<i64, _>("enabled")?),
+                    created_at: r.try_get("created_at")?,
+                    updated_at: r.try_get("updated_at")?,
+                })
+            })
+            .collect()
+    }
+    pub async fn insert_alert_channel(&self, c: &AlertChannelRow) -> Result<()> {
+        sqlx::query("INSERT INTO alert_channels (id, name, kind, config_json, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+            .bind(&c.id).bind(&c.name).bind(&c.kind).bind(serde_json::to_string(&c.config).unwrap_or_default())
+            .bind(if c.enabled {1i64} else {0i64}).bind(c.created_at).bind(c.updated_at)
+            .execute(&self.pool).await?;
+        Ok(())
+    }
+    pub async fn list_alert_events(&self) -> Result<Vec<AlertEventRow>> {
+        let rows = sqlx::query("SELECT * FROM alert_events ORDER BY started_at DESC LIMIT 200")
+            .fetch_all(&self.pool)
+            .await?;
+        rows.iter()
+            .map(|r| {
+                Ok(AlertEventRow {
+                    id: r.try_get("id")?,
+                    rule_id: r.try_get("rule_id")?,
+                    host_id: r.try_get("host_id")?,
+                    fingerprint: r.try_get("fingerprint")?,
+                    severity: r.try_get("severity")?,
+                    status: r.try_get("status")?,
+                    title: r.try_get("title")?,
+                    summary: r.try_get("summary")?,
+                    started_at: r.try_get("started_at")?,
+                    resolved_at: r.try_get("resolved_at")?,
+                    notify_count: r.try_get("notify_count")?,
+                })
+            })
+            .collect()
+    }
+
+    // ---- plugins ----
+    pub async fn list_plugins(&self) -> Result<Vec<PluginRow>> {
+        let rows = sqlx::query("SELECT * FROM plugins ORDER BY name ASC")
+            .fetch_all(&self.pool)
+            .await?;
+        let mut out = Vec::new();
+        for r in rows {
+            let id: String = r.try_get("id")?;
+            let perm_rows =
+                sqlx::query("SELECT permission FROM plugin_permissions WHERE plugin_id = ?")
+                    .bind(&id)
+                    .fetch_all(&self.pool)
+                    .await?;
+            let mut permissions = Vec::new();
+            for pr in perm_rows {
+                permissions.push(pr.try_get::<String, _>("permission")?);
+            }
+            out.push(PluginRow {
+                id,
+                name: r.try_get("name")?,
+                version: r.try_get("version")?,
+                status: r.try_get("status")?,
+                signature_status: r.try_get("signature_status")?,
+                permissions,
+                installed_at: r.try_get("installed_at")?,
+            });
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn sqlite_migrate_and_crud() {
+        let dir =
+            std::env::temp_dir().join(format!("rspanel-storage-test-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let url = format!("sqlite://{}", dir.join("test.db").display());
+        let store = Store::connect(&url, 2).await.unwrap();
+        store.migrate().await.unwrap();
+        assert_eq!(store.count_users().await.unwrap(), 0);
+        let now = now_ms();
+        store
+            .create_user("u1", "admin", "Admin", None, "hash", "active")
+            .await
+            .unwrap();
+        store.assign_role("u1", "role-super-admin").await.unwrap();
+        assert_eq!(store.count_users().await.unwrap(), 1);
+        assert!(
+            store
+                .user_permissions("u1")
+                .await
+                .unwrap()
+                .contains(&"*".to_string())
+        );
+        let host = store.get_host("local").await.unwrap().unwrap();
+        assert_eq!(host.id, "local");
+        store.set_state("setup_token_hash", "abc").await.unwrap();
+        assert_eq!(
+            store
+                .get_state("setup_token_hash")
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("abc")
+        );
+        store
+            .create_job(&JobRow {
+                id: "j1".into(),
+                host_id: "local".into(),
+                kind: "host.service.action".into(),
+                target_type: Some("service".into()),
+                target_id: Some("nginx".into()),
+                status: "queued".into(),
+                progress: None,
+                message: None,
+                result_json: None,
+                error_json: None,
+                created_by: Some("u1".into()),
+                created_at: now,
+                started_at: None,
+                finished_at: None,
+            })
+            .await
+            .unwrap();
+        store.append_job_log("j1", "system", "hello").await.unwrap();
+        assert_eq!(store.list_job_logs("j1", 0, 10).await.unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

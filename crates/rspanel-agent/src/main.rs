@@ -1,0 +1,845 @@
+//! RsPanel privileged agent: local Unix socket JSON-RPC server.
+use axum::extract::connect_info::Connected;
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Request, State as AxumState};
+use axum::http::StatusCode;
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::serve::IncomingStream;
+use axum::{Json, Router};
+use rspanel_core::config::{AgentConfig, load_agent_config};
+use rspanel_core::ids::now_ms;
+use rspanel_host as host;
+use rspanel_proto::*;
+use rspanel_terminal::Terminal;
+use serde_json::{Value, json};
+use std::collections::{HashMap, VecDeque};
+use std::io::Read;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{UnixListener, UnixStream};
+use tokio::sync::mpsc;
+use tracing::{error, info};
+
+struct AppState {
+    config: AgentConfig,
+    host_id: String,
+    host_collector: Mutex<host::HostCollector>,
+    history: Mutex<VecDeque<HostOverview>>,
+    terminals: tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<Terminal>>>>,
+    runtime_dir: PathBuf,
+    operations_dir: PathBuf,
+    boot_id: String,
+    allowed_uid: u32,
+    socket_gid: u32,
+}
+
+type SharedState = Arc<AppState>;
+
+#[derive(Debug, Clone, Copy)]
+struct UdsPeerCred {
+    uid: Option<u32>,
+}
+
+impl Connected<IncomingStream<'_, UnixListener>> for UdsPeerCred {
+    fn connect_info(stream: IncomingStream<'_, UnixListener>) -> Self {
+        match stream.io().peer_cred() {
+            Ok(cred) => Self {
+                uid: Some(cred.uid()),
+            },
+            Err(_) => Self { uid: None },
+        }
+    }
+}
+
+async fn peer_cred_middleware(
+    AxumState(state): AxumState<SharedState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let peer_uid = req
+        .extensions()
+        .get::<ConnectInfo<UdsPeerCred>>()
+        .and_then(|ci| ci.0.uid);
+    match peer_uid {
+        Some(uid) if uid == state.allowed_uid || uid == 0 => next.run(req).await,
+        _ => (
+            StatusCode::FORBIDDEN,
+            Json(json!({"error": "forbidden", "code": "peer_uid_not_allowed"})),
+        )
+            .into_response(),
+    }
+}
+
+fn parse_args() -> PathBuf {
+    let mut args = std::env::args().skip(1);
+    let mut config = PathBuf::from("/etc/rspanel/agent.toml");
+    while let Some(a) = args.next() {
+        if a == "--config"
+            && let Some(v) = args.next()
+        {
+            config = PathBuf::from(v);
+        }
+    }
+    config
+}
+
+fn lookup_uid(name: &str) -> Option<u32> {
+    let text = std::fs::read_to_string("/etc/passwd").ok()?;
+    for line in text.lines() {
+        let parts: Vec<&str> = line.split(':').collect();
+        if parts.len() >= 3 && parts[0] == name {
+            return parts[2].parse().ok();
+        }
+    }
+    None
+}
+
+fn lookup_gid_for_uid(uid: u32) -> u32 {
+    let Ok(text) = std::fs::read_to_string("/etc/passwd") else {
+        return 0;
+    };
+    for line in text.lines() {
+        let parts: Vec<&str> = line.split(':').collect();
+        if parts.len() >= 4
+            && parts[2].parse::<u32>().ok() == Some(uid)
+            && let Ok(gid) = parts[3].parse::<u32>()
+        {
+            return gid;
+        }
+    }
+    0
+}
+
+fn sites_managed_dir(state: &AppState) -> String {
+    let configured = state.config.sites.managed_include_dir.trim();
+    if !configured.is_empty() {
+        return configured.to_string();
+    }
+    let servers = rspanel_sites::detect_servers(None);
+    servers
+        .iter()
+        .find(|s| s.installed)
+        .and_then(|s| s.managed_include_dir.clone())
+        .unwrap_or_else(|| "/etc/nginx/conf.d".to_string())
+}
+
+fn runtime_dir_for(socket: &Path) -> PathBuf {
+    socket
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("/run/rspanel"))
+}
+
+#[tokio::main]
+async fn main() {
+    let config_path = parse_args();
+    let config = match load_agent_config(&config_path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("failed to load agent config {}: {e}", config_path.display());
+            std::process::exit(1);
+        }
+    };
+    let level = config.log.level.clone();
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(level)),
+        )
+        .with_target(false)
+        .compact()
+        .init();
+
+    let runtime_dir = runtime_dir_for(Path::new(&config.socket.path));
+    let operations_dir = runtime_dir.join("operations");
+    let _ = std::fs::create_dir_all(&runtime_dir);
+    let _ = std::fs::create_dir_all(&operations_dir);
+    let _ = std::fs::set_permissions(&operations_dir, std::fs::Permissions::from_mode(0o700));
+
+    let allowed_uid = if config.socket.allowed_uid == 0 {
+        match lookup_uid("rspanel") {
+            Some(uid) => uid,
+            None => {
+                error!(
+                    "allowed_uid=0 but system user 'rspanel' does not exist; set socket.allowed_uid explicitly"
+                );
+                std::process::exit(1);
+            }
+        }
+    } else {
+        config.socket.allowed_uid
+    };
+    info!(allowed_uid, socket = %config.socket.path, host_id = %config.host.host_id, "starting rspanel-agent");
+
+    let host_id = config.host.host_id.clone();
+    let socket_gid = lookup_gid_for_uid(allowed_uid);
+    let boot_id = uuid::Uuid::now_v7().to_string();
+    let state: SharedState = Arc::new(AppState {
+        config: config.clone(),
+        host_id,
+        host_collector: Mutex::new(host::HostCollector::new()),
+        history: Mutex::new(VecDeque::new()),
+        terminals: tokio::sync::Mutex::new(HashMap::new()),
+        runtime_dir: runtime_dir.clone(),
+        operations_dir,
+        boot_id,
+        allowed_uid,
+        socket_gid,
+    });
+
+    // Background sampling for host metrics history.
+    let sampler_state = state.clone();
+    let interval = config.host.metric_sample_interval_ms.clamp(300, 30_000);
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_millis(interval));
+        loop {
+            tick.tick().await;
+            let snap = {
+                let mut c = sampler_state.host_collector.lock().unwrap();
+                c.collect(&sampler_state.host_id)
+            };
+            if let Ok(snap) = snap {
+                let mut h = sampler_state.history.lock().unwrap();
+                h.push_back(snap);
+                while h.len() > 300 {
+                    h.pop_front();
+                }
+            }
+        }
+    });
+
+    let socket_path = PathBuf::from(&config.socket.path);
+    if socket_path.exists() {
+        if UnixStream::connect(&socket_path).await.is_ok() {
+            error!(
+                "another agent is already listening on {}",
+                socket_path.display()
+            );
+            std::process::exit(1);
+        }
+        let _ = std::fs::remove_file(&socket_path);
+    }
+    let listener = match UnixListener::bind(&socket_path) {
+        Ok(l) => l,
+        Err(e) => {
+            error!("failed to bind {}: {e}", socket_path.display());
+            std::process::exit(1);
+        }
+    };
+    let _ = std::os::unix::fs::chown(&socket_path, Some(0), Some(socket_gid));
+    let _ = std::fs::set_permissions(&socket_path, std::fs::Permissions::from_mode(0o660));
+
+    let app = Router::new()
+        .route("/health/v1", get(health_handler))
+        .route("/rpc/v1", axum::routing::post(rpc_handler))
+        .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            peer_cred_middleware,
+        ))
+        .with_state(state.clone());
+
+    let shutdown = async move {
+        let _ = tokio::signal::ctrl_c().await;
+        info!("shutting down rspanel-agent");
+        let _ = std::fs::remove_file(&socket_path);
+    };
+    if let Err(e) = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<UdsPeerCred>(),
+    )
+    .with_graceful_shutdown(shutdown)
+    .await
+    {
+        error!("agent server error: {e}");
+    }
+}
+
+async fn health_handler(
+    axum::extract::State(state): axum::extract::State<SharedState>,
+) -> Json<AgentHealth> {
+    let caps = json!({
+        "systemd": host::command_exists("systemctl"),
+        "pkg": rspanel_pkg::detect(),
+        "sites": rspanel_sites::detect_servers(Some(&state.config.sites.managed_include_dir)),
+        "databases": rspanel_database::capabilities(),
+        "container": rspanel_container::status(&state.host_id),
+        "firewall": rspanel_security::firewall(),
+        "methods": {
+            "host": 1, "files": 1, "terminal": 1, "pkg": 1, "sites": 1, "databases": 1, "containers": 1, "security": 1
+        }
+    });
+    Json(AgentHealth {
+        protocol: "v1".into(),
+        protocol_version: "1.0.0".into(),
+        agent_version: env!("CARGO_PKG_VERSION").into(),
+        build: format!("{} {}", env!("CARGO_PKG_VERSION"), env!("CARGO_PKG_NAME")),
+        host_id: state.host_id.clone(),
+        boot_id: state.boot_id.clone(),
+        os: host::os_info_json(),
+        arch: std::env::consts::ARCH.into(),
+        min_server_version: "0.1.0".into(),
+        max_server_version: "0.2.x".into(),
+        capabilities: caps,
+    })
+}
+
+async fn rpc_handler(
+    axum::extract::State(state): axum::extract::State<SharedState>,
+    Json(req): Json<RpcRequest>,
+) -> Json<RpcResponse> {
+    Json(dispatch(state, req).await)
+}
+
+fn rpc_error(id: &str, code: i32, err_code: &str, msg: &str) -> RpcResponse {
+    RpcResponse::err(id, code, err_code, msg, None)
+}
+
+fn op_record(dir: &Path, operation_id: &str, state: &str, method: &str, result: Option<&Value>) {
+    let path = dir.join(format!("{operation_id}.json"));
+    let doc = json!({
+        "operation_id": operation_id, "method": method, "state": state, "updated_at": now_ms(),
+        "result": result
+    });
+    let _ = std::fs::write(path, serde_json::to_vec_pretty(&doc).unwrap_or_default());
+}
+
+fn mutating_method(m: &str) -> bool {
+    matches!(
+        m,
+        "host.process.kill"
+            | "host.service.action"
+            | "files.write"
+            | "files.mkdir"
+            | "files.rename"
+            | "files.remove"
+            | "files.chmod"
+            | "files.archive"
+            | "files.extract"
+            | "terminal.open"
+            | "terminal.close"
+            | "sites.apply"
+            | "sites.remove"
+            | "containers.action"
+            | "containers.pull"
+    )
+}
+
+async fn dispatch(state: SharedState, req: RpcRequest) -> RpcResponse {
+    let id = req.id.clone();
+    if req.method.is_empty() {
+        return rpc_error(&id, -32600, "invalid_argument", "missing method");
+    }
+    if let Some(meta) = &req.meta
+        && meta.host_id != state.host_id
+    {
+        return rpc_error(
+            &id,
+            -32003,
+            "host_mismatch",
+            "request host_id does not match agent identity",
+        );
+    }
+    let params = req.params.clone();
+    let op_id = req.meta.as_ref().and_then(|m| m.operation_id.clone());
+    let mutating = mutating_method(&req.method);
+    if let Some(op) = &op_id
+        && mutating
+    {
+        op_record(&state.operations_dir, op, "started", &req.method, None);
+    }
+    match dispatch_inner(&state, &req.method, params).await {
+        Ok(result) => {
+            if let Some(op) = &op_id
+                && mutating
+            {
+                op_record(
+                    &state.operations_dir,
+                    op,
+                    "succeeded",
+                    &req.method,
+                    Some(&result),
+                );
+            }
+            RpcResponse::ok(&id, result)
+        }
+        Err((code, err_code, msg)) => {
+            if let Some(op) = &op_id
+                && mutating
+            {
+                op_record(
+                    &state.operations_dir,
+                    op,
+                    "failed",
+                    &req.method,
+                    Some(&json!({"code": err_code, "message": msg})),
+                );
+            }
+            rpc_error(&id, code, &err_code, &msg)
+        }
+    }
+}
+
+type RpcResult = Result<Value, (i32, String, String)>;
+
+fn invalid(msg: impl Into<String>) -> (i32, String, String) {
+    (-32602, "invalid_argument".into(), msg.into())
+}
+fn internal(msg: impl Into<String>) -> (i32, String, String) {
+    (-32603, "internal".into(), msg.into())
+}
+fn fs_err(e: rspanel_fs::FsError) -> (i32, String, String) {
+    match e {
+        rspanel_fs::FsError::Invalid(m) => (-32602, "invalid_argument".into(), m),
+        rspanel_fs::FsError::NotFound(m) => (-32004, "not_found".into(), m),
+        rspanel_fs::FsError::AlreadyExists(m) => (-32009, "already_exists".into(), m),
+        rspanel_fs::FsError::PermissionDenied(m) => (-32003, "permission_denied".into(), m),
+        rspanel_fs::FsError::Conflict { expected, actual } => (
+            -32009,
+            "file_changed".into(),
+            format!("expected etag {expected}, actual {actual}"),
+        ),
+        rspanel_fs::FsError::Io(e) => (-32000, "permission_denied".into(), e.to_string()),
+    }
+}
+fn host_err(e: host::HostError) -> (i32, String, String) {
+    match e {
+        host::HostError::Invalid(m) => (-32602, "invalid_argument".into(), m),
+        host::HostError::Command(m) => (-32000, "operation_failed".into(), m),
+        host::HostError::Io(e) => (-32000, "internal".into(), e.to_string()),
+    }
+}
+fn str_param<'a>(params: &'a Value, key: &str) -> Result<&'a str, (i32, String, String)> {
+    params
+        .get(key)
+        .and_then(Value::as_str)
+        .ok_or_else(|| invalid(format!("missing string parameter '{key}'")))
+}
+
+async fn dispatch_inner(state: &SharedState, method: &str, params: Value) -> RpcResult {
+    match method {
+        "host.info" => Ok(json!({
+            "host_id": state.host_id,
+            "os": host::os_info_json(),
+            "capabilities": {
+                "systemd": host::command_exists("systemctl"),
+                "pkg": rspanel_pkg::detect()
+            }
+        })),
+        "host.metrics.snapshot" => {
+            let snap = {
+                state
+                    .host_collector
+                    .lock()
+                    .unwrap()
+                    .collect(&state.host_id)
+                    .map_err(host_err)?
+            };
+            Ok(serde_json::to_value(snap).map_err(|e| internal(e.to_string()))?)
+        }
+        "host.metrics.range" => {
+            let h = state.history.lock().unwrap();
+            let items: Vec<Value> = h
+                .iter()
+                .map(|x| serde_json::to_value(x).unwrap_or(Value::Null))
+                .collect();
+            Ok(json!({ "snapshots": items }))
+        }
+        "host.process.list" => {
+            let sort = params.get("sort").and_then(Value::as_str);
+            let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(100) as usize;
+            let res = host::list_processes(sort, limit).map_err(host_err)?;
+            Ok(serde_json::to_value(res).map_err(|e| internal(e.to_string()))?)
+        }
+        "host.process.kill" => {
+            let pid = params
+                .get("pid")
+                .and_then(Value::as_i64)
+                .ok_or_else(|| invalid("missing pid"))? as i32;
+            let signal = params
+                .get("signal")
+                .and_then(Value::as_str)
+                .unwrap_or("TERM");
+            host::kill_process(pid, signal).map_err(host_err)?;
+            Ok(json!({ "pid": pid, "signal": signal, "ok": true }))
+        }
+        "host.service.list" => {
+            let res = host::list_services().map_err(host_err)?;
+            Ok(serde_json::to_value(res).map_err(|e| internal(e.to_string()))?)
+        }
+        "host.service.action" => {
+            let unit = str_param(&params, "unit")?;
+            let action = str_param(&params, "action")?;
+            let msg = host::service_action(unit, action).map_err(host_err)?;
+            Ok(json!({ "unit": unit, "action": action, "message": msg }))
+        }
+        "host.service.logs" => {
+            let unit = str_param(&params, "unit")?;
+            let lines = params.get("lines").and_then(Value::as_u64).unwrap_or(200) as usize;
+            let text = host::service_logs(unit, lines).map_err(host_err)?;
+            Ok(json!({ "unit": unit, "text": text }))
+        }
+        "files.list" => {
+            let path = str_param(&params, "path")?;
+            let show_hidden = params
+                .get("show_hidden")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let sort = params.get("sort").and_then(Value::as_str);
+            let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(500) as usize;
+            let offset = params.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let res =
+                rspanel_fs::list_dir(path, show_hidden, sort, limit, offset).map_err(fs_err)?;
+            Ok(serde_json::to_value(res).map_err(|e| internal(e.to_string()))?)
+        }
+        "files.stat" => {
+            let path = str_param(&params, "path")?;
+            let res = rspanel_fs::stat(path).map_err(fs_err)?;
+            Ok(serde_json::to_value(res).map_err(|e| internal(e.to_string()))?)
+        }
+        "files.read" => {
+            let path = str_param(&params, "path")?;
+            let offset = params.get("offset").and_then(Value::as_u64).unwrap_or(0);
+            let length = params
+                .get("length")
+                .and_then(Value::as_u64)
+                .unwrap_or(2 * 1024 * 1024);
+            let res = rspanel_fs::read_file(
+                path,
+                offset,
+                length,
+                state.config.files.max_edit_bytes.max(8 * 1024 * 1024),
+            )
+            .map_err(fs_err)?;
+            Ok(serde_json::to_value(res).map_err(|e| internal(e.to_string()))?)
+        }
+        "files.write" => {
+            let path = str_param(&params, "path")?;
+            let b64 = str_param(&params, "content_base64")?;
+            use base64::Engine;
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(b64)
+                .map_err(|_| invalid("invalid base64 content"))?;
+            if bytes.len() as u64 > state.config.files.max_edit_bytes.max(8 * 1024 * 1024) {
+                return Err(invalid("content exceeds edit size limit"));
+            }
+            let expected = params.get("expected_etag").and_then(Value::as_str);
+            let res = rspanel_fs::write_file(path, &bytes, expected).map_err(fs_err)?;
+            Ok(serde_json::to_value(res).map_err(|e| internal(e.to_string()))?)
+        }
+        "files.mkdir" => {
+            let path = str_param(&params, "path")?;
+            let parents = params
+                .get("parents")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            rspanel_fs::mkdir(path, parents).map_err(fs_err)?;
+            Ok(json!({ "path": path, "ok": true }))
+        }
+        "files.rename" => {
+            let from = str_param(&params, "from")?;
+            let to = str_param(&params, "to")?;
+            rspanel_fs::rename(from, to).map_err(fs_err)?;
+            Ok(json!({ "from": from, "to": to, "ok": true }))
+        }
+        "files.remove" => {
+            let path = str_param(&params, "path")?;
+            let recursive = params
+                .get("recursive")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let confirm = params.get("confirm_name").and_then(Value::as_str);
+            rspanel_fs::remove(path, recursive, confirm).map_err(fs_err)?;
+            Ok(json!({ "path": path, "ok": true }))
+        }
+        "files.chmod" => {
+            let path = str_param(&params, "path")?;
+            let mode = params.get("mode").and_then(Value::as_str).unwrap_or("0644");
+            rspanel_fs::chmod(path, mode).map_err(fs_err)?;
+            Ok(json!({ "path": path, "mode": mode, "ok": true }))
+        }
+        "files.archive" => {
+            let paths: Vec<String> = params
+                .get("paths")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let dest = str_param(&params, "destination")?;
+            rspanel_fs::archive_tar_gz(&paths, dest).map_err(fs_err)?;
+            Ok(json!({ "destination": dest, "ok": true }))
+        }
+        "files.extract" => {
+            let archive = str_param(&params, "archive")?;
+            let destination = str_param(&params, "destination")?;
+            rspanel_fs::extract_tar_gz(archive, destination).map_err(fs_err)?;
+            Ok(json!({ "destination": destination, "ok": true }))
+        }
+        "terminal.open" => {
+            let cols = params.get("cols").and_then(Value::as_u64).unwrap_or(80) as u16;
+            let rows = params.get("rows").and_then(Value::as_u64).unwrap_or(24) as u16;
+            let shell = params
+                .get("shell")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    if state.config.terminal.default_shell.is_empty() {
+                        None
+                    } else {
+                        Some(state.config.terminal.default_shell.as_str())
+                    }
+                });
+            let cwd = params.get("cwd").and_then(Value::as_str);
+            let term = Terminal::spawn(shell, cwd, cols, rows)
+                .map_err(|e| (-32000, "operation_failed".into(), e.to_string()))?;
+            let stream_id = uuid::Uuid::now_v7().to_string();
+            let sock_path = state.runtime_dir.join(format!("term-{stream_id}.sock"));
+            let _ = std::fs::remove_file(&sock_path);
+            let listener = UnixListener::bind(&sock_path).map_err(|e| internal(e.to_string()))?;
+            let _ = std::os::unix::fs::chown(&sock_path, Some(0), Some(state.socket_gid));
+            let _ = std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o660));
+            let term_arc = Arc::new(tokio::sync::Mutex::new(term));
+            state
+                .terminals
+                .lock()
+                .await
+                .insert(stream_id.clone(), term_arc.clone());
+            // Accept exactly one bridge connection (server) in background.
+            let st = state.clone();
+            let sid = stream_id.clone();
+            let sp = sock_path.clone();
+            let tarc = term_arc.clone();
+            tokio::spawn(async move {
+                if let Ok((stream, _)) = listener.accept().await {
+                    let _ = bridge_terminal(stream, tarc.clone()).await;
+                }
+                let _ = std::fs::remove_file(&sp);
+                let mut t = tarc.lock().await;
+                t.kill();
+                st.terminals.lock().await.remove(&sid);
+            });
+            Ok(
+                json!({ "stream_id": stream_id, "socket_path": sock_path.to_string_lossy(), "cols": cols, "rows": rows }),
+            )
+        }
+        "terminal.close" => {
+            let stream_id = str_param(&params, "stream_id")?;
+            if let Some(t) = state.terminals.lock().await.remove(stream_id) {
+                t.lock().await.kill();
+            }
+            Ok(json!({ "stream_id": stream_id, "ok": true }))
+        }
+        "pkg.info" => {
+            Ok(serde_json::to_value(rspanel_pkg::detect()).map_err(|e| internal(e.to_string()))?)
+        }
+        "pkg.install" | "pkg.remove" => Err((
+            -32013,
+            "not_supported".into(),
+            "package mutation via pkg.* is reserved for M2 modules".into(),
+        )),
+        "pkg.list_installed" => {
+            let out = rspanel_pkg::list_installed()
+                .map_err(|e| (-32000, "operation_failed".into(), e.to_string()))?;
+            Ok(json!({ "raw": out }))
+        }
+        "sites.list_servers" => Ok(
+            json!({ "servers": rspanel_sites::detect_servers(Some(&state.config.sites.managed_include_dir)) }),
+        ),
+        "sites.apply" => {
+            let spec: rspanel_sites::SiteSpec =
+                serde_json::from_value(params.get("site").cloned().unwrap_or(Value::Null))
+                    .map_err(|e| invalid(e.to_string()))?;
+            let dir = sites_managed_dir(state);
+            let res = match rspanel_sites::apply(&spec, &dir, true) {
+                Ok(r) => r,
+                Err(rspanel_sites::SitesError::DependencyMissing(m)) => {
+                    return Err((-32012, "dependency_missing".into(), m));
+                }
+                Err(rspanel_sites::SitesError::Validation(m)) => {
+                    return Err((-32602, "invalid_argument".into(), m));
+                }
+                Err(rspanel_sites::SitesError::ConfigTest(m)) => {
+                    return Err((-32010, "config_validation_failed".into(), m));
+                }
+                Err(rspanel_sites::SitesError::Io(e)) => return Err(internal(e.to_string())),
+            };
+            Ok(serde_json::to_value(res).map_err(|e| internal(e.to_string()))?)
+        }
+        "sites.remove" => {
+            let name = str_param(&params, "name")?;
+            rspanel_sites::remove_site(name, &sites_managed_dir(state))
+                .map_err(|e| (-32000, "operation_failed".into(), e.to_string()))?;
+            Ok(json!({ "name": name, "ok": true }))
+        }
+        "databases.capabilities" => Ok(json!({ "engines": rspanel_database::capabilities() })),
+        "databases.test_connection" => {
+            let host = params
+                .get("host")
+                .and_then(Value::as_str)
+                .unwrap_or("127.0.0.1");
+            let port = params.get("port").and_then(Value::as_u64).unwrap_or(3306) as u16;
+            rspanel_database::test_connection(host, port, 1000)
+                .map_err(|e| (-32000, "connection_failed".into(), e.to_string()))?;
+            Ok(json!({ "host": host, "port": port, "ok": true }))
+        }
+        "containers.status" => Ok(
+            serde_json::to_value(rspanel_container::status(&state.host_id))
+                .map_err(|e| internal(e.to_string()))?,
+        ),
+        "containers.list" => {
+            let list = match rspanel_container::list_containers() {
+                Ok(l) => l,
+                Err(rspanel_container::ContainerError::DependencyMissing(m)) => {
+                    return Err((-32012, "dependency_missing".into(), m));
+                }
+                Err(e) => return Err((-32000, "operation_failed".into(), e.to_string())),
+            };
+            Ok(json!({ "items": list }))
+        }
+        "containers.images.list" => {
+            let list = match rspanel_container::list_images() {
+                Ok(l) => l,
+                Err(rspanel_container::ContainerError::DependencyMissing(m)) => {
+                    return Err((-32012, "dependency_missing".into(), m));
+                }
+                Err(e) => return Err((-32000, "operation_failed".into(), e.to_string())),
+            };
+            Ok(json!({ "items": list }))
+        }
+        "containers.action" => {
+            let id = str_param(&params, "id")?;
+            let action = str_param(&params, "action")?;
+            let out = rspanel_container::container_action(id, action)
+                .map_err(|e| (-32000, "operation_failed".into(), e.to_string()))?;
+            Ok(json!({ "id": id, "action": action, "output": out }))
+        }
+        "containers.pull" => {
+            let image = str_param(&params, "image")?;
+            let out = rspanel_container::pull_image(image)
+                .map_err(|e| (-32000, "operation_failed".into(), e.to_string()))?;
+            Ok(json!({ "image": image, "output": out }))
+        }
+        "security.overview" => Ok(
+            serde_json::to_value(rspanel_security::overview(&state.host_id))
+                .map_err(|e| internal(e.to_string()))?,
+        ),
+        "security.firewall.status" => Ok(rspanel_security::firewall()),
+        "security.ssh.status" => Ok(rspanel_security::ssh_status()),
+        "security.fail2ban.status" => Ok(rspanel_security::fail2ban_status()),
+        "security.baseline.check" => Ok(json!({ "checks": rspanel_security::baseline() })),
+        "operations.list" => {
+            let mut items = Vec::new();
+            if let Ok(rd) = std::fs::read_dir(&state.operations_dir) {
+                for e in rd.flatten() {
+                    if let Ok(t) = std::fs::read_to_string(e.path())
+                        && let Ok(v) = serde_json::from_str::<Value>(&t)
+                    {
+                        items.push(v);
+                    }
+                }
+            }
+            Ok(json!({ "items": items }))
+        }
+        "operations.status" => {
+            let op = str_param(&params, "operation_id")?;
+            let path = state.operations_dir.join(format!("{op}.json"));
+            match std::fs::read_to_string(path) {
+                Ok(t) => Ok(serde_json::from_str(&t)
+                    .unwrap_or_else(|_| json!({"operation_id": op, "state": "unknown"}))),
+                Err(_) => Ok(json!({ "operation_id": op, "state": "not_found" })),
+            }
+        }
+        other => Err((
+            -32601,
+            "unknown_method".into(),
+            format!("unknown method: {other}"),
+        )),
+    }
+}
+
+async fn write_frame<W: AsyncWriteExt + Unpin>(
+    w: &mut W,
+    kind: u8,
+    payload: &[u8],
+) -> std::io::Result<()> {
+    w.write_all(&[kind]).await?;
+    w.write_all(&(payload.len() as u32).to_be_bytes()).await?;
+    w.write_all(payload).await?;
+    w.flush().await
+}
+
+async fn read_frame<R: AsyncReadExt + Unpin>(r: &mut R) -> std::io::Result<Option<(u8, Vec<u8>)>> {
+    let mut head = [0u8; 5];
+    match r.read_exact(&mut head).await {
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
+        Err(e) => return Err(e),
+    }
+    let len = u32::from_be_bytes([head[1], head[2], head[3], head[4]]) as usize;
+    if len > 1024 * 1024 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "frame too large",
+        ));
+    }
+    let mut payload = vec![0u8; len];
+    r.read_exact(&mut payload).await?;
+    Ok(Some((head[0], payload)))
+}
+
+async fn bridge_terminal(
+    stream: UnixStream,
+    term: Arc<tokio::sync::Mutex<Terminal>>,
+) -> std::io::Result<()> {
+    let (mut rd, mut wr) = tokio::io::split(stream);
+    let reader = term.lock().await.take_reader();
+    let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
+    if let Some(mut reader) = reader {
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 8192];
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        if tx.send(buf[..n].to_vec()).is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+    }
+    loop {
+        tokio::select! {
+            chunk = rx.recv() => {
+                match chunk {
+                    Some(data) => { write_frame(&mut wr, 2, &data).await?; }
+                    None => { let _ = write_frame(&mut wr, 4, b"").await; break; }
+                }
+            }
+            frame = read_frame(&mut rd) => {
+                match frame? {
+                    Some((1, data)) => { term.lock().await.write(&data).map_err(|e| std::io::Error::other(e.to_string()))?; }
+                    Some((3, data)) => {
+                        if let Ok(v) = serde_json::from_slice::<Value>(&data) {
+                            let cols = v.get("cols").and_then(Value::as_u64).unwrap_or(80) as u16;
+                            let rows = v.get("rows").and_then(Value::as_u64).unwrap_or(24) as u16;
+                            let _ = term.lock().await.resize(cols, rows);
+                        }
+                    }
+                    Some((4, _)) | None => break,
+                    _ => {}
+                }
+            }
+        }
+    }
+    Ok(())
+}

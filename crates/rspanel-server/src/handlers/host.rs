@@ -1,0 +1,530 @@
+use axum::Json;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
+use futures_util::StreamExt;
+use rspanel_core::ids::{new_id, now_ms};
+use rspanel_proto::*;
+use rspanel_storage::JobRow;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::convert::Infallible;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio_stream::wrappers::BroadcastStream;
+
+use crate::http_util::*;
+use crate::state::AppState;
+
+fn ensure_local(host_id: &str) -> Result<(), ApiError> {
+    if host_id == "local" {
+        Ok(())
+    } else {
+        Err(ApiError::not_found("host not found").with_host(host_id))
+    }
+}
+
+pub async fn hosts_list(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "hosts:read")?;
+    if let Ok(health) = state.agent.health().await {
+        let _ = state
+            .store
+            .update_host_status(
+                "local",
+                "online",
+                Some(&health.os),
+                Some(&health.agent_version),
+                now_ms(),
+            )
+            .await;
+    } else {
+        let _ = state
+            .store
+            .update_host_status("local", "offline", None, None, now_ms())
+            .await;
+    }
+    let hosts = state.store.list_hosts().await.map_err(db_err)?;
+    let items: Vec<HostSummary> = hosts
+        .into_iter()
+        .map(|h| HostSummary {
+            id: h.id,
+            name: h.name,
+            status: h.status,
+            transport: h.transport,
+            agent_version: h.agent_version,
+            os_info: h.os_info,
+            last_seen_at: h.last_seen_at,
+            host_group_id: h.host_group_id,
+        })
+        .collect();
+    Ok(Json(json!({ "items": items })))
+}
+
+pub async fn host_overview(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(host_id): Path<String>,
+) -> Result<Json<HostOverview>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "host:read")?;
+    ensure_local(&host_id)?;
+    let value = agent_call(&state, "host.metrics.snapshot", json!({})).await?;
+    let overview: HostOverview =
+        serde_json::from_value(value).map_err(|e| ApiError::internal(e.to_string()))?;
+    let _ = state
+        .store
+        .update_host_status(
+            "local",
+            "online",
+            Some(&json!({"hostname": overview.hostname, "os": overview.os, "arch": overview.arch})),
+            None,
+            now_ms(),
+        )
+        .await;
+    Ok(Json(overview))
+}
+
+pub async fn host_health(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(host_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "host:read")?;
+    ensure_local(&host_id)?;
+    match state.agent.health().await {
+        Ok(h) => Ok(Json(json!({
+            "host_id": h.host_id, "status": "online", "agent_version": h.agent_version,
+            "protocol_version": h.protocol_version, "boot_id": h.boot_id, "capabilities": h.capabilities,
+            "last_seen_at": now_ms()
+        }))),
+        Err(_) => Ok(Json(
+            json!({ "host_id": "local", "status": "offline", "message": "agent is not reachable" }),
+        )),
+    }
+}
+
+pub async fn host_metrics(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(host_id): Path<String>,
+) -> Result<Json<Vec<MetricSeries>>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "host:read")?;
+    ensure_local(&host_id)?;
+    let value = agent_call(&state, "host.metrics.range", json!({})).await?;
+    let snaps: Vec<HostOverview> = value
+        .get("snapshots")
+        .cloned()
+        .map(|v| serde_json::from_value(v).unwrap_or_default())
+        .unwrap_or_default();
+    let mut cpu = Vec::new();
+    let mut mem = Vec::new();
+    let mut load = Vec::new();
+    for s in snaps {
+        cpu.push(MetricPoint {
+            ts: s.timestamp_ms,
+            value: s.cpu_usage_pct,
+        });
+        mem.push(MetricPoint {
+            ts: s.timestamp_ms,
+            value: s.mem_used_bytes as f64,
+        });
+        load.push(MetricPoint {
+            ts: s.timestamp_ms,
+            value: s.load.one,
+        });
+    }
+    Ok(Json(vec![
+        MetricSeries {
+            metric: "cpu.usage_pct".into(),
+            unit: "%".into(),
+            points: cpu,
+        },
+        MetricSeries {
+            metric: "mem.used_bytes".into(),
+            unit: "bytes".into(),
+            points: mem,
+        },
+        MetricSeries {
+            metric: "load.1m".into(),
+            unit: "".into(),
+            points: load,
+        },
+    ]))
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct ProcessQuery {
+    pub sort: Option<String>,
+    pub limit: Option<u32>,
+    pub q: Option<String>,
+}
+
+pub async fn host_processes(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(host_id): Path<String>,
+    Query(q): Query<ProcessQuery>,
+) -> Result<Json<ProcessListResponse>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "host:read")?;
+    ensure_local(&host_id)?;
+    let mut params =
+        json!({ "sort": q.sort.unwrap_or_else(|| "cpu".into()), "limit": q.limit.unwrap_or(100) });
+    if let Some(query) = &q.q {
+        params["q"] = json!(query);
+    }
+    let value = agent_call(&state, "host.process.list", params).await?;
+    let mut res: ProcessListResponse =
+        serde_json::from_value(value).map_err(|e| ApiError::internal(e.to_string()))?;
+    if let Some(query) = q.q {
+        let needle = query.to_lowercase();
+        res.items
+            .retain(|p| p.name.to_lowercase().contains(&needle));
+        res.total = res.items.len();
+    }
+    Ok(Json(res))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct KillRequest {
+    pub signal: Option<String>,
+    pub confirm: Option<bool>,
+}
+
+pub async fn host_process_kill(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path((host_id, pid)): Path<(String, i32)>,
+    Json(req): Json<KillRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "host:manage")?;
+    check_csrf(&auth, &headers)?;
+    ensure_local(&host_id)?;
+    if req.confirm != Some(true) {
+        return Err(ApiError::bad_request(
+            "confirm=true is required to kill a process",
+        ));
+    }
+    let signal = req.signal.unwrap_or_else(|| "TERM".into());
+    if !matches!(signal.as_str(), "TERM" | "KILL") {
+        return Err(ApiError::bad_request("signal must be TERM or KILL"));
+    }
+    let value = agent_call(
+        &state,
+        "host.process.kill",
+        json!({"pid": pid, "signal": signal}),
+    )
+    .await?;
+    audit(
+        &state,
+        Some(&auth),
+        "host.process.kill",
+        Some(&host_id),
+        Some("process"),
+        Some(&pid.to_string()),
+        "success",
+        None,
+        Some(json!({"pid": pid, "signal": signal})),
+        Some(&headers),
+    )
+    .await;
+    Ok(Json(value))
+}
+
+pub async fn host_services(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(host_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "host:read")?;
+    ensure_local(&host_id)?;
+    let value = agent_call(&state, "host.service.list", json!({})).await?;
+    let list: ServiceListResponse =
+        serde_json::from_value(value).map_err(|e| ApiError::internal(e.to_string()))?;
+    Ok(Json(json!({ "items": list.items })))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ServiceActionRequest {
+    pub action: String,
+}
+
+pub async fn host_service_action(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path((host_id, unit)): Path<(String, String)>,
+    Json(req): Json<ServiceActionRequest>,
+) -> Result<Response, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "host:manage")?;
+    check_csrf(&auth, &headers)?;
+    ensure_local(&host_id)?;
+    if !matches!(
+        req.action.as_str(),
+        "start" | "stop" | "restart" | "reload" | "enable" | "disable"
+    ) {
+        return Err(ApiError::bad_request("unsupported service action"));
+    }
+    let job_id = new_id();
+    let op_id = new_id();
+    let fencing = uuid::Uuid::now_v7().to_string();
+    let now = now_ms();
+    let row = JobRow {
+        id: job_id.clone(),
+        host_id: host_id.clone(),
+        kind: "host.service.action".into(),
+        target_type: Some("service".into()),
+        target_id: Some(unit.clone()),
+        status: "queued".into(),
+        progress: Some(0),
+        message: Some(format!("{} {}", req.action, unit)),
+        result_json: None,
+        error_json: None,
+        created_by: Some(auth.user_id.clone()),
+        created_at: now,
+        started_at: None,
+        finished_at: None,
+    };
+    state.store.create_job(&row).await.map_err(db_err)?;
+    audit(
+        &state,
+        Some(&auth),
+        "host.service.action",
+        Some(&host_id),
+        Some("service"),
+        Some(&unit),
+        "success",
+        None,
+        Some(json!({"action": req.action, "job_id": job_id})),
+        Some(&headers),
+    )
+    .await;
+    let dto = job_row_to_dto(&row);
+    let state2 = state.clone();
+    let job_id_for_task = job_id.clone();
+    let action = req.action.clone();
+    let unit2 = unit.clone();
+    let host2 = host_id.clone();
+    let auth_name = auth.username.clone();
+    tokio::spawn(async move {
+        let _ = state2
+            .store
+            .update_job(
+                &job_id_for_task,
+                "running",
+                Some(10),
+                Some("executing"),
+                None,
+                None,
+            )
+            .await;
+        let _ = state2
+            .store
+            .append_job_log(&job_id_for_task, "system", &format!("{action} {unit2}"))
+            .await;
+        let res = state2
+            .agent
+            .call_with_meta(
+                "host.service.action",
+                json!({"unit": unit2, "action": action}),
+                Some(&job_id_for_task),
+                Some(&op_id),
+                Some(&fencing),
+            )
+            .await;
+        let (status, result, err, msg) = match res {
+            Ok(v) => (
+                "succeeded",
+                Some(v.clone()),
+                None,
+                Some("completed".to_string()),
+            ),
+            Err(e) => (
+                "failed",
+                None,
+                Some(json!({"code": e.code(), "message": e.to_string()})),
+                Some(e.to_string()),
+            ),
+        };
+        if let Some(m) = &msg {
+            let _ = state2
+                .store
+                .append_job_log(&job_id_for_task, "system", m)
+                .await;
+        }
+        let _ = state2
+            .store
+            .update_job(
+                &job_id_for_task,
+                status,
+                Some(100),
+                msg.as_deref(),
+                result.as_ref(),
+                err.as_ref(),
+            )
+            .await;
+        let _ = state2.events.send(EventEnvelope { topic: "job".into(), event_type: "job.finished".into(), ts: now_ms(), payload: json!({"job_id": job_id_for_task, "host_id": host2, "status": status, "actor": auth_name}) });
+    });
+    let mut resp = (StatusCode::ACCEPTED, Json(dto)).into_response();
+    if let Ok(v) = header::HeaderValue::from_str(&format!("/api/v1/jobs/{job_id}")) {
+        resp.headers_mut().insert(header::LOCATION, v);
+    }
+    Ok(resp)
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct LogsQuery {
+    pub lines: Option<u32>,
+}
+
+pub async fn host_service_logs(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path((host_id, unit)): Path<(String, String)>,
+    Query(q): Query<LogsQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "host:read")?;
+    ensure_local(&host_id)?;
+    let lines = q.lines.unwrap_or(200).clamp(1, 2000);
+    let value = agent_call(
+        &state,
+        "host.service.logs",
+        json!({"unit": unit, "lines": lines}),
+    )
+    .await?;
+    Ok(Json(value))
+}
+
+pub async fn security_overview(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(host_id): Path<String>,
+) -> Result<Json<SecurityOverview>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "security:read")?;
+    ensure_local(&host_id)?;
+    let value = agent_call(&state, "security.overview", json!({})).await?;
+    let overview: SecurityOverview =
+        serde_json::from_value(value).map_err(|e| ApiError::internal(e.to_string()))?;
+    Ok(Json(overview))
+}
+
+pub fn job_row_to_dto(j: &JobRow) -> JobDto {
+    JobDto {
+        id: j.id.clone(),
+        host_id: j.host_id.clone(),
+        kind: j.kind.clone(),
+        target_type: j.target_type.clone(),
+        target_id: j.target_id.clone(),
+        status: j.status.clone(),
+        progress: j.progress,
+        message: j.message.clone(),
+        error: j.error_json.clone(),
+        result: j.result_json.clone(),
+        created_by: j.created_by.clone(),
+        created_at: j.created_at,
+        started_at: j.started_at,
+        finished_at: j.finished_at,
+    }
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct JobQuery {
+    pub limit: Option<u32>,
+    pub host_id: Option<String>,
+}
+
+pub async fn jobs_list(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(q): Query<JobQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let _auth = authenticate(&state, &headers).await?;
+    let jobs = state
+        .store
+        .list_jobs(q.limit.unwrap_or(50).min(200) as i64, q.host_id.as_deref())
+        .await
+        .map_err(db_err)?;
+    let items: Vec<JobDto> = jobs.iter().map(job_row_to_dto).collect();
+    Ok(Json(json!({ "items": items })))
+}
+
+pub async fn job_get(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<JobDto>, ApiError> {
+    let _auth = authenticate(&state, &headers).await?;
+    let job = state
+        .store
+        .get_job(&id)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| ApiError::not_found("job not found"))?;
+    Ok(Json(job_row_to_dto(&job)))
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct JobLogsQuery {
+    pub after_seq: Option<i64>,
+    pub limit: Option<u32>,
+}
+
+pub async fn job_logs(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<JobLogsQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let _auth = authenticate(&state, &headers).await?;
+    let logs = state
+        .store
+        .list_job_logs(
+            &id,
+            q.after_seq.unwrap_or(0),
+            q.limit.unwrap_or(200).min(1000) as i64,
+        )
+        .await
+        .map_err(db_err)?;
+    let items: Vec<JobLogLine> = logs
+        .into_iter()
+        .map(|l| JobLogLine {
+            seq: l.seq,
+            ts: l.ts,
+            stream: l.stream,
+            line: l.line,
+        })
+        .collect();
+    Ok(Json(json!({ "items": items })))
+}
+
+pub async fn events_sse(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let _auth = authenticate(&state, &headers).await?;
+    let rx = state.events.subscribe();
+    let stream = BroadcastStream::new(rx).filter_map(|msg| async move {
+        match msg {
+            Ok(env) => SseEvent::default()
+                .event("message")
+                .json_data(env)
+                .ok()
+                .map(Ok::<_, Infallible>),
+            Err(_) => None,
+        }
+    });
+    Ok(Sse::new(stream)
+        .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
+        .into_response())
+}

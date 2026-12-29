@@ -1,0 +1,38 @@
+[package]
+name = "rspanel-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "rspanel-agent"
+path = "src/main.rs"
+
+[dependencies]
+rspanel-core.workspace = true
+rspanel-proto.workspace = true
+rspanel-host.workspace = true
+rspanel-fs.workspace = true
+rspanel-terminal.workspace = true
+rspanel-pkg.workspace = true
+rspanel-sites.workspace = true
+rspanel-database.workspace = true
+rspanel-container.workspace = true
+rspanel-security.workspace = true
+axum.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+base64.workspace = true
+libc.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+http-body-util.workspace = true
+bytes.workspace = true
+tower.workspace = true
+futures-util.workspace = true

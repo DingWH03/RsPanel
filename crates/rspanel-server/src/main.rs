@@ -1,0 +1,353 @@
+#![allow(clippy::result_large_err)]
+mod handlers;
+mod http_util;
+mod state;
+
+use axum::extract::{Request, State};
+use axum::http::{HeaderValue, StatusCode, Uri, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use rand::RngCore;
+use rspanel_agent_client::AgentClient;
+use rspanel_core::config::load_server_config;
+use rspanel_proto::openapi_document;
+use rspanel_storage::Store;
+use rust_embed::RustEmbed;
+use state::AppState;
+use std::collections::HashMap;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tokio::net::TcpListener;
+use tokio::sync::{Mutex, broadcast};
+use tracing::{error, info};
+
+#[derive(RustEmbed)]
+#[folder = "../../web/dist/"]
+struct Assets;
+
+fn parse_config_arg() -> PathBuf {
+    let mut args = std::env::args().skip(1);
+    let mut config = PathBuf::from("/etc/rspanel/server.toml");
+    while let Some(a) = args.next() {
+        if a == "--config"
+            && let Some(v) = args.next()
+        {
+            config = PathBuf::from(v);
+        }
+    }
+    config
+}
+
+fn load_or_create_master_key(path: &Path) -> Result<Vec<u8>, String> {
+    if let Ok(bytes) = std::fs::read(path) {
+        if bytes.len() == 32 {
+            return Ok(bytes);
+        }
+        return Err(format!(
+            "master key {} must be exactly 32 bytes",
+            path.display()
+        ));
+    }
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let mut key = vec![0u8; 32];
+    rand::thread_rng().fill_bytes(&mut key);
+    std::fs::write(path, &key).map_err(|e| e.to_string())?;
+    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    Ok(key)
+}
+
+#[tokio::main]
+async fn main() {
+    let config_path = parse_config_arg();
+    let config = match load_server_config(&config_path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!(
+                "failed to load server config {}: {e}",
+                config_path.display()
+            );
+            std::process::exit(1);
+        }
+    };
+    let level = config.telemetry.log_level.clone();
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(level)),
+        )
+        .with_target(false)
+        .compact()
+        .init();
+
+    let master_key = match load_or_create_master_key(Path::new(&config.secrets.master_key_file)) {
+        Ok(k) => k,
+        Err(e) => {
+            error!("master key error: {e}");
+            std::process::exit(1);
+        }
+    };
+    let store = match Store::connect(&config.database.url, config.database.max_connections).await {
+        Ok(s) => s,
+        Err(e) => {
+            error!("database connect failed: {e}");
+            std::process::exit(1);
+        }
+    };
+    if config.database.run_migrations {
+        if let Err(e) = store.migrate().await {
+            error!("database migration failed: {e}");
+            std::process::exit(1);
+        }
+    } else if let Err(e) = store.ping().await {
+        error!("database unreachable: {e}");
+        std::process::exit(1);
+    }
+    let agent = AgentClient::new(
+        &config.agent.socket,
+        "local",
+        config.agent.request_timeout_ms,
+    );
+    let (events, _) = broadcast::channel(1024);
+    let bind = config.server.bind.clone();
+    let state = Arc::new(AppState {
+        config: Arc::new(config),
+        store,
+        agent,
+        master_key: Arc::new(master_key),
+        events,
+        terminals: Arc::new(Mutex::new(HashMap::new())),
+    });
+
+    let app = Router::new()
+        .route("/healthz", get(handlers::healthz))
+        .route("/readyz", get(handlers::readyz))
+        .route("/api-docs/openapi.json", get(openapi))
+        .route("/api/v1/auth/status", get(handlers::auth_status))
+        .route("/api/v1/auth/setup", post(handlers::auth_setup))
+        .route("/api/v1/auth/login", post(handlers::auth_login))
+        .route("/api/v1/auth/logout", post(handlers::auth_logout))
+        .route("/api/v1/auth/me", get(handlers::auth_me))
+        .route("/api/v1/auth/csrf", get(handlers::auth_csrf))
+        .route(
+            "/api/v1/users",
+            get(handlers::users_list).post(handlers::users_create),
+        )
+        .route(
+            "/api/v1/users/{id}",
+            get(handlers::user_get)
+                .patch(handlers::user_update)
+                .delete(handlers::user_delete),
+        )
+        .route(
+            "/api/v1/users/{id}/reset-password",
+            post(handlers::user_reset_password),
+        )
+        .route(
+            "/api/v1/roles",
+            get(handlers::roles_list).post(handlers::roles_create),
+        )
+        .route("/api/v1/hosts", get(handlers::hosts_list))
+        .route(
+            "/api/v1/hosts/{host_id}/overview",
+            get(handlers::host_overview),
+        )
+        .route("/api/v1/hosts/{host_id}/health", get(handlers::host_health))
+        .route(
+            "/api/v1/hosts/{host_id}/metrics",
+            get(handlers::host_metrics),
+        )
+        .route(
+            "/api/v1/hosts/{host_id}/processes",
+            get(handlers::host_processes),
+        )
+        .route(
+            "/api/v1/hosts/{host_id}/processes/{pid}/kill",
+            post(handlers::host_process_kill),
+        )
+        .route(
+            "/api/v1/hosts/{host_id}/services",
+            get(handlers::host_services),
+        )
+        .route(
+            "/api/v1/hosts/{host_id}/services/{unit}/action",
+            post(handlers::host_service_action),
+        )
+        .route(
+            "/api/v1/hosts/{host_id}/services/{unit}/logs",
+            get(handlers::host_service_logs),
+        )
+        .route(
+            "/api/v1/hosts/{host_id}/security",
+            get(handlers::security_overview),
+        )
+        .route("/api/v1/files/list", get(handlers::files_list))
+        .route("/api/v1/files/stat", get(handlers::files_stat))
+        .route("/api/v1/files/read", get(handlers::files_read))
+        .route(
+            "/api/v1/files/content",
+            get(handlers::files_download).put(handlers::files_upload),
+        )
+        .route("/api/v1/files/mkdir", post(handlers::files_mkdir))
+        .route("/api/v1/files/rename", post(handlers::files_rename))
+        .route("/api/v1/files/remove", post(handlers::files_remove))
+        .route("/api/v1/files/chmod", post(handlers::files_chmod))
+        .route("/api/v1/terminal/sessions", post(handlers::terminal_create))
+        .route(
+            "/api/v1/terminal/sessions/{id}",
+            axum::routing::delete(handlers::terminal_close),
+        )
+        .route(
+            "/api/v1/ws/terminal/{session_id}",
+            get(handlers::terminal_ws),
+        )
+        .route("/api/v1/jobs", get(handlers::jobs_list))
+        .route("/api/v1/jobs/{id}", get(handlers::job_get))
+        .route("/api/v1/jobs/{id}/logs", get(handlers::job_logs))
+        .route("/api/v1/events", get(handlers::events_sse))
+        .route(
+            "/api/v1/sites",
+            get(handlers::sites_list).post(handlers::sites_create),
+        )
+        .route(
+            "/api/v1/sites/{id}",
+            axum::routing::delete(handlers::sites_delete),
+        )
+        .route("/api/v1/database-instances", get(handlers::databases_list))
+        .route(
+            "/api/v1/database-instances/test-connection",
+            post(handlers::databases_test_connection),
+        )
+        .route(
+            "/api/v1/containers/status",
+            get(handlers::containers_status),
+        )
+        .route("/api/v1/containers", get(handlers::containers_list))
+        .route(
+            "/api/v1/containers/{id}/actions",
+            post(handlers::containers_action),
+        )
+        .route("/api/v1/images", get(handlers::images_list))
+        .route("/api/v1/app-stacks", get(handlers::app_stacks_list))
+        .route(
+            "/api/v1/app-store/catalog",
+            get(handlers::app_store_catalog),
+        )
+        .route("/api/v1/audit-logs", get(handlers::audit_list))
+        .route(
+            "/api/v1/alert-rules",
+            get(handlers::alert_rules_list).post(handlers::alert_rules_create),
+        )
+        .route(
+            "/api/v1/alert-channels",
+            get(handlers::alert_channels_list).post(handlers::alert_channels_create),
+        )
+        .route("/api/v1/alert-events", get(handlers::alert_events_list))
+        .route("/api/v1/plugins", get(handlers::plugins_list))
+        .route(
+            "/api/v1/plugins/{id}/ui-ticket",
+            post(handlers::plugin_ui_ticket),
+        )
+        .route("/api/v1/system/info", get(handlers::system_info))
+        .route(
+            "/api/v1/settings",
+            get(handlers::settings_get).patch(handlers::settings_update),
+        )
+        .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024))
+        .layer(middleware::from_fn(security_headers))
+        .fallback(static_handler)
+        .with_state(state);
+
+    let listener = match TcpListener::bind(&bind).await {
+        Ok(l) => l,
+        Err(e) => {
+            error!("failed to bind {bind}: {e}");
+            std::process::exit(1);
+        }
+    };
+    info!("rspanel-server listening on http://{bind}");
+    if let Err(e) = axum::serve(listener, app)
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await
+    {
+        error!("server error: {e}");
+    }
+}
+
+async fn openapi() -> Json<serde_json::Value> {
+    Json(openapi_document())
+}
+
+async fn security_headers(req: Request, next: Next) -> Response {
+    let path = req.uri().path().to_string();
+    let is_api = path.starts_with("/api/");
+    let rid = req
+        .headers()
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .filter(|s| !s.is_empty() && s.len() <= 64)
+        .map(str::to_string)
+        .unwrap_or_else(|| uuid::Uuid::now_v7().to_string());
+    let mut res = next.run(req).await;
+    let h = res.headers_mut();
+    h.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert("x-frame-options", HeaderValue::from_static("DENY"));
+    h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    h.insert("content-security-policy", HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'"));
+    if is_api {
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    if let Ok(v) = HeaderValue::from_str(&rid) {
+        h.insert("x-request-id", v);
+    }
+    res
+}
+
+async fn static_handler(State(_state): State<Arc<AppState>>, uri: Uri) -> Response {
+    let raw = uri.path().trim_start_matches('/');
+    if raw.starts_with("api/") || raw == "api" {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({"code":"not_found","detail":"API route not found"})),
+        )
+            .into_response();
+    }
+    let path = if raw.is_empty() { "index.html" } else { raw };
+    let file = Assets::get(path).or_else(|| {
+        if !path.contains('.') {
+            Assets::get("index.html")
+        } else {
+            None
+        }
+    });
+    match file {
+        Some(content) => {
+            let mime = mime_guess::from_path(path)
+                .first_or_octet_stream()
+                .to_string();
+            let cache = if path == "index.html" || !path.contains('.') {
+                "no-cache"
+            } else {
+                "public, max-age=31536000, immutable"
+            };
+            (
+                [
+                    (header::CONTENT_TYPE, mime),
+                    (header::CACHE_CONTROL, cache.to_string()),
+                ],
+                content.data,
+            )
+                .into_response()
+        }
+        None => (StatusCode::NOT_FOUND, "not found").into_response(),
+    }
+}

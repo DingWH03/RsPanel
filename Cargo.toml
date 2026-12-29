@@ -1,0 +1,84 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/rspanel-core",
+    "crates/rspanel-proto",
+    "crates/rspanel-storage",
+    "crates/rspanel-agent-client",
+    "crates/rspanel-gateway",
+    "crates/rspanel-host",
+    "crates/rspanel-fs",
+    "crates/rspanel-terminal",
+    "crates/rspanel-pkg",
+    "crates/rspanel-sites",
+    "crates/rspanel-database",
+    "crates/rspanel-container",
+    "crates/rspanel-security",
+    "crates/rspanel-alerts",
+    "crates/rspanel-plugin",
+    "crates/rspanel-scheduler",
+    "crates/rspanel-agent",
+    "crates/rspanel-server",
+    "crates/rspanel-ctl",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+rspanel-core = { path = "crates/rspanel-core" }
+rspanel-proto = { path = "crates/rspanel-proto" }
+rspanel-storage = { path = "crates/rspanel-storage" }
+rspanel-agent-client = { path = "crates/rspanel-agent-client" }
+rspanel-host = { path = "crates/rspanel-host" }
+rspanel-fs = { path = "crates/rspanel-fs" }
+rspanel-terminal = { path = "crates/rspanel-terminal" }
+rspanel-pkg = { path = "crates/rspanel-pkg" }
+rspanel-sites = { path = "crates/rspanel-sites" }
+rspanel-database = { path = "crates/rspanel-database" }
+rspanel-container = { path = "crates/rspanel-container" }
+rspanel-security = { path = "crates/rspanel-security" }
+rspanel-alerts = { path = "crates/rspanel-alerts" }
+rspanel-plugin = { path = "crates/rspanel-plugin" }
+
+anyhow = "1"
+argon2 = { version = "0.5", features = ["std"] }
+axum = { version = "0.8", features = ["ws"] }
+base64 = "0.22"
+bytes = "1"
+chrono = { version = "0.4", features = ["serde"] }
+flate2 = "1"
+futures-util = "0.3"
+hex = "0.4"
+hmac = "0.12"
+http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server", "client"] }
+hyper-util = { version = "0.1", features = ["tokio", "http1", "server", "client-legacy"] }
+libc = "0.2"
+mime_guess = "2"
+portable-pty = "0.8"
+rand = "0.8"
+rust-embed = "8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+sha2 = "0.10"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "any", "sqlite", "postgres", "mysql", "migrate", "uuid", "chrono", "json"] }
+tar = "0.4"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+toml = "0.8"
+tower = "0.5"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+utoipa = { version = "5", features = ["axum_extras", "uuid", "chrono"] }
+uuid = { version = "1", features = ["v7", "v4", "serde"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
