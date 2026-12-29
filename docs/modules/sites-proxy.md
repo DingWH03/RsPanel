@@ -5,6 +5,7 @@
 - 管理宿主 Web 服务器（OpenResty 或 Nginx）的安装/状态/受管配置；创建与维护静态站点、反向代理站点；证书上传与 ACME（HTTP-01）签发/续期；查看站点日志。
 - 实现位置：Agent 侧 `rspanel-sites`（配置模型、渲染、校验、reload、回滚、证书/ACME），复用 `rspanel-pkg`（安装/查版本）与 `rspanel-fs`（路径安全写文件）；Server 侧负责登记、RBAC、Job 编排、审计与 UI 展示。
 - **v0.1 范围**：静态站点、反向代理、TLS（上传证书 + ACME HTTP-01）、Nginx/OpenResty 服务管理、访问/错误日志尾部。
+- **主机作用域**：站点/证书/服务器状态均属于目标 `host_id`（v0.1 仅 `local`）；唯一约束按 `(host_id, name)`，同主机内域名+端口冲突校验、跨主机默认允许并软提示；API 创建必填 `host_id`、列表支持 `?host_id=`；证书/站点文件由 Agent 按自身配置解析，控制面元数据不保存证书路径/受管目录绝对路径（仅保存观察摘要）。
 - **不负责 / 后续**：PHP-FPM 运行环境、伪静态规则市场、WAF/CC 防护、DNS-01（v0.2+）、CDN/证书自动部署到第三方、任意 Nginx 全文编辑器（v0.1 仅受控高级选项，原始片段编辑默认不开放）。
 
 ## 2. Web 服务器与受管目录
@@ -26,7 +27,7 @@
 |------|---------------------|---------------------|
 | `domains` | 1..N 域名（支持 `*.example.com` 泛域名语法校验，需证书匹配） | 同左 |
 | `listen_port` | 默认 80（TLS 时同时监听 443） | 同左 |
-| `root_path` | 必填；受管/允许路径（校验存在/可读，禁止指向 `/` 等危险根？允许但提示；规范化） | 不适用 |
+| `root_path` | 必填；用户为该主机声明的静态根路径（规范化校验、禁止空字节/控制字符；指向 `/` 等危险根时告警并要求确认） | 不适用 |
 | `upstream` | 不适用 | scheme(http/https/ws/wss)、host（IP/域名，禁止解析到本机管理端口策略见安全）、port、可选 path；可支持多上游（v0.1 单上游或简单列表） |
 | `ssl` | 可选；绑定证书 ID（`certificate_id`） | 同左 |
 | `index` / `spa_fallback` | 静态可选 `index` 文件与 SPA fallback（`try_files ... /index.html`） | 不适用 |
@@ -65,8 +66,8 @@ server {
 
 ### 3.2 应用流程（`sites.apply` Job）
 
-1. Server 校验 DTO/权限/冲突 → 写 `sites` 登记（`desired_version += 1`，状态 `pending`）→ 创建 `sites.apply` Job（参数：site_id、期望配置快照/版本）。
-2. Job 执行：读取站点期望配置（server 侧生成规范 JSON 传给 Agent，或 Agent 根据登记字段渲染；**约定**：Agent 接收结构化 `SiteSpec`，由 `rspanel-sites` 渲染，保证校验与回滚在 Agent 内原子完成）→ Agent 校验 → 写 staging 配置 → `nginx -t`（限定 `-c`/`-p` 指向探测到的主配置）→ 备份旧文件 → 原子替换 → `reload`（`systemctl reload` 或 `nginx -s reload`）→ 健康检查（主进程存活 + 可选对 `http://127.0.0.1:<port>` 带 Host 头探测）→ 成功返回 `{config_hash, version}`。
+1. Server 校验 DTO/权限/主机范围/冲突 → 写 `sites` 登记（含 `host_id`，`desired_version += 1`，状态 `pending`）→ 创建 `sites.apply` Job（参数：`host_id`、site_id、期望配置快照/版本）。
+2. Job 执行：Agent 接收结构化 `SiteSpec`（含 `host_id`），由 `rspanel-sites` 渲染（保证校验与回滚在 Agent 内原子完成）→ Agent 校验 → 写 staging 配置 → `nginx -t`（限定 `-c`/`-p` 指向探测到的主配置）→ 备份旧文件 → 原子替换 → `reload`（`systemctl reload` 或 `nginx -s reload`）→ 健康检查（主进程存活 + 可选对 `http://127.0.0.1:<port>` 带 Host 头探测）→ 成功返回 `{config_hash, version}`。
 3. 失败：若在替换前失败不动现行配置；替换/重载后失败则恢复备份并再次 reload → 返回 `apply_failed_rolled_back`；Job 失败、`last_error` 更新、状态 `error`（或回滚成功恢复旧状态 `synced`/`drifted`）。
 4. 成功：server 更新 `observed_version/config_hash/status=synced`，审计 `sites.apply` success，发布 SSE `resources: site.status`。
 
@@ -75,11 +76,11 @@ server {
 
 ## 4. 证书与 ACME
 
-- **上传证书**：接受 PEM 证书链（`fullchain`）与私钥（PKCS#8/传统 RSA/EC PEM）；解析 X.509 提取 subject/SAN/issuer/not_before/not_after；校验私钥与证书匹配（签名/公钥比对）；私钥写 `/etc/rspanel/certs/<id>/privkey.pem`（0600），证书 `fullchain.pem`（0644）；元数据入库（`certificates`），响应仅返回 `has_private_key` 不返回私钥；上传/替换审计。
+- **上传证书**：接受 PEM 证书链（`fullchain`）与私钥（PKCS#8/传统 RSA/EC PEM）；解析 X.509 提取 subject/SAN/issuer/not_before/not_after；校验私钥与证书匹配（签名/公钥比对）；私钥由 Agent 写 `/etc/rspanel/certs/<id>/privkey.pem`（0600），证书 `fullchain.pem`（0644）（路径由 Agent 解析，控制面不保存绝对路径）；元数据入库（`certificates`，含 `host_id`），响应仅返回 `has_private_key` 不返回私钥；上传/替换审计。
 - **ACME HTTP-01（v0.1）**：
   - 账户：每面板生成/保存 ACME 账户密钥（加密存 `secrets` 或文件 0600），默认 Let's Encrypt（可配置目录 URL，如 staging 用于测试）；需管理员填写联系邮箱并同意条款。
   - 签发流程：`sites.cert_issue` Job（或异步步骤）→ 生成密钥与 CSR → 写 HTTP-01 挑战文件到受管 ACME 根目录 → 确认站点 80 端口配置包含挑战 location → 调用 ACME 目录/挑战验证 → 成功后写入证书/私钥与元数据 → 自动 apply 到绑定站点；失败清理挑战文件并记录结构化错误。
-  - 续期：后台定时检查（server 调度器或 Agent 定时？**约定**：server 调度器每日检查 `auto_renew` 证书，到期前 30 天触发 `sites.cert_issue`/renew Job）；续期成功更新文件并 reload 使用该证书的站点（失败回滚/告警）。
+  - 续期：**由 server 调度器负责**每日检查 `auto_renew` 证书（按 `host_id` 路由到对应 Agent），到期前 30 天触发 `sites.cert_issue`/renew Job；续期成功更新文件并 reload 使用该证书的站点（失败回滚/告警）。Agent 不自行定时续期。
   - 证书到期事件/告警：证书模块更新 `not_after`/`status`，告警规则 `cert_expiry` 评估。
 - 安全：私钥不出 Agent 目录（除非导出接口，v0.1 不提供私钥导出；备份场景后续加密导出）；PEM 解析限制大小防 DoS；ACME 网络错误不泄露账户密钥。
 - 证书替换/续期导致站点 reload 走安全模式与回滚。
@@ -95,7 +96,7 @@ server {
 | `sites.remove` | `{ site_id, remove_files?: bool }` | 移除受管配置并 reload（带回滚） |
 | `sites.status` | `{ site_ids? }` | 各站点实际哈希/配置存在性/漂移检测 |
 | `sites.logs` | `{ site_id, kind: "access"|"error", lines: 200 }` | 日志尾部（受管日志路径探测，读取限长） |
-| `sites.cert_upload` | `{ cert_pem, key_pem, name }`（经 RPC 传 PEM，大小受限） | 校验/保存/元数据；私钥不回传 |
+| `sites.cert_upload` | `{ host_id, cert_pem, key_pem, name }`（经 RPC 传 PEM，大小受限） | 校验/保存/元数据；私钥不回传 |
 | `sites.cert_issue` | `{ domains, email, directory?, renew? }` | 签发/续期结果与证书元数据（Job 中流式日志） |
 | `sites.cert_list` | `{}` | Agent 侧证书目录状态（与 DB 对账） |
 
@@ -105,8 +106,8 @@ server {
 
 | 方法与路径 | 权限 | 说明 |
 |------------|------|------|
-| `GET /api/v1/sites` / `GET /api/v1/sites/{id}` | `sites:read` | 列表/详情（含状态、drift、证书摘要） |
-| `POST /api/v1/sites` | `sites:manage` | 创建站点并触发 `sites.apply`（202 + Job） |
+| `GET /api/v1/sites` / `GET /api/v1/sites/{id}` | `sites:read` | 列表/详情（支持 `?host_id=` 过滤；含 `host_id`、状态、drift、证书摘要） |
+| `POST /api/v1/sites` | `sites:manage` | 创建站点并触发 `sites.apply`（必填 `host_id`；202 + Job） |
 | `PATCH /api/v1/sites/{id}` | `sites:manage` | 更新期望配置并触发 `sites.apply`（202） |
 | `DELETE /api/v1/sites/{id}` | `sites:manage` | 删除站点（确认字段；202 Job） |
 | `POST /api/v1/sites/{id}/reapply` | `sites:manage` | 从期望配置重新应用（202） |
@@ -114,20 +115,20 @@ server {
 | `GET /api/v1/sites/servers` | `sites:read` | Web 服务器能力/状态 |
 | `POST /api/v1/sites/servers/install` | `sites:manage` | 安装 Web 服务器（202 Job） |
 | `POST /api/v1/sites/servers/{action}` | `sites:manage` | 启动/重载/停止（202 或同步） |
-| `GET /api/v1/certificates` / `POST /api/v1/certificates` | `sites:read` / `sites:manage` | 证书列表/上传（`name, cert_pem, key_pem`） |
+| `GET /api/v1/certificates` / `POST /api/v1/certificates` | `sites:read` / `sites:manage` | 证书列表/上传（`host_id, name, cert_pem, key_pem`；列表支持 `?host_id=`） |
 | `POST /api/v1/certificates/acme` | `sites:manage` | 申请/续期 ACME 证书（202 Job） |
 | `PATCH /api/v1/certificates/{id}` | `sites:manage` | 修改名称/自动续期等 |
 | `DELETE /api/v1/certificates/{id}` | `sites:manage` | 删除证书（被站点引用时拒绝或提示） |
 
-- 事件：`resources` topic 的 `site.status` / `cert.expiring`（低频）；Job 日志走 `job` topic。
+- 事件：`resources` topic 的 `site.status` / `cert.expiring`（低频，payload 含 `host_id`）；Job 日志走 `job` topic。
 - 审计动作：`sites.create/update/delete/apply/reapply/server_install/server_action`、`certificates.upload/issue/delete`、`sites.logs_view`（可选，敏感日志访问可审计）。
 
 ## 7. 异常与边界
 
-- Web 服务器未安装：能力提示引导安装；未安装时相关 API 返回 `dependency_missing`（503/409 按语义，文档约定 `409 dependency_missing` 或 503？实现统一用 409 `dependency_missing` 对可修复前置，503 用于 Agent 不可用；在实现中固定并同步 API 文档）。
+- Web 服务器未安装：能力提示引导安装；相关 API 固定返回 `409 dependency_missing`（可修复的前置依赖缺失）；目标主机离线返回 `503 host_offline`（带 `host_id`）；`501 not_supported` 仅用于宿主不支持。
 - `nginx -t` 失败：返回含 stderr 摘要的 `config_validation_failed`；Job 失败；不改现行配置。
 - reload 超时/进程未存活：自动回滚并返回 `apply_failed_rolled_back`。
-- 端口/域名冲突：在创建/更新前校验并返回 `409 conflict` 或 `422` 字段错误。
+- 端口/域名冲突：同主机内创建/更新前校验并返回 `409 conflict` 或 `422` 字段错误；跨主机同域名默认允许并给出冲突软提示。
 - 磁盘满：写配置/证书失败回滚；返回 `insufficient_storage`。
 - ACME 频率限制/域名不可达：展示 ACME 错误摘要（脱敏），允许重试；默认目录与 staging 配置提示。
 - 日志文件不存在/权限：返回空并说明或错误，不导致 500。
@@ -143,3 +144,10 @@ server {
 ## 9. 后续规划
 
 - PHP-FPM 运行环境与站点类型（v0.2）；DNS-01 与更多 ACME 客户端/DNS 提供商；自定义 Nginx 片段（带校验）；证书导出/备份；OpenResty 更多组件（WAF、缓存等）；日志实时尾部（SSE）。
+
+## 10. 多机扩展
+
+- 站点/证书/服务器管理均以 `host_id` 为目标主机；Web 服务器探测、安装、apply/回滚、日志读取由目标主机 Agent 执行（M7+ 经 Gateway 多路复用流）。
+- 同一主机内域名+端口唯一；跨主机允许相同域名（如负载均衡），创建时给出跨主机提示但不阻断；证书按主机独立管理，不共享私钥文件。
+- 证书续期调度器在 server 侧按主机触发 Job；所有站点/证书 API、审计、SSE 事件与 Job 携带 `host_id`；单主机离线只影响该主机操作并返回 `503 host_offline`，`/readyz` 仍为 200。
+- 详细多机设计见 [multi-host.md](../multi-host.md)。

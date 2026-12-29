@@ -1,0 +1,26 @@
+# Daily develop validation: docs/quality gates + base Linux package builds.
+name: Develop CI
+
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: develop-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    uses: ./.github/workflows/reusable-quality.yml
+
+  build:
+    uses: ./.github/workflows/reusable-build.yml
+    with:
+      build_deb: false
+      upload_artifacts: true

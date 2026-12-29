@@ -1,8 +1,8 @@
-# rspanel User Guide
+# RsPanel User Guide
 
-> **Document status: v0.1 planning baseline.** rspanel has not been implemented yet; this guide describes the intended v0.1 behavior and will be updated as each module is implemented and accepted. Defaults and commands may change before release.
+> **Document status: v0.1 planning baseline.** RsPanel has not been implemented yet; this guide describes the intended v0.1 behavior and will be updated as each module is implemented and accepted. Defaults and commands may change before release.
 
-rspanel is a self-hosted Linux server operations panel: monitor the host, open a terminal and manage files, deploy websites and reverse proxies, run databases, manage containers and an app store, configure firewall/SSH security, and control users, roles, audit and alerts from a browser.
+RsPanel is a self-hosted Linux server operations panel: monitor the host, open a terminal and manage files, deploy websites and reverse proxies, run databases, manage containers and an app store, configure firewall/SSH security, and control users, roles, audit and alerts from a browser. v0.1 manages a single Linux host (`local`); the [multi-host extension design](../multi-host.md) defines how remote hosts will be registered and managed in later releases (v0.2/v0.3).
 
 ## Guide index
 
@@ -24,6 +24,7 @@ rspanel is a self-hosted Linux server operations panel: monitor the host, open a
 
 - Architectures: x86_64 and arm64.
 - Requires systemd. Other init systems are not supported in v0.1.
+- Multi-host (remote agents) is planned for v0.2/v0.3; v0.1 only manages the local host (`local`).
 - See [install.md](install.md) for the validated matrix; platforms not tested are stated explicitly in release notes.
 
 ## Documentation languages

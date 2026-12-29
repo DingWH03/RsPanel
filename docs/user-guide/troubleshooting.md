@@ -16,6 +16,9 @@ Yes, set `[database].url` in `/etc/rspanel/server.toml` and ensure the user can 
 **Where are secrets stored? Can I lose them?**
 Secrets are encrypted in the metadata database using a master key at `/var/lib/rspanel/server/master.key`. Back up both. If the master key is lost, encrypted credentials (database passwords, TLS private keys, TOTP secrets, notification secrets) cannot be decrypted.
 
+**Can I manage multiple hosts?**
+Not in v0.1. A single panel manages the local host (`local`) only. Remote agents and host switching are designed in [multi-host.md](../multi-host.md) (ADR-0013) and scheduled for v0.2 (multi-host foundation) and v0.3 (host groups, scoped RBAC/plugins, monitoring/alerts at scale). Remote agents never listen on inbound TCP: they connect outbound with mTLS to the control-plane Agent Gateway (7443).
+
 **Why can't I access the panel from another machine?**
 By default the server listens only on `127.0.0.1:7080`. Put it behind an HTTPS reverse proxy or change the bind address deliberately (not recommended without a firewall + HTTPS). See [configuration.md](configuration.md) and [../deployment.md](../deployment.md).
 
@@ -25,7 +28,7 @@ Changing SSH options applies a validated managed config fragment and starts a 60
 **What happens to my container data if I uninstall an app?**
 Uninstalling stops the Compose stack and keeps data volumes/directories by default. Deleting data requires explicit confirmation. Backups are planned for v0.2.
 
-**Do I need Docker to install rspanel itself?**
+**Do I need Docker to install RsPanel itself?**
 No. The panel runs as native systemd services. Docker is optional and only needed for the container and app store features.
 
 **Why is the audit log missing some read operations?**
@@ -40,12 +43,14 @@ Audit records security-relevant and mutating actions plus sensitive reads (crede
 3. Verify reverse proxy upstream address/port and that `proxy_pass` points to `http://127.0.0.1:7080`.
 4. Check `journalctl -u rspanel-server -n 100 --no-pager`.
 
-### API returns `agent_unavailable` (HTTP 503)
+### API returns `503 host_offline` / `agent_unavailable`
+
+This affects only the target host (`host_id` is included in the error response); `/readyz` and other hosts remain healthy.
 
 1. `systemctl status rspanel-agent`
-2. Check the socket: `ls -l /run/rspanel/agent.sock` (expected `srw-rw---- root rspanel`).
+2. Check the runtime directory and socket: `ls -ld /run/rspanel` (expected `drwxr-x--- root rspanel`), `ls -l /run/rspanel/agent.sock` (expected `srw-rw---- root rspanel`). `/run/rspanel` is created by tmpfiles; if it is owned `root:root`, run `sudo systemd-tmpfiles --create /usr/lib/tmpfiles.d/rspanel.conf`.
 3. Run `sudo rspanel-ctl doctor` for diagnostics.
-4. Inspect `journalctl -u rspanel-agent -n 100 --no-pager`. Confirm the server runs as the `rspanel` user and `allowed_uid` in `agent.toml` matches.
+4. Inspect `journalctl -u rspanel-agent -n 100 --no-pager`. Confirm the server runs as the `rspanel` user and `allowed_uid` in `agent.toml` matches. For multi-host (M7+) check Gateway 7443 reachability/NTP/certificate status and the host's `last_seen_at`.
 
 ### I get logged out immediately / CSRF errors behind a proxy
 
@@ -61,7 +66,7 @@ Audit records security-relevant and mutating actions plus sensitive reads (crede
 
 ### A site deployment job failed
 
-Open **Jobs** and inspect the job log. Common causes:
+Open **Jobs** (`/jobs`) and inspect the job log. Common causes:
 
 - `nginx -t` validation failure: the previous configuration was kept and nothing was broken; fix the domain/upstream/options and reapply.
 - Managed include directory not present in the main Nginx/OpenResty configuration: follow the panel hint to add the managed include (this change itself is validated and backed up).
@@ -69,7 +74,7 @@ Open **Jobs** and inspect the job log. Common causes:
 
 ### SSH change asks for confirmation and I lost access
 
-The agent automatically rolls back after the confirmation window if you do not confirm. Wait for the window to expire, reconnect using the previous settings, and verify the firewall allows the new SSH port before trying again. If you are completely locked out, use out-of-band console/host provider access and restore the backup under `/etc/ssh/sshd_config.d/` (remove `99-rspanel.conf`) then reload sshd.
+The agent automatically rolls back after the confirmation window if you do not confirm (the pending change is persisted, so the rollback also happens after an agent crash/restart, even if the server is unreachable). Wait for the window to expire, reconnect using the previous settings, and verify the firewall allows the new SSH port before trying again. If you are completely locked out, use out-of-band console/host provider access and restore the backup under `/etc/ssh/sshd_config.d/` (remove `99-rspanel.conf`) then reload sshd.
 
 ### Plugin fails or times out
 
@@ -81,11 +86,11 @@ The agent automatically rolls back after the confirmation window if you do not c
 
 - Adjust retention in settings/`server.toml` (audit days, job logs, metrics).
 - Check job logs/audit volume and container logs (Docker log rotation should be configured on the host).
-- Back up and clean old site/agent backups under `/var/lib/rspanel/agent/` if needed.
+- Back up and clean old site/agent backups under `/var/lib/rspanel/agent/` if needed (keep `operations/`/`pending/` intact; they are bounded recovery state).
 
 ## 3. Known limitations (v0.1)
 
-- Single-host management only; multi-node agents are not available yet (protocol is reserved).
+- Single-host management only in v0.1; the multi-host extension (outbound mTLS Agent Gateway, host enrollment/certificates, `host_id` context, host-scoped RBAC/plugins, job reconciliation, rolling upgrades) is designed in [multi-host.md](../multi-host.md) and planned for v0.2/v0.3.
 - Single server instance only (no HA/multiple writers).
 - No scheduled tasks or automated backup/restore yet (planned for v0.2); use external tooling for backups in the meantime.
 - No PHP runtime management, DNS-01 ACME, WAF, or SSH public-key management in v0.1.

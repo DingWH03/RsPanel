@@ -1,0 +1,116 @@
+# Shared Linux package builds (deb / rpm / pacman) for x86_64 and aarch64.
+# Before packaging scripts exist (milestone M5+), each matrix job reports a
+# notice and succeeds without producing artifacts.
+name: Reusable Build
+
+on:
+  workflow_call:
+    inputs:
+      build_deb:
+        type: boolean
+        default: false
+      upload_artifacts:
+        type: boolean
+        default: true
+      run_smoke:
+        type: boolean
+        default: false
+    outputs:
+      built:
+        description: Whether packaging scripts were present and build artifacts produced
+        value: ${{ jobs.build.outputs.built }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  build:
+    name: Packages ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    outputs:
+      built: ${{ steps.detect.outputs.enabled }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Detect packaging pipeline
+        id: detect
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -x packaging/build-deb.sh || -x packaging/build-rpm.sh || -x packaging/build-pacman.sh ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Packaging scripts are not present yet (M5+); skipping package build for ${{ matrix.arch }}."
+          fi
+
+      - name: Install Linux build dependencies
+        if: steps.detect.outputs.enabled == 'true'
+        uses: ./.github/actions/install-linux-deps
+
+      - name: Install packaging tools
+        if: steps.detect.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dpkg-dev rpm fakeroot
+
+      - name: Setup Rust
+        if: steps.detect.outputs.enabled == 'true'
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        if: steps.detect.outputs.enabled == 'true'
+        with:
+          workspaces: ". -> target"
+
+      - name: Setup pnpm
+        if: steps.detect.outputs.enabled == 'true' && hashFiles('web/package.json') != ''
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+        with:
+          package_json_file: web/package.json
+
+      - name: Setup Node.js
+        if: steps.detect.outputs.enabled == 'true' && hashFiles('web/package.json') != ''
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Build Debian package
+        if: steps.detect.outputs.enabled == 'true' && inputs.build_deb && hashFiles('packaging/build-deb.sh') != ''
+        run: ./packaging/build-deb.sh "${{ matrix.arch }}"
+
+      - name: Build RPM package
+        if: steps.detect.outputs.enabled == 'true' && hashFiles('packaging/build-rpm.sh') != ''
+        run: ./packaging/build-rpm.sh "${{ matrix.arch }}"
+
+      - name: Build Arch Linux package
+        if: steps.detect.outputs.enabled == 'true' && hashFiles('packaging/build-pacman.sh') != ''
+        run: ./packaging/build-pacman.sh "${{ matrix.arch }}"
+
+      - name: Validate package artifacts
+        if: steps.detect.outputs.enabled == 'true'
+        run: ./scripts/check-release-assets.sh dist
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: steps.detect.outputs.enabled == 'true' && inputs.upload_artifacts
+        with:
+          name: rspanel-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error

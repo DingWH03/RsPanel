@@ -1,0 +1,62 @@
+# Final master merge gate: quality gates + full package builds + package
+# artifact validation. Configure the `gate` job as a Required Status Check on
+# master in repository rulesets once branch protection is configured.
+name: Master CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    uses: ./.github/workflows/reusable-quality.yml
+
+  build:
+    uses: ./.github/workflows/reusable-build.yml
+    with:
+      build_deb: true
+      upload_artifacts: true
+
+  verify-packages:
+    name: Verify packages
+    needs: [build]
+    if: needs.build.outputs.built == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          path: dist
+          pattern: rspanel-*
+          merge-multiple: true
+
+      - name: Validate release asset set
+        run: ./scripts/check-release-assets.sh dist
+
+      - name: List artifacts
+        run: find dist -type f | sort
+
+  gate:
+    name: gate
+    needs: [quality, build, verify-packages]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check required job results
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${{ needs.quality.result }}" = "success"
+          test "${{ needs.build.result }}" = "success"
+          case "${{ needs.verify-packages.result }}" in
+            success|skipped) ;;
+            *) echo "verify-packages failed or cancelled: ${{ needs.verify-packages.result }}" >&2; exit 1 ;;
+          esac
+          echo "Master CI gate passed"

@@ -1,6 +1,6 @@
 # 架构决策记录（ADR）
 
-本目录记录 rspanel 中影响长期演进的关键架构决策。每条 ADR 说明背景、决策、后果、备选方案与验证方式，作为实现、评审与回滚的基线。
+本目录记录 RsPanel 中影响长期演进的关键架构决策。每条 ADR 说明背景、决策、后果、备选方案与验证方式，作为实现、评审与回滚的基线。
 
 ## 索引
 
@@ -18,6 +18,7 @@
 | [0010](0010-authentication-session-rbac.md) | 认证、会话、API Token 与 RBAC 模型 | Accepted | setup token、Cookie+CSRF、TOTP、权限字符串 |
 | [0011](0011-secrets-envelope-encryption.md) | 凭据信封加密与主密钥管理 | Accepted | XChaCha20-Poly1305、主密钥、脱敏、审计 |
 | [0012](0012-job-model-and-realtime-events.md) | 异步 Job 模型与事件总线 | Accepted | 202 Job、状态机、并发/取消/恢复、SSE/WS |
+| [0013](0013-multi-host-agent-gateway.md) | 多机扩展采用出站 mTLS Agent Gateway 与统一主机上下文 | Accepted | Agent Gateway、主机证书/注册、`host_id`、主机范围权限、围栏对账、滚动升级 |
 
 ## 状态约定
 
@@ -37,6 +38,7 @@
 ## 相关文档
 
 - 架构现状：[architecture.md](../architecture.md)
+- 多机扩展：[multi-host.md](../multi-host.md)
 - 详细设计：[detailed-design.md](../detailed-design.md)
 - 安全模型：[security-model.md](../security-model.md)
 - 模块地图：[modules/README.md](../modules/README.md)

@@ -3,9 +3,10 @@
 ## 1. 职责与边界
 
 - **容器管理**：探测/引导安装 Docker 引擎；管理容器（列表/启停/重启/删除/日志/资源统计/exec 终端）、镜像（列表/拉取/删除）、网络、卷；管理 Compose stack（部署、更新、启停、删除）。
-- **应用商店**：声明式应用模板（manifest + compose 模板 + 变量 schema + 图标/说明）的索引、校验、渲染、安装/升级/卸载/状态；受管 stack 目录与数据保留策略。
-- **实现**：Agent 侧 `rspanel-container`（Docker API via `bollard`、`docker compose` CLI、模板渲染与校验、受管目录）；Server 侧登记（`app_stacks`、`app_stack_variables`、`app_catalog_cache`）、Job 编排、审计与权限。
-- **不负责**：Kubernetes、Podman（后续可做适配器）、任意 docker run 自由表单（v0.2 再评估）、远程容器主机（多节点后续）。
+- **应用商店**：声明式应用模板（manifest + compose 模板 + 变量 schema + 图标/说明）的索引、校验、渲染、安装/升级/卸载/状态；受管 stack 目录与数据保留策略。**v0.1 仅支持随包内置的只读模板**；外部应用源同步/签名/`app_catalog_cache` 属 v0.2 规划（见 [roadmap.md](../roadmap.md) §3）。
+- **实现**：Agent 侧 `rspanel-container`（Docker API via `bollard`、`docker compose` CLI、模板渲染与校验、受管目录）；Server 侧登记（`app_stacks`、`app_stack_variables`）、Job 编排、审计与权限。
+- **主机作用域**：容器/stack/应用实例均属于目标 `host_id`（v0.1 仅 `local`）；唯一约束 `(host_id, name)`；stack 工作目录由 Agent 按自身配置解析并在 `observed_json` 回传，控制面不保存 `work_dir`；所有 API/RPC/审计/事件带 `host_id`。
+- **不负责**：Kubernetes、Podman（后续可做适配器）、任意 docker run 自由表单（v0.2 再评估）、远程容器主机（多机阶段 M7/M8 随主机上下文扩展）。
 
 ## 2. Docker 引擎管理与能力探测
 
@@ -18,12 +19,12 @@
 
 ### 3.1 容器
 
-- 列表：`containers.list`（`all?: bool`，分页/过滤）返回 id（短）、name、image、state、status、ports、created、labels；不返回 env 敏感值（或仅返回键名）。可通过 Docker labels 识别 rspanel 管理的 stack（`com.docker.compose.project=rp_<id>`）。
+- 列表：`containers.list`（`all?: bool`，分页/过滤）返回 id（短）、name、image、state、status、ports、created、labels；不返回 env 敏感值（或仅返回键名）。可通过 Docker labels 识别 RsPanel 管理的 stack（`com.docker.compose.project=rp_<id>`）。
 - 操作：`start/stop/restart/kill/pause/unpause/remove`（remove 需 `force`/确认参数）；操作前校验容器存在/状态，返回结构化错误；`remove` 写审计。
-- 日志：`containers.logs`（`tail` 默认 200、`since`、`timestamps`、`follow` 流式）→ server 经 SSE 或 WS 转发（v0.1 采用轮询/一次性尾部 + 可选流）；限制单次字节/行数；脱敏不可行（用户容器日志内容）但仅授权用户可读。
+- 日志：`containers.logs`（`tail` 默认 200、`since`、`timestamps`、`follow` 流式）→ server 经 SSE/WS 转发（v0.1 采用一次性尾部 + 可选 follow 流）；限制单次字节/行数；日志内容仅授权用户可读。
 - 资源统计：`containers.stats`（一次性采样 CPU/内存/网络/块 IO）用于详情页；流式周期刷新由前端轮询/SSE 实现。
-- exec 终端：`containers.exec` 创建进入容器的交互会话（`docker exec -it` 通过 Docker API hijack；或 `bollard::exec`），复用终端 WS 协议与审计（记录容器 ID/命令壳）；默认 `sh`（可配置/尝试 bash），需要 `containers:manage` + `terminal:use` 权限（v0.1 文档明确）。
-- 创建容器？v0.1 以 Compose stack 与应用模板为主（更安全可复现）；单容器创建表单可后续提供。
+- exec 终端：`containers.exec` 创建进入容器的交互会话（通过 Docker API exec/hijack），复用终端 WS 协议；需要 `containers:manage` + `terminal:use` 权限并校验目标主机范围；审计记录 `host_id`/容器 ID/命令壳（默认 `sh`，可回退 `bash`）。
+- v0.1 以 Compose stack 与应用模板为主（更安全可复现）；不提供自由单容器创建表单（单容器创建列入 roadmap v0.2+）。
 
 ### 3.2 镜像/网络/卷
 
@@ -34,13 +35,13 @@
 
 ## 4. Compose Stack 设计
 
-- 受管目录：`/opt/rspanel/stacks/<stack_id>/`（可在配置中指定根；Agent 校验路径安全与所有权）：包含 `compose.yaml`（由模板渲染或用户导入）、`.env`（敏感值 0600，或变量引用由 Agent 在调用时注入临时文件）、`meta.json`（stack 元数据/模板版本/哈希）。项目名固定 `rp_<stack_id>`（避免与用户其他 compose 冲突）。
+- 受管目录：由 Agent 按自身配置解析（默认 `/opt/rspanel/stacks/<stack_id>/`，M7+ 按主机配置可不同）：包含 `compose.yaml`（模板渲染或用户导入）、`.env`（敏感值 0600，或由 Agent 调用时注入临时文件）、`meta.json`（stack 元数据/模板版本/哈希）。项目名固定 `rp_<stack_id>`。控制面只登记逻辑 ID/状态/`observed_json`，不存 `work_dir` 绝对路径。
 - 操作接口（`containers.stacks.*` 由 Agent 执行）：
   - `stacks.list/status`：通过 `docker compose -p <project> -f <file> ps --format json` 或 Docker API labels 获取状态；`config_hash`。
   - `stacks.apply`：写入/替换 compose 与 env（备份旧文件）→ `docker compose config` 校验（解析 YAML、拒绝未知危险字段/非法挂载策略）→ `pull`（可配置 `--quiet`/进度）→ `up -d --remove-orphans`（或 `--no-recreate` 视变更）→ 健康检查（查询容器状态/可选暴露端口探测）→ 成功返回。
   - `stacks.down`：`docker compose down`（默认不删卷）；`stacks.remove`：down 后删除 stack 目录/登记，删除卷需显式确认（`remove_volumes` + confirm name）。
   - `stacks.logs`：指定 service 的日志尾部/跟进。
-- **校验**：compose YAML 解析为结构体后验证：顶层服务映射、服务镜像/构建（v0.1 仅允许镜像，不允许 build 上下文以免执行任意 Dockerfile？或允许受管目录内构建需确认——v0.1 应用模板默认仅镜像）、端口映射格式、卷挂载路径（禁止默认挂载 `/var/run/docker.sock`、`/`、`/etc` 等敏感宿主路径；若模板需要必须声明权限并由管理员确认，v0.1 内置模板不允许）、网络/privileged/cap_add（默认禁止/需显式确认或拒绝）。用户导入 compose 同样走校验；高风险字段返回明确提示或拒绝。
+- **校验**：compose YAML 解析为结构体后验证：顶层服务映射；**v0.1 仅允许预构建镜像，不支持 `build` 上下文**；端口映射格式；卷挂载路径（内置模板禁止挂载 `/var/run/docker.sock`、`/`、`/etc` 等敏感宿主路径，只允许受管数据目录或具名卷）；**拒绝 privileged 与 cap_add**；用户导入 compose 同样走校验，支持范围与内置模板一致（不符合返回 `422 validation_failed`/`409` 说明，需高级功能的部署列入 v0.2+ 评估）。
 - **状态与漂移**：记录 compose 哈希；若用户手动改文件导致哈希不一致，显示 `drifted` 并允许重新 apply/恢复受管文件。
 
 ## 5. 应用模板与商店
@@ -92,12 +93,12 @@ healthcheck:
 
 ### 5.2 应用源与签名
 
-- v0.1：内置模板随包/镜像发布（编译时或安装目录 `/usr/share/rspanel/apps/` 只读） + 管理员可添加 HTTPS 仓库索引（`app_catalog_cache` 缓存元数据；下载模板包校验 SHA-256 与可选签名）。
-- 同步（`app-store.sync` Job）：获取索引（URL、格式版本、应用列表、下载地址与哈希）→ 校验签名/哈希 → 缓存到 `/var/lib/rspanel/server/app-catalog/`；失败保留旧缓存并报错。
+- **v0.1**：仅内置模板随包/镜像发布（`/usr/share/rspanel/apps/` 只读，编译时或打包时校验清单哈希）；不支持管理员添加外部应用源/在线同步。
+- **v0.2 规划**：外部应用源（HTTPS 索引、签名信任根、`app_catalog_cache`、`app-store.sync` Job、下载模板包 SHA-256/签名校验、失败保留旧缓存）；当前不提供该端点与表写入。
 - 安装（`apps.install` Job，kind 亦可复用 `containers.stacks.apply`）：读取模板 → 校验 manifest/version/min_rspanel_version → 校验变量（secret 加密存储）→ 预检端口/磁盘/镜像可达性 → 渲染 compose → 调 Agent stack apply（创建目录、写文件、compose config 校验、pull/up）→ 健康检查 → 写 `app_stacks`/变量登记；失败按策略回滚（down 并保留日志/数据目录供排查；不删除数据）。
 - 升级：仅允许同一 `app_id` 更高版本；检查变更说明/变量 schema 兼容（新增必填变量需用户填写）；备份 compose/数据（模板声明迁移说明），执行 apply；失败保留旧版本状态/日志，必要时回滚旧 compose 文件。
 - 卸载：默认 `stacks.down`（保留数据卷/目录）+ 标记未安装/移除登记；删除数据卷需二次确认应用名。
-- **动作扩展**：v0.1 仅支持内置安全动作（restart/backup 占位），不支持模板内的任意宿主脚本；v0.2 通过 WASM 插件或受控 hook 扩展。
+- **动作扩展**：v0.1 模板仅支持内置安全动作 `restart`（start/stop/up/down 由 stack 生命周期操作覆盖），不支持模板内任意宿主脚本或自定义 lifecycle hook；v0.2+ 通过 WASM 插件/受控 hook 评估扩展。
 
 ## 6. Agent RPC 方法与浏览器 API
 
@@ -107,37 +108,36 @@ healthcheck:
 
 | 方法与路径 | 权限 | 说明 |
 |------------|------|------|
-| `GET /api/v1/containers/status` | `containers:read` | 引擎能力/状态 |
-| `POST /api/v1/containers/engine/install` | `containers:manage` | 安装 Docker 引擎（202 Job） |
-| `GET /api/v1/containers` / `{id}` | `containers:read` | 容器列表/详情 |
-| `POST /api/v1/containers/{id}/actions` | `containers:manage` | start/stop/restart/kill/pause/unpause（202/同步） |
+| `GET /api/v1/containers/status?host_id=` | `containers:read` | 引擎能力/状态（目标主机） |
+| `POST /api/v1/containers/engine/install` | `containers:manage` | 安装 Docker 引擎（必填 `host_id`；202 Job） |
+| `GET /api/v1/containers?host_id=` / `{id}` | `containers:read` | 容器列表/详情 |
+| `POST /api/v1/containers/{id}/actions` | `containers:manage` | start/stop/restart/kill/pause/unpause（含 `host_id`；202/同步） |
 | `DELETE /api/v1/containers/{id}` | `containers:manage` | 删除（确认/force 参数） |
 | `GET /api/v1/containers/{id}/logs?tail=&since=` | `containers:read` | 日志尾部 |
 | `GET /api/v1/containers/{id}/stats` | `containers:read` | 资源统计快照 |
-| `POST /api/v1/containers/{id}/exec` | `containers:manage` + `terminal:use` | 创建 exec 终端（返回 ws_url） |
-| `GET /api/v1/ws/terminal/{session_id}` | 同上 | 复用终端 WS（容器 exec 会话由 server 关联） |
-| `GET /api/v1/images` / `POST /images/pull` / `DELETE /images/{id}` | `containers:read` / `containers:manage` | 镜像列表/拉取（202 Job）/删除 |
-| `GET/POST/DELETE /api/v1/networks`、`/api/v1/volumes` | 同上 | 网络/卷管理（删除需确认） |
-| `GET /api/v1/app-stacks` / `{id}` | `containers:read` 或 `apps:read` | stack 列表/详情（含 app 模板信息与状态） |
-| `POST /api/v1/app-stacks` | `containers:manage` + `apps:manage` | 自定义 compose 部署（202 Job；先校验） |
-| `POST /api/v1/app-stacks/{id}/actions` | 同上 | `up/down/restart/reapply`（202） |
-| `DELETE /api/v1/app-stacks/{id}` | 同上 | 卸载/删除（`remove_volumes`/确认） |
-| `GET /api/v1/apps-store/catalog` | `apps:read` | 内置 + 已同步模板列表 |
-| `POST /api/v1/apps-store/install` | `apps:manage` | 安装应用（模板 id/version + 变量）（202 Job） |
-| `POST /api/v1/apps-store/install/{stack_id}/upgrade` | `apps:manage` | 升级（202 Job） |
-| `POST /api/v1/apps-store/sync` | `apps:manage` + `settings:manage` | 同步外部应用源（202 Job） |
+| `POST /api/v1/containers/{id}/exec` | `containers:manage` + `terminal:use` | 创建 exec 终端（含 `host_id`；返回 ws_url） |
+| `GET /api/v1/ws/terminal/{session_id}` | `terminal:use` | 复用终端 WS（会话绑定 host_id 与容器关联） |
+| `GET /api/v1/images?host_id=` / `POST /images/pull` / `DELETE /images/{id}` | `containers:read` / `containers:manage` | 镜像列表/拉取（202 Job）/删除（均带 `host_id`） |
+| `GET/POST/DELETE /api/v1/networks`、`/api/v1/volumes` | `containers:read` / `containers:manage` | 网络/卷管理（删除需确认；带 `host_id`） |
+| `GET /api/v1/app-stacks` / `{id}` | `apps:read` | stack 列表/详情（支持 `?host_id=`；含 `host_id`、模板信息与状态） |
+| `POST /api/v1/app-stacks` | `apps:manage` | 自定义 compose 部署（必填 `host_id`；202 Job；先校验） |
+| `POST /api/v1/app-stacks/{id}/actions` | `apps:manage` | `up/down/restart/reapply`（202） |
+| `DELETE /api/v1/app-stacks/{id}` | `apps:manage` | 卸载/删除（`remove_volumes`/确认） |
+| `GET /api/v1/app-store/catalog` | `apps:read` | 随包内置模板列表（v0.1 仅内置；无外部源同步） |
+| `POST /api/v1/app-store/install` | `apps:manage` | 安装应用（必填 `host_id`、模板 id/version + 变量）（202 Job） |
+| `POST /api/v1/app-store/install/{stack_id}/upgrade` | `apps:manage` | 升级（202 Job） |
 
-> 权限 `apps:read/manage` 与 `containers:read/manage` 区分应用商店与底层容器；应用安装会同时需要容器管理能力（实现中按组合权限校验并在文档明确）。
+> 权限边界固定：底层 Docker 资源使用 `containers:read/manage`；`app-stacks` 与应用商店统一使用 `apps:read/manage`（安装/升级/操作 stack 时由 server 以 `apps:manage` 校验并对 Agent 发起容器编排；不再做“或”组合/双重可选）。`POST /api/v1/app-store/sync` 不存在（v0.2 规划）。
 
 - 事件：`resources: container.status`（低频状态变化/操作完成）；Job 事件用于拉取/部署进度与日志。
-- 审计：`containers.action/remove/exec/install_engine/images.pull/remove/networks.*/volumes.*/stacks.apply/down/remove`、`apps.install/upgrade/uninstall/sync`。
+- 审计：`containers.action/remove/exec/install_engine/images.pull/remove/networks.*/volumes.*/stacks.apply/down/remove`、`apps.install/upgrade/uninstall`（均记录 `host_id`）。
 
 ## 7. 安全约束
 
 - 所有 Docker/Compose 操作在 Agent 内完成；server 不直接连接 Docker socket（非特权用户不应加入 docker 组）。
-- Compose 校验与受管目录：拒绝通过 stack 名称/路径穿越写任意宿主路径；工作目录固定在受管根；挂载路径相对受管数据目录或具名卷（对宿主路径挂载建立白名单/显式高风险确认；v0.1 模板禁止敏感挂载与 privileged）。
+- Compose 校验与受管目录：拒绝通过 stack 名称/路径穿越写任意宿主路径；工作目录由 Agent 固定在受管根；挂载路径仅允许受管数据目录或具名卷；v0.1 内置模板与用户导入 compose 均拒绝敏感宿主挂载（`docker.sock`、`/`、`/etc` 等）、privileged 与 cap_add（更高级特性列入 v0.2+ 评估）。
 - 镜像拉取与运行：不在错误/日志中暴露私有 registry 凭据；后续支持 registry 登录时凭据加密（v0.2）。
-- 外部模板/远程源：强制 HTTPS + 哈希/签名校验；未签名源需管理员显式信任；下载大小/解压条目限制。
+- 外部模板/远程源（v0.2 规划）：强制 HTTPS + 哈希/签名校验；未签名源需管理员显式信任；下载大小/解压条目限制。v0.1 仅随包内置模板并校验模板清单哈希。
 - exec/终端：需组合权限、审计、超时与空闲断开；容器日志尾部限长。
 - 删除操作确认与数据保留默认值（不自动删卷/数据目录）。
 
@@ -159,4 +159,5 @@ healthcheck:
 
 ## 10. 后续规划
 
-- 外部应用仓库签名体系、模板升级迁移脚本（受限/WASM）、自定义单容器创建、镜像仓库凭据管理、registry mirror 管理、Compose 项目日志流式/S SE、Podman 适配、应用备份集成（v0.2）。
+- 外部应用仓库签名体系/在线同步（`app-store.sync`、`app_catalog_cache`）、模板升级迁移动作（受限/WASM/受控 hook）、自定义单容器创建、镜像仓库凭据管理、registry mirror 管理、Compose 项目日志流式/SSE、Podman 适配、应用备份集成（均列入 roadmap v0.2+）。
+- 多机：容器/stack 操作按 `host_id` 路由到目标主机 Agent（M7+ 经 Gateway 流），单主机离线返回 `503 host_offline` 且不影响其他主机；见 [multi-host.md](../multi-host.md)。

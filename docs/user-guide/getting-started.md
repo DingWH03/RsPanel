@@ -34,7 +34,7 @@ Go to **Host → Files**. You can browse directories, upload/download files, edi
 1. Ensure a web server (OpenResty or Nginx) is installed from **Sites** (the panel offers an install action when detected capabilities allow it).
 2. Create a site: choose static site or reverse proxy, add domains, root path or upstream, and optionally bind a certificate.
 3. The panel validates the configuration, applies it with backup/rollback, and reloads the web server. Failures leave the previous configuration intact.
-4. Upload a certificate or request an ACME (HTTP-01) certificate from the Certificates page.
+4. Upload or request an ACME (HTTP-01) certificate from the Certificates page (within the Sites section, `/certificates`).
 
 ### Manage databases
 
@@ -49,7 +49,7 @@ Open **Databases**, install or adopt an instance (MySQL/MariaDB, PostgreSQL, Red
 
 Open **Security** to view and edit firewall rules (UFW or firewalld), harden SSH options (whitelisted keys only), manage fail2ban jails, and run the security baseline check.
 
-SSH changes use a confirmation window (default 60 seconds): after applying, verify you can still connect and click confirm in the panel. If you do not confirm in time, the agent automatically restores the previous configuration. When changing the SSH port, allow the new port in the firewall first.
+SSH changes use a confirmation window (default 60 seconds): after applying, verify you can still connect and click confirm in the panel. If you do not confirm in time, or the reload/connectivity check fails, the agent automatically restores the previous configuration; the pending change is persisted, so the agent also recovers/rolls back after an agent restart. When changing the SSH port, allow the new port in the firewall first.
 
 ### Audit and alerts
 
@@ -62,8 +62,12 @@ SuperAdmins can create users and assign built-in (`super_admin`, `operator`, `vi
 
 ### Plugins
 
-SuperAdmins can install signed/unsigned `.rspanel-plugin` packages, review declared permissions, grant them, and enable/disable/uninstall plugins. Plugins run in a WASM sandbox and only get the permissions explicitly granted.
+SuperAdmins can install `.rspanel-plugin` packages, review declared permissions (including host scope), grant them, and enable/disable/uninstall plugins. Signature policy: when no trust root is configured, unsigned packages are allowed but marked `unsigned` and require explicit administrator confirmation; once a signing trust root is configured, signatures are mandatory and invalid/unknown signatures are rejected. Plugins run in a WASM sandbox and only get the permissions explicitly granted.
 
 ## 4. Understanding long-running operations
 
-Operations such as installing packages, applying site configurations, pulling images or deploying apps run as background **Jobs**. The UI shows progress and logs; you can leave the page and return to the job details. Failed jobs keep their logs for troubleshooting; dangerous configuration changes are rolled back automatically when possible.
+Operations such as installing packages, applying site configurations, pulling images or deploying apps run as background **Jobs**. Open **Jobs** (`/jobs`) to see progress and logs; you can leave the page and return to the job details. Failed jobs keep their logs for troubleshooting; dangerous configuration changes are rolled back automatically when possible.
+
+## 5. Multi-host (planned for v0.2/v0.3)
+
+v0.1 manages the local host (`local`) only. The multi-host extension design is documented in [multi-host.md](../multi-host.md): a host selector in the top bar, remote agents that connect outbound with mTLS to the control-plane Agent Gateway (7443), host-scoped resources/jobs/audit/events and host-scoped roles, tokens and plugin permissions. Nothing in this section is active in v0.1.

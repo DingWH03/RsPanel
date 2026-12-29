@@ -1,0 +1,12 @@
+name: Install Linux build dependencies
+description: Install shared Linux build dependencies for RsPanel Rust and packaging jobs
+
+runs:
+  using: composite
+  steps:
+    - name: Install apt packages
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          build-essential pkg-config cmake clang libssl-dev zlib1g-dev zstd

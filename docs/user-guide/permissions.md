@@ -4,7 +4,7 @@
 
 ## 1. Roles and permissions
 
-rspanel uses role-based access control (RBAC). Permissions are named `resource:action`.
+RsPanel uses role-based access control (RBAC). Permissions are named `resource:action`.
 
 ### Built-in roles
 
@@ -18,13 +18,14 @@ Built-in roles cannot be deleted and their permission sets cannot be modified. S
 
 ### Permission catalog (v0.1)
 
-`host:read`, `host:manage`, `terminal:use`, `files:read`, `files:write`, `sites:read`, `sites:manage`, `databases:read`, `databases:manage`, `containers:read`, `containers:manage`, `apps:read`, `apps:manage`, `security:read`, `security:manage`, `users:read`, `users:manage`, `audit:read`, `alerts:read`, `alerts:manage`, `plugins:read`, `plugins:manage`, `settings:read`, `settings:manage`, `secrets:reveal`. Planned for v0.2: `scheduler:read/manage`, `backups:read/manage`.
+`hosts:read`, `hosts:manage` (host enrollment/lifecycle, v0.2+; v0.1 `hosts:read` for viewing `local`), `host:read`, `host:manage`, `terminal:use`, `files:read`, `files:write`, `sites:read`, `sites:manage`, `databases:read`, `databases:manage`, `containers:read`, `containers:manage`, `apps:read`, `apps:manage`, `security:read`, `security:manage`, `users:read`, `users:manage`, `audit:read`, `alerts:read`, `alerts:manage`, `plugins:read`, `plugins:manage`, `settings:read`, `settings:manage`, `secrets:reveal`. Planned for v0.2: `scheduler:read/manage`, `backups:read/manage`.
 
 ### Important notes
 
 - Permissions are enforced by the server on every API, WebSocket, SSE topic and file download; hiding buttons in the UI is not a security boundary.
 - `secrets:reveal` allows viewing/copying plaintext credentials (for example database passwords). Every reveal is audited and should be granted sparingly.
 - The `operator` profile is powerful (root-level capabilities through the agent). Treat it as an administrator role for daily operations; use custom roles for narrower access.
+- Multi-host scope (v0.2/v0.3, see [multi-host.md](../multi-host.md)): roles can be bound to `global`, a host group, or a single host; tokens and plugin `capability:<id>@<scope>` permissions carry the same host scope. Effective permissions are checked per target `host_id`; v0.1 only uses global/`local`.
 
 ## 2. Account security
 
@@ -38,7 +39,7 @@ Built-in roles cannot be deleted and their permission sets cannot be modified. S
 Create tokens in personal settings for scripts/CI:
 
 - The token is shown only once (`rsp_<id>_<secret>`); the server stores only a hash.
-- Choose explicit scopes (a subset of your permissions), an optional expiry and a descriptive name. Effective permissions are the intersection of your user permissions and the token scopes.
+- Choose scopes (a subset of your permissions; if omitted, the token defaults to the read-only subset `*:read` — no write, terminal or secret-reveal permissions), an optional host scope (v0.1 `all`; multi-host M7+ can restrict to hosts/host groups), an optional expiry and a descriptive name. Effective permissions are the intersection of your user permissions, token scopes and host scope. Secrets are shown once.
 - Tokens cannot be used for interactive login; they are sent as `Authorization: Bearer <token>`. Revoking a token takes effect immediately; last-used time is recorded.
 - Store tokens securely; do not paste them into shared logs or issue trackers.
 

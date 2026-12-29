@@ -10,11 +10,11 @@ v0.1 容器与应用商店模块需要支持“一键部署常见应用”（对
 
 ## 决策
 
-- **应用 = 受管 Compose stack**：每个应用实例对应 `app_stacks` 与宿主受管目录 `/opt/rspanel/stacks/<stack_id>/`，项目名 `rp_<stack_id>`；包含 `compose.yaml`（由模板渲染或用户导入）、`.env`（敏感值来自 secrets/权限 0600）、`meta.json`。
+- **应用 = 受管 Compose stack**：每个应用实例对应 `app_stacks`（含 `host_id`）与目标主机 Agent 解析的受管目录（默认 `/opt/rspanel/stacks/<stack_id>/`，控制面不保存绝对路径），项目名 `rp_<stack_id>`；包含 `compose.yaml`（由模板渲染或用户导入）、`.env`（敏感值来自 secrets/权限 0600）、`meta.json`。
 - **声明式模板**：模板目录含 `manifest.yaml`（id/name/version/description/icon/categories/min_rspanel_version/variables schema/ports/volumes/healthcheck/links）、`compose.yaml.tmpl`、可选 README/资源。变量类型限定 `string/number/boolean/port/select/secret`，带校验/默认值/范围/正则；渲染使用受限模板引擎（仅变量插值与有限控制结构，禁止任意代码/文件/环境访问），YAML 输出避免字符串注入（secret 通过 env/文件注入）。
-- **无模板脚本**：v0.1 模板不执行任意宿主脚本；生命周期动作限于内置安全动作（部署、启动/停止/重启、卸载、后续备份占位）；高权限扩展需求走 WASM 插件或后续受控 hook 设计（需新 ADR）。
-- **校验与安全约束**：Compose 结构化校验；禁止危险宿主挂载（`/var/run/docker.sock`、`/`、`/etc` 等）、privileged、不当 `cap_add`（内置模板不允许，用户自定义需显式高风险确认并提示）；变量 schema 与端口/路径冲突预检；受管目录固定且路径安全。
-- **应用源**：v0.1 内置随包只读模板 + 管理员显式添加的 HTTPS 外部源（索引 + 哈希/签名校验、包解压限制）；缓存于 `/var/lib/rspanel/server/app-catalog/` 与 `app_catalog_cache`。
+- **无模板脚本**：v0.1 模板不执行任意宿主脚本；生命周期动作限于内置安全动作（部署、启动/停止/重启、卸载）；v0.1 模板动作仅支持 `restart` 等内置列表；高权限扩展需求走 WASM 插件，其他受控 hook 需新 ADR。
+- **校验与安全约束**：Compose 结构化校验；v0.1 仅允许预构建镜像（不支持 `build` 上下文）；禁止危险宿主挂载（`/var/run/docker.sock`、`/`、`/etc` 等）与 privileged/cap_add（内置模板与 v0.1 用户导入 compose 同样拒绝，高级特性列入 v0.2+ 评估）；变量 schema 与端口/路径冲突预检；受管目录/路径安全由 Agent 校验。
+- **应用源**：v0.1 仅支持随包内置只读模板（`/usr/share/rspanel/apps/`）。管理员添加外部 HTTPS 应用源、同步 Job、哈希/签名校验、`app_catalog_cache` 与 `/api/v1/app-store/sync` 属于 **v0.2** 规划（见 [roadmap.md](../roadmap.md) §3）。
 - **生命周期**：安装/升级/卸载走异步 Job；卸载默认 `docker compose down` 保留数据卷/目录，删除数据需显式确认；失败保留日志并尽量回滚，不删除用户数据。
 
 ## 后果
@@ -27,15 +27,15 @@ v0.1 容器与应用商店模块需要支持“一键部署常见应用”（对
 
 ### 代价/风险
 
-- 复杂应用若需要宿主机初始化/迁移脚本，v0.1 模板能力不足以自动完成，需要用户手动步骤或后续 hook/插件；模板生态吸引力受限。
+- 复杂应用若需要宿主机初始化/迁移脚本，v0.1 内置模板能力不足以自动完成，需要用户手动步骤或后续 hook/插件；模板生态吸引力受限。
 - 自建受限模板引擎与变量校验、Compose 安全检查需要额外实现与测试。
-- 外部源签名信任体系在 v0.1 未完整建立，默认主要依赖内置模板。
+- 外部应用源与签名信任体系在 v0.1 不提供（v0.2 规划）；v0.1 只信任随包内置模板。
 
 ### 缓解
 
 - 优先内置高质量模板并文档化手动初始化步骤；后续通过 ADR 引入受限迁移动作或 WASM 插件扩展。
 - 结构化解析 + 拒绝危险字段 + 受管目录限制 + 安装前预检；完善测试用例。
-- 外部源强制 HTTPS/哈希/可选签名，管理员显式信任。
+- v0.1 仅内置模板并校验清单哈希；v0.2 外部源强制 HTTPS/哈希/签名，管理员显式信任。
 
 ## 备选方案
 

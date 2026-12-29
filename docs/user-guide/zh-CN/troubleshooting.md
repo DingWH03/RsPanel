@@ -16,6 +16,9 @@ Debian/Ubuntu（deb/apt）、Fedora/RHEL 系（rpm/dnf）、Arch Linux（pacman�
 **密钥存在哪里？丢失会怎样？**
 凭据使用主密钥 `/var/lib/rspanel/server/master.key` 加密后存入元数据库。请同时备份两者；主密钥丢失后，已加密凭据（数据库密码、TLS 私钥、TOTP secret、通知密钥）将无法解密。
 
+**可以管理多台主机吗？**
+v0.1 不可以，单面板只管理本机（`local`）。远程 Agent 与主机切换的设计见 [multi-host.md](../../multi-host.md)（ADR-0013），计划在 v0.2（多机基础）与 v0.3（主机组、主机范围 RBAC/插件、多机监控告警）提供。远程 Agent 不监听入站 TCP：它主动以 mTLS 出站连接控制面 Agent Gateway（7443）。
+
 **为什么其他机器访问不了面板？**
 服务默认只监听 `127.0.0.1:7080`。请通过 HTTPS 反向代理访问，或在确认防火墙与 HTTPS 后显式修改监听地址（不推荐直接暴露明文端口）。参见 [configuration.md](configuration.md) 与 [docs/deployment.md](../../deployment.md)。
 
@@ -25,7 +28,7 @@ SSH 变更会应用校验通过的受管配置片段，并在 Agent 侧启动 60
 **卸载应用后容器数据会删除吗？**
 卸载仅停止 Compose stack 并保留数据卷/数据目录；删除数据需要显式确认。自动备份计划在 v0.2 提供。
 
-**安装 rspanel 本身需要 Docker 吗？**
+**安装 RsPanel 本身需要 Docker 吗？**
 不需要。面板以原生 systemd 服务运行；Docker 仅用于容器与应用商店功能，安装是可选的。
 
 **为什么审计日志里看不到普通只读查询？**
@@ -40,12 +43,14 @@ SSH 变更会应用校验通过的受管配置片段，并在 Agent 侧启动 60
 3. 检查反向代理上游地址/端口是否为 `http://127.0.0.1:7080`。
 4. 查看 `journalctl -u rspanel-server -n 100 --no-pager`。
 
-### API 返回 `agent_unavailable`（503）
+### API 返回 `503 host_offline` / `agent_unavailable`
+
+该错误只影响目标主机（响应中含 `host_id`）；`/readyz` 与其他主机保持正常。
 
 1. `systemctl status rspanel-agent`
-2. 检查 socket：`ls -l /run/rspanel/agent.sock`（应为 `srw-rw---- root rspanel`）。
+2. 检查运行时目录与 socket：`ls -ld /run/rspanel`（应为 `drwxr-x--- root rspanel`）、`ls -l /run/rspanel/agent.sock`（应为 `srw-rw---- root rspanel`）。`/run/rspanel` 由 tmpfiles 创建；若属主变成 `root:root`，执行 `sudo systemd-tmpfiles --create /usr/lib/tmpfiles.d/rspanel.conf`。
 3. 执行 `sudo rspanel-ctl doctor` 获取诊断信息。
-4. 查看 `journalctl -u rspanel-agent -n 100 --no-pager`，确认 server 以 `rspanel` 用户运行且 `agent.toml` 的 `allowed_uid` 匹配。
+4. 查看 `journalctl -u rspanel-agent -n 100 --no-pager`，确认 server 以 `rspanel` 用户运行且 `agent.toml` 的 `allowed_uid` 匹配。多机（M7+）还需检查 Gateway 7443 可达性/NTP/证书状态与主机的 `last_seen_at`。
 
 ### 经反向代理后登录立即失效 / CSRF 失败
 
@@ -61,7 +66,7 @@ SSH 变更会应用校验通过的受管配置片段，并在 Agent 侧启动 60
 
 ### 站点部署任务失败
 
-在 **任务** 中查看对应 Job 日志，常见原因：
+在 **任务中心**（`/jobs`）中查看对应 Job 日志，常见原因：
 
 - `nginx -t` 校验失败：旧配置保持不变，修正域名/上游/选项后重新应用。
 - 主 Nginx/OpenResty 配置未包含受管 include 目录：按面板提示添加（该修改同样走校验与备份）。
@@ -69,7 +74,7 @@ SSH 变更会应用校验通过的受管配置片段，并在 Agent 侧启动 60
 
 ### SSH 变更提示确认但连接不上
 
-确认窗口超时后 Agent 会自动回滚。请等待窗口结束，用旧配置重连，并在确认防火墙已放行新 SSH 端口后再试。若已完全无法远程登录，请使用服务商控制台/带外方式登录主机，删除 `/etc/ssh/sshd_config.d/99-rspanel.conf`（或恢复备份）后重载 sshd。
+确认窗口超时后 Agent 会自动回滚；待确认事务已持久化，即使 Agent 崩溃/被重启或控制面不可达，恢复后仍会执行回滚。请等待窗口结束，用旧配置重连，并在确认防火墙已放行新 SSH 端口后再试。若已完全无法远程登录，请使用服务商控制台/带外方式登录主机，删除 `/etc/ssh/sshd_config.d/99-rspanel.conf`（或恢复备份）后重载 sshd。
 
 ### 插件失败或超时
 
@@ -81,11 +86,11 @@ SSH 变更会应用校验通过的受管配置片段，并在 Agent 侧启动 60
 
 - 在设置或 `server.toml` 中调低保留天数（审计、任务日志、指标）。
 - 检查任务日志/审计日志量与容器日志（宿主机应配置 Docker 日志轮转）。
-- 按需备份并清理 `/var/lib/rspanel/agent/` 下的旧站点/安全备份。
+- 按需备份并清理 `/var/lib/rspanel/agent/` 下的旧站点/安全备份（保留 `operations/` 与 `pending/` 恢复状态，它们有大小/数量上限）。
 
 ## 3. 已知限制（v0.1）
 
-- 仅支持单机管理；多节点 Agent 暂未提供（协议已预留）。
+- v0.1 仅支持单机管理；多机扩展（出站 mTLS Agent Gateway、主机注册/证书、`host_id` 上下文、主机范围 RBAC/插件、Job 对账、滚动升级）的设计见 [multi-host.md](../../multi-host.md)，计划在 v0.2/v0.3 实现。
 - 仅支持单个 server 实例（无高可用/多写）。
 - 暂无计划任务与自动备份/恢复（计划 v0.2）；此前请使用外部工具备份。
 - v0.1 不含 PHP 运行环境管理、DNS-01 ACME、WAF、SSH 公钥管理。

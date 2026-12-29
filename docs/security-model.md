@@ -1,18 +1,19 @@
-# rspanel 安全模型
+# RsPanel 安全模型
 
-本文定义 rspanel 的资产、信任边界、威胁假设、安全控制与已知边界。安全相关默认值与实现约束必须与本文一致；安全策略变化需要新增 ADR 并同步 [security-model.md](security-model.md)、[protocols.md](protocols.md) 与测试。
+本文定义 RsPanel 的资产、信任边界、威胁假设、安全控制与已知边界。安全相关默认值与实现约束必须与本文一致；安全策略变化需要新增 ADR 并同步本文、[multi-host.md](multi-host.md)、[protocols.md](protocols.md) 与测试。
 
 ## 1. 资产
 
 | 资产 | 说明 | 影响 |
 |------|------|------|
-| 宿主系统控制权 | root 权限操作（服务、包、配置、防火墙、容器、数据库） | 最高：完全失陷 |
+| 宿主系统控制权 | root 权限操作（服务、包、配置、防火墙、容器、数据库、文件、终端） | 最高：完全失陷 |
+| 控制面与机群信任 | server 持有的主密钥、Gateway CA 私钥、所有主机证书/连接与权限 | 最高：可影响全部纳管主机 |
 | 面板管理员凭据 | 密码、TOTP secret、会话 Cookie、CSRF token、API Token | 高：可进一步操作宿主 |
-| 托管凭据 | 数据库管理员口令、TLS 私钥、ACME 账户密钥、通知渠道凭据、应用变量 | 高：横向影响被托管服务 |
-| 元数据库 | 用户、角色、设置、审计、站点/数据库/应用登记 | 高：完整性与机密性 |
+| 托管凭据 | 数据库管理员口令、TLS 私钥、ACME 账户密钥、通知渠道凭据、应用变量、Gateway CA/服务端密钥 | 高：横向影响被托管服务/主机 |
+| 元数据库 | 用户、角色/主机范围、设置、审计、主机/站点/数据库/应用登记 | 高：完整性与机密性 |
 | 审计日志 | 操作记录与责任追踪 | 中高：完整性与不可抵赖 |
-| 插件代码与数据 | 第三方扩展、授权与 KV | 中高：沙箱逃逸/权限滥用 |
-| 面板可用性 | Web 服务与 Agent 守护进程 | 中：拒绝服务影响运维 |
+| 插件代码与数据 | WASM 插件、授权（含主机范围）与 KV | 中高：沙箱逃逸/权限滥用/跨主机越权 |
+| 面板可用性 | Web 服务、Agent、Agent Gateway | 中：拒绝服务影响运维 |
 
 ## 2. 信任边界与假设
 
@@ -25,34 +26,42 @@ flowchart LR
         RP["Caddy/Nginx TLS 终止<br/>（部署者负责）"]
     end
     subgraph Server["边界 2：rspanel-server（非特权用户 rspanel）"]
-        API["API / 会话 / RBAC / CSRF"]
-        PLUG["WASM 插件沙箱"]
+        API["API / 会话 / RBAC(主机范围) / CSRF"]
+        PLUG["WASM 插件沙箱 + UI ticket"]
         STORE["仓储 / 密钥信封"]
         DB[("元数据库")]
+        ACL["AgentRegistry / 本地 UDS 客户端"]
     end
-    subgraph UDS["边界 3：Unix Socket（root:rspanel 0660）"]
-        SOCK["/run/rspanel/agent.sock<br/>SO_PEERCRED 校验"]
+    subgraph GW["边界 3：Agent Gateway（mTLS 7443，M7+）"]
+        G["注册/审批接口<br/>证书 SAN/吊销校验<br/>多路复用帧 / 流控"]
     end
-    subgraph Agent["边界 4：rspanel-agent（root）"]
-        RPC["能力白名单 / 参数校验"]
-        MOD["受控系统模块<br/>pkg / sites / db / container / security / fs / terminal"]
+    subgraph Local["边界 4a：本地 UDS（0660 root:rspanel）"]
+        SOCK["SO_PEERCRED 校验 UID=rspanel"]
     end
-    HOST["边界 5：宿主系统"]
-
+    subgraph Remote["边界 4b：远程主机（root Agent，出站 mTLS）"]
+        RA["rspanel-agent<br/>证书 SAN=urn:rspanel:host:ID<br/>操作日志/围栏/回滚事务"]
+        HOSTR["远程宿主系统"]
+    end
+    subgraph Host["边界 5：本地宿主系统"]
+        MOD["受控系统模块<br/>files/pkg/sites/db/container/security"]
+    end
     B -->|HTTPS| RP --> API
     API --> STORE --> DB
     API --> PLUG
-    API -->|JSON-RPC / SSE / WS| SOCK --> RPC --> MOD --> HOST
+    API --> ACL
+    ACL -->|UDS| SOCK --> MOD --> Host
+    ACL -->|GatewayTransport| G
+    G -.->|Agent 主动出站 mTLS WSS| RA --> HOSTR
 ```
 
 **信任假设**
 
-1. 安装了 rspanel 的主机操作系统本身（内核、systemd、包管理器、root 账号）是可信基础；root 被攻陷不在本模型保护范围内。
-2. 部署者负责反向代理 TLS 与主机防火墙；默认配置只监听 `127.0.0.1:7080`，面向不可信网络必须启用 HTTPS。
-3. `rspanel-server` 进程与 `rspanel` 用户被攻陷是**需要考虑**的威胁（尤其是插件沙箱逃逸或依赖漏洞）：攻击者不应因此直接获得 root；但可读取该用户可访问的元数据库与主密钥（见 §8 已知边界）。
-4. `rspanel-agent` 只信任来自 `rspanel` 用户经 UDS 的请求并进行本地安全校验，但不重新执行用户级权限判断（RBAC 在 server 完成）；server 被攻陷时攻击者可调用 Agent 能力（受方法/参数白名单限制）。
-5. 插件代码不可信；必须按沙箱与最小权限处理。
-6. 浏览器环境不可信（XSS 可能来自恶意内容或依赖）；会话凭据采用 HttpOnly Cookie，避免脚本直接读取。
+1. 安装了 RsPanel 的主机操作系统（内核、systemd、包管理器、root 账号）是可信基础；root 被攻陷不在本模型保护范围内。远程主机的 root 被攻陷同样只视为该主机失陷（但有 §3.3 横向与凭据边界）。
+2. 部署者负责反向代理 TLS、主机防火墙与 Gateway 网络暴露范围；默认配置只监听 `127.0.0.1:7080`，面向不可信网络必须启用 HTTPS。Gateway 默认关闭，仅启用多机时监听 mTLS 7443 并对受管主机网段/VPN 开放。
+3. `rspanel-server` 进程与 `rspanel` 用户被攻陷是**需要考虑**的威胁（尤其插件沙箱逃逸/依赖漏洞）；攻击者不应直接获得本地宿主 root，但可读取该用户可访问的元数据库与主密钥（§7 已知边界），并可经白名单能力调用本地 Agent；若启用多机且控制面/Gateway 被完全控制，攻击者可影响已连接/已注册的远程主机（§3.3 信任根结论）。
+4. 本地 Agent 只信任来自 `rspanel` 用户经 UDS 的请求并进行本地安全校验，不重新执行用户级 RBAC；远程 Agent 只信任持有合法主机证书且经 Gateway 转发、`host_id` 匹配的请求。
+5. 插件代码不可信；按沙箱与最小权限（含主机范围）处理。
+6. 浏览器环境不可信（XSS 可来自恶意内容/依赖）；会话凭据采用 HttpOnly Cookie，避免脚本直接读取；插件 UI 运行在无同源权限的 sandbox iframe。
 
 ## 3. 威胁与控制
 
@@ -60,100 +69,121 @@ flowchart LR
 
 | 威胁 | 控制 |
 |------|------|
-| 弱口令/爆破 | 密码强度策略（最短 10 位，禁止常见弱口令列表可在实现中引入）；登录按用户名+IP 与 IP 双维度限速/退避；默认不返回“用户不存在”差异 |
-| 凭据泄露 | 密码 Argon2id（随机盐、合理 m/t/p 参数）；登录/改密响应与日志不包含口令；TOTP secret 加密存储 |
-| 会话劫持 | 随机会话 token（≥256 bit），DB 仅存哈希；Cookie `HttpOnly`、`SameSite=Strict`、HTTPS 下 `Secure`；空闲/绝对超时；支持撤销全部会话 |
-| CSRF | `SameSite=Strict` + 变更请求 `X-Rspanel-CSRF` 校验 + 同源 `Origin/Referer` 校验；Bearer Token 无 Cookie 不要求 CSRF |
-| XSS | React 默认转义；禁止未净化 `dangerouslySetInnerHTML`；CSP 限制脚本源；插件 UI 在沙箱 iframe（无 `allow-same-origin`）并限制 `postMessage` 源与消息校验 |
-| 点击劫持 | `X-Frame-Options: DENY`（插件预览隔离路由除外）+ CSP `frame-ancestors 'none'` |
-| 开放重定向/缓存泄露 | API `Cache-Control: no-store`；不使用未校验的用户跳转地址 |
-| 首次初始化被抢注 | 必须有本机 root 生成的 setup token；无有效 token 不可创建首个用户；初始化后接口永久关闭 |
-| API Token 泄露 | 只显示一次；仅存哈希；按 scope 与用户权限交集；可设过期时间、撤销、最后使用时间；审计记录 token id 前缀 |
+| 弱口令/爆破 | 密码强度策略（≥10 字符、弱口令拒绝）；登录按用户名+IP 与 IP 双维度限速/退避；不返回用户是否存在差异 |
+| 凭据泄露 | Argon2id（随机盐、合理 m/t/p）；登录/改密响应与日志不含口令；TOTP secret 加密存储；密码/Token 只存哈希 |
+| 会话劫持 | 随机会话 token（≥256 bit），DB 仅存哈希；Cookie `HttpOnly`/`SameSite=Strict`/HTTPS `Secure`；空闲/绝对超时；支持撤销全部会话 |
+| CSRF | `SameSite=Strict` + `X-Rspanel-CSRF` + 同源 `Origin/Referer` 校验；Bearer Token 无 Cookie 不要求 CSRF |
+| XSS | React 默认转义；禁止未净化 `dangerouslySetInnerHTML`；CSP 限制脚本源；插件 UI 在无 `allow-same-origin` 的 sandbox iframe 中运行并通过 `event.source`+requestId 校验的桥通信 |
+| 点击劫持 | `X-Frame-Options: DENY` / CSP `frame-ancestors 'none'`（插件页面由独立 iframe 隔离） |
+| 开放重定向/缓存泄露 | API `Cache-Control: no-store`；不使用未校验跳转；插件 UI 带 `no-store` + 短时 ticket |
+| 首次初始化被抢注 | 必须由本机 root 生成一次性 setup token；无有效 token 不可创建首个用户；初始化后永久关闭 |
+| API Token 泄露 | 只显示一次；仅存哈希；scopes 默认只读；`host_scope` 限制主机范围；按用户权限 ∩ token 权限 ∩ 主机范围；可过期/撤销；审计记录 token id 前缀 |
+| 登录限速/锁定被滥用 | 按用户+IP 与 IP 上限结合退避，不永久锁定唯一管理员（提供 CLI 恢复） |
 
 ### 3.2 授权（RBAC）与审计
 
 - 所有 `/api/v1` 路由（除健康检查与认证入口）必须显式声明权限；默认拒绝（新增路由未声明权限无法访问）。
-- 权限判断在 server 集中执行：路由级权限 + 服务层资源/状态校验（如目标存在、危险操作确认参数、不允许删除最后一个 SuperAdmin）。
-- 中间件/服务层即使前端隐藏按钮也必须独立校验；WebSocket/SSE/文件下载等非 REST 入口同样校验权限与资源归属。
-- 审计覆盖：登录/登出/失败、用户与角色/Token 变更、终端会话开始/结束、文件写/删除/权限修改/敏感下载、站点/数据库/容器/应用/防火墙/SSH 变更、插件安装/授权/能力调用、设置/密钥操作。审计详情脱敏，禁止记录明文凭据。
-- 审计为追加写；只读接口与导出需要 `audit:read`；保留策略可配置。
+- 权限判断在 server 集中执行：路由级权限 + 服务层资源/状态/主机范围校验（目标存在、版本兼容、危险操作确认参数、不允许删除最后一个全局 SuperAdmin）。
+- **主机范围**：角色绑定 `scope_type`（`global`/`host_group`/`host`）、API Token `host_scope_json`、插件 `capability:<id>@<scope>`；有效权限为并集/交集规则（[multi-host.md](multi-host.md) §6）。v0.1 全部为全局/`local`，M7/M8 起强制按主机校验；WebSocket/SSE/文件流入口同样校验主机范围。
+- 审计覆盖：登录/登出/失败、用户/角色/Token/主机范围变更、主机注册/审批/轮换/吊销/退役/升级、终端会话开始/结束、文件写/删除/权限修改/敏感下载、站点/数据库/容器/应用/防火墙/SSH 变更、插件安装/授权/能力调用、设置/密钥/CA 操作。审计记录 `host_id`、`request_id`、`job_id` 与脱敏详情；只读接口与导出需要 `audit:read`。
+- 审计为追加写；保留策略可配置；导出动作本身写审计。
 
-### 3.3 Server ↔ Agent 边界
+### 3.3 Server ↔ Agent 边界与多机信任模型
+
+**本地（UDS）**
 
 | 威胁 | 控制 |
 |------|------|
-| 本地其他用户伪装成 server | UDS 目录 `0750 root:rspanel`、socket `0660 root:rspanel`；Agent 接受连接后用 `SO_PEERCRED` 校验对端 UID == `rspanel`（配置项可显式指定）；不使用 TCP 监听 |
-| 恶意/被攻陷 server 调用任意命令 | Agent 不提供通用 shell/exec 能力；方法为显式能力白名单；参数结构化校验（枚举、路径、长度、正则白名单）；外部命令使用参数数组（禁止 shell 拼接），文件名/参数以 `--` 隔离 |
-| 路径穿越/符号链接逃逸 | 文件与站点/数据库模块统一使用 `rspanel-fs` 的安全路径解析（逐段 `openat2`/`cap-std` 或 `O_NOFOLLOW` 校验）；受管配置路径固定前缀；拒绝受管外写入（除明确允许的文件管理根） |
-| 命令/模板注入 | 不接受 shell 片段；配置模板变量经 schema 校验并转义（Nginx 片段禁止换行/注入指令）；应用模板同步校验变量与 compose 结构 |
-| 响应伪造/协议错配 | 强类型 JSON-RPC schema 校验；请求/响应大小上限；协议版本握手；未知字段拒绝或忽略按 schema 约定 |
-| 重放/并发冲突 | 变更请求携带期望版本/ETag；Agent 对冲突返回 `operation_conflict`；不依赖时间戳授权 |
-| DoS/资源耗尽 | 请求体/响应/并发连接上限；流式接口背压与限速；子进程超时与 kill；Job 并发限额 |
+| 本地其他用户伪装成 server | `/run/rspanel` 目录 `0750 root:rspanel`（由 packaging tmpfiles 创建），socket `0660 root:rspanel`；Agent 用 `SO_PEERCRED` 校验对端 UID == `rspanel`（`allowed_uid` 可配置）；不监听 TCP |
+| 恶意/被攻陷 server 调用任意命令 | 无通用 shell/exec 能力；能力白名单；参数结构校验；外部命令参数数组（禁止 shell 拼接）与 `--` 隔离 |
+| 路径穿越/符号链接逃逸 | `rspanel-fs` 安全路径解析（`openat2`/`cap-std`/`O_NOFOLLOW` 逐段）；受管配置路径固定前缀；越界返回 `path_outside_scope` 并记录 |
+| 命令/模板注入 | 不接受 shell 片段；配置模板变量 schema 校验/转义；应用模板变量与 compose 结构校验 |
+| 协议错配/伪造 | 强类型 JSON-RPC schema/大小上限；协议版本握手；未知字段拒绝/忽略按 schema 约定 |
+| 重放/并发冲突 | `expected_version`/ETag；Agent 操作日志 + `operation_id`/`fencing_token`；旧 token 返回 `stale_operation`；不依赖时间戳授权 |
+| DoS/资源耗尽 | 请求体/响应/并发连接上限；子进程超时与 kill；流式背压/限速；Job 并发限额 |
+
+**远程（Agent Gateway，M7+）**
+
+| 威胁 | 控制 |
+|------|------|
+| 冒充远程 Agent / 伪造 host_id | TLS 1.3 + mTLS；客户端证书由控制面内部 CA 签发，SAN=`urn:rspanel:host:<host_id>`；Gateway 校验证书链、有效期、吊销列表与 `hosts` 登记状态，连接绑定 host_id；Agent 请求 `meta.host_id` 必须与证书 SAN 一致（`host_mismatch`） |
+| 注册 token 泄露/重放 | 一次性、高熵、TTL 10 分钟、哈希存储、绑定主机组/标签与 `auto_approve`；默认需管理员审批；注册接口限速；已用/过期拒绝 |
+| 中间人/服务端伪造 | Agent 校验 Gateway 服务端证书（公共 CA 或内部 CA `ca_file`）与主机名；禁止跳过证书校验；均可配置主机名固定（SNI） |
+| 证书泄露/长期有效 | 证书 90 天有效，到期前 14 天自动轮换；支持管理员吊销（实时检查 `host_revoked_certificates`）；退役/禁用立即断连并拒绝；Agent 私钥 root 0600 |
+| 控制面 CA 私钥泄露 | CA 私钥 `/etc/rspanel/gateway/ca.key` root 0600，最小权限访问（M7 设计评审确认由 Gateway 受限进程/helper 持有，避免普通 server 逻辑任意读取）；备份加密离线；支持 CA 交叉轮换；泄露可按应急流程吊销/轮换全部主机证书 |
+| 远程 Agent 被攻陷 | 只能以其主机身份执行白名单能力；不能伪造其他 host_id、访问控制面元数据库或直接连接其他 Agent；Server 可吊销证书/断连；主机侧最小化受管内容与本地审计链路 |
+| Gateway 暴露/DoS | 默认关闭；仅启用多机时监听 7443，防火墙限制受管主机网段/VPN；不置于普通 HTTP 反代之后；每主机连接数/帧速率/未完成请求/注册接口限流；畸形帧/超大帧关闭连接并记录；TLS 终端直连 |
+| **单控制面失陷（信任根）** | **明确接受**：单 server 持有 CA/主密钥/所有连接与权限，完全失陷时可对已注册主机执行白名单 root 能力。缓解：server systemd 沙箱、CA 私钥最小权限/隔离、主机范围 RBAC/Token/插件授权、Agent 操作围栏/回滚/本地日志、可选审计转发、主机侧 break-glass。多控制面 HA/HSM 不在当前范围（新 ADR） |
+| 降级/版本偏斜 | `protocol_version` + `min/max_server_version` + 方法级能力；不兼容拒绝并告警；滚动升级校验签名 Agent-only 包，失败回滚 |
 
 ### 3.4 宿主系统操作安全
 
-- **受管资源边界**：站点配置只写受管 include 目录与受管证书目录；数据库管理只操作登记实例；容器只操作 Docker 引擎与受管 stack 目录；防火墙只通过受支持后端修改。
-- **变更安全模式**：统一 “校验 → 备份 → 应用 → 健康检查 → 失败回滚”（见 [detailed-design.md](detailed-design.md) §6）。sshd 变更有延迟确认与自动回滚；防火墙变更保存快照并提示断连风险。
-- **SSH 加固**：仅通过受控配置片段修改关键项（端口、PasswordAuthentication、PermitRootLogin 等白名单）；`sshd -t` 通过才应用；不直接暴露任意 sshd 配置编辑。
-- **进程/服务**：systemd 单元名/动作白名单（start/stop/restart/reload/enable/disable），不接受任意 `systemctl` 参数；进程结束需要 PID 校验与二次确认；禁止通过参数注入 systemctl 选项。
-- **包管理**：仅允许安装/移除受支持仓库中的包名（校验包名字符集），不执行任意仓库脚本；apt/dnf/pacman 命令使用非交互参数与环境变量（`DEBIAN_FRONTEND=noninteractive`）。
-- **数据库操作**：不通过命令行参数明文传递密码；使用受保护临时配置/stdin/环境变量；生成的临时文件 0600 并在完成后清理；删除/清空操作要求二次确认。
-- **容器**：Compose 文件校验结构/镜像/挂载路径（提示或禁止危险挂载如任意 `/`、`docker.sock` 默认禁止除非显式高级确认）；exec/终端受权限控制与超时；不自动信任外部模板脚本。
-- **终端**：需要 `terminal:use`；审计会话开始/结束；空闲/最长时长限制；会话输出有界缓冲；默认不记录输入内容。
-- **文件**：上传大小限制、临时目录 0700、归档条目/大小/压缩比限制（zip bomb）、解压拒绝绝对路径与 `..`、保留权限时清除 setuid/setgid；下载响应头清洗防 header 注入。
-- **Web 站点/ACME**：ACME 采用 HTTP-01（v0.1）并正确配置挑战路径；外部域名/上游校验格式；禁止上游指向面板自身控制端口造成 SSRF 复用（仅代理用户配置目标，不代理任意内部管理接口）。
+- **受管资源边界**：站点配置只写受管 include 目录与受管证书目录；数据库只操作登记实例；容器只操作 Docker 引擎与受管 stack 目录；防火墙只通过受支持后端修改；控制面不保存受管宿主绝对路径（由 Agent 解析并回传观察值）。
+- **变更安全模式**：统一 “校验 → 备份 → 应用 → 健康检查 → 失败回滚”。SSH 变更待确认事务原子持久化到 `/var/lib/rspanel/agent/pending/`（root 0600），Agent 启动时恢复/回滚；控制面/网络中断不影响本地回滚。防火墙保存快照并提示断连风险。
+- **SSH 加固**：仅通过受管配置片段修改白名单项（端口、PasswordAuthentication、PermitRootLogin 等）；`sshd -t` 通过才应用；确认 token 一次性、有 TTL、绑定当前配置哈希；不暴露任意 sshd 配置编辑。
+- **进程/服务**：systemd 单元/动作白名单；进程结束 PID 校验与确认；禁止参数注入 systemctl。
+- **包管理**：仅安装/移除受支持仓库中的包名（字符集校验）；非交互环境；不执行任意仓库脚本。
+- **数据库操作**：不在命令行传递明文密码（`--defaults-extra-file`/stdin/环境变量/受保护临时文件 0600 并清理）；标识符白名单校验 + 固定 DDL 模板；删除/清空二次确认。
+- **容器**：Compose 结构校验；内置模板禁止危险宿主挂载（`/var/run/docker.sock`、`/`、`/etc` 等与 privileged）；用户自定义 stack 高风险字段需显式高级确认；exec/终端受权限与超时约束；不自动信任外部模板脚本（v0.1 仅内置模板，外部源 v0.2）。
+- **终端**：`terminal:use` + 主机范围；创建时绑定 `host_id`；审计开始/结束（不记录按键）；空闲/最长时长限制；输出有界缓冲；默认不录制内容。
+- **文件**：路径能力模型；上传流式限大小与配额；临时目录 0700；归档限制条目/大小/压缩比并拒绝 `..`/绝对路径/设备文件，清除 setuid/setgid；响应头清洗防注入；符号链接不越界。
+- **Web 站点/ACME**：HTTP-01 挑战路径受控；域名/上游格式校验；日志读取限长；ACME 账户密钥加密；证书私钥不入控制面元数据/日志（可选加密备份引用）。
 
 ### 3.5 敏感数据与密钥管理
 
-- **主密钥**：`/var/lib/rspanel/server/master.key`，32 字节 CSPRNG，权限 0600 owner `rspanel`；初始化时生成；支持通过配置指向外部文件/环境变量（Docker/K8s secret 场景）；可备份但不在 UI 显示。
-- **信封加密**：每条秘密独立随机 24 字节 nonce，XChaCha20-Poly1305 加密，AAD 绑定 `secret:<id>:<kind>`（防密文替换/跨记录复用）；存储 `key_version` 支持轮换（新写入用新版本，后台重加密旧记录；保留旧版本密钥直到完成）。
-- **主密钥丢失**：数据库中的秘密无法解密；界面与日志提示需从备份恢复主密钥，不尝试绕过。
-- **凭据展示**：DTO 只返回 `has_password`/掩码/`secret_id` 引用；查看/复制明文需要额外权限（`secrets:reveal` 或模块级授权）、短时一次性接口与审计；默认不允许列表批量返回。
-- **日志/审计脱敏**：统一字段级脱敏器（键名匹配 + 模块显式标注）；禁止在 URL query 中传递敏感值；错误响应不回显内部 SQL/路径/栈。
-- **备份**：数据库备份/导出中的密文字段仍受主密钥保护；导出审计/配置时默认脱敏。
+- **主密钥**：`/var/lib/rspanel/server/master.key`（32 字节 CSPRNG，0600 `rspanel`）；支持配置外部密钥文件/环境 secret；可备份但不在 UI 显示；丢失则已加密凭据不可恢复。
+- **信封加密**：每条秘密独立 24 字节随机 nonce，XChaCha20-Poly1305，AAD=`secret:<id>:<kind>`，`key_version` 支持轮换；明文仅在内存短暂存在并 `zeroize`；`Debug` 脱敏。
+- **凭据展示**：DTO 只返回 `has_password`/掩码/`secret_id`；查看/复制明文需 `secrets:reveal` + 主机范围 + 一次性接口 + 审计；不缓存响应。
+- **Gateway CA/服务端密钥**：CA 私钥 root 0600（独立备份、最小权限访问/进程隔离）；服务端 TLS 私钥 0600 root；Agent 私钥 0600 root；证书私钥自动轮换；不在 API/日志/普通备份中导出。
+- **日志/审计脱敏**：字段名白名单/显式标注；禁止在 URL query 传递敏感值；错误不回显 SQL/内部路径/栈。
+- **配置权限**：`server.toml` root:rspanel 0640（含数据库密码时 0600 或使用 0600 EnvironmentFile）；`agent.toml` root:root 0600；`config/*.toml` 在 `.gitignore` 忽略，仅提交 `*.example`/`*.toml.example`。
 
 ### 3.6 WASM 插件安全
 
-- 运行时：`wasmtime` Component Model；禁用 WASI 文件系统/网络/环境变量；仅暴露受控 host imports（见 [protocols.md](protocols.md) §5）。
-- 权限：manifest 声明权限，安装/升级时由管理员显式授权；默认不授予任何权限；运行期每次 host call 校验授权；高风险能力（终端、文件写、执行任意命令）不开放给插件（v0.1）；插件需要宿主能力时只允许 manifest 声明的 capability 白名单并经 server RBAC/审计代理。
-- 资源限制：每次调用燃料/epoch 超时（默认 5s，可配置）、内存上限（默认 64 MiB）、响应大小上限、KV 配额；超限终止并返回 `plugin_timeout`/`plugin_resource_limit`，必要时自动禁用插件并告警。
-- 代码完整性：插件包（`.rspanel-plugin`）包含 manifest、WASM 组件、静态 UI；安装校验 SHA-256、签名（如启用信任根）与 ABI 版本；包解压防路径穿越与大小上限。
-- UI 隔离：插件页面运行在 `sandbox="allow-scripts"` iframe（不授予 `allow-same-origin`），通过 `postMessage` 桥调用受限 API；桥校验消息来源、请求 ID 与权限，不暴露 cookie/父页面 DOM。
-- 风险表述：同进程 WASM 依赖 wasmtime 隔离；若未来引入需要更强隔离的插件，可迁移至独立进程/独立用户；该演进路径已在架构中预留。
+- 运行时：`wasmtime` Component Model；禁用 WASI 文件系统/环境/网络；仅暴露受控 host imports（kv/log/http/notify/capability）。
+- 权限：manifest 声明权限，安装/升级时管理员逐项授权；默认无权限；`capability:<id>@<scope>` 带主机范围，Server 逐次校验插件授权范围与用户主机权限交集；高风险写入/终端/文件/包管理不开放。
+- 资源限制：fuel/epoch 超时（默认 5s）、内存上限（默认 64 MiB）、响应/KV 配额、并发/队列上限；超限/trap 返回 `plugin_error`/`plugin_resource_limit`/`plugin_timeout`，可自动禁用并告警。
+- 包完整性：`.rspanel-plugin`（tar+zstd）解压限制（大小/条目/路径穿越/符号链接拒绝）；manifest schema 严格校验；ABI 版本兼容；签名策略——未配置信任根时允许未签名但标记 `unsigned` 并要求管理员显式确认，配置信任根后强制验签并拒绝无效/未知签名；包哈希记录。
+- UI 隔离：唯一静态路径 `/plugin-ui/<plugin_id>/<version>/...`，**不依赖 Cookie**，通过短期 `ui_ticket`（HMAC 绑定 user+plugin+version+过期）校验；iframe `sandbox="allow-scripts"`（无 `allow-same-origin`/`allow-top-navigation`/`allow-forms` 默认，opaque origin）；父页面校验 `event.source === iframe.contentWindow`、`pluginId`、`requestId`（不依赖 opaque origin 的 `event.origin`）；桥消息携带 `host_id`；所有 RPC 经 server 权限/插件授权/主机范围校验；不暴露 Cookie/父页面 DOM/本地存储。
+- 风险表述：同进程 wasmtime 依赖其隔离性；server 本身为非特权用户，逃逸不直接获 root；仍可读元数据库/主密钥（§7）。M7+ 评估独立插件宿主进程。
 
 ### 3.7 依赖与供应链
 
-- 提交 `Cargo.lock` / `pnpm-lock.yaml`；CI 运行 `cargo deny`（许可证/漏洞/来源）、`cargo audit`（或等价工具）、前端 `pnpm audit` 按严重级门禁。
-- 依赖新增需说明用途；避免重复/未维护 crate；禁用不安全默认 feature（如不必要的 openssl/native-tls 可由 rustls 替代）。
-- 发布产物附带校验和（后续配置签名）；打包脚本固定工具版本。
-- 插件/应用模板源默认只信任内置与管理员显式配置的源；远程索引校验 HTTPS + 签名/哈希。
+- 提交 `Cargo.lock` / `web/pnpm-lock.yaml`；CI 运行 `cargo deny`（许可证/漏洞/来源）、`cargo audit`、`pnpm audit` 按严重级门禁；Dependabot 每周更新。
+- 依赖新增需说明用途；避免未维护 crate；`unsafe` 默认禁止，确需时集中封装/注释/评审；禁用不必要 native TLS（优先 rustls）。
+- 发布产物提供 SHA256SUMS，GPG 签名按 secrets 可选（未配置时如实说明）；打包脚本固定工具版本；Agent-only 包/升级包必须签名校验（M7+）。
+- 插件/应用源仅信任内置/管理员显式配置源；远程源强制 HTTPS + 哈希/签名（应用外部源 v0.2）。
 
 ### 3.8 安全默认配置
 
 | 项 | 默认值 |
 |----|--------|
 | Server 监听 | `127.0.0.1:7080`（不默认暴露 `0.0.0.0`） |
-| Agent 监听 | 仅 UDS `/run/rspanel/agent.sock`，0660 root:rspanel |
-| 首次初始化 | 必须本机 setup token；24 小时过期；一次性 |
-| 会话 Cookie | HttpOnly + SameSite=Strict；TLS 启用时 Secure；2h 空闲/24h 绝对超时 |
-| 日志级别 | `info`；debug 不默认开启（防止敏感信息） |
-| 文件写入 | 原子写、保留权限、清除 setuid/setgid（解压） |
-| 防火墙/SSH 变更 | 二次确认 + 校验 + 自动回滚/确认窗口 |
-| 插件 | 默认无权限；未签名需管理员显式确认（可配置仅允许签名） |
-| 审计保留 | 180 天；安全事件不可删除单条 |
+| Agent 本地监听 | 仅 UDS `/run/rspanel/agent.sock`（0660 root:rspanel，目录 0750 tmpfiles），不监听任何入站 TCP |
+| Agent Gateway | 默认 `enabled=false`；启用时 mTLS TLS 1.3 监听 7443，仅受管网段可达，CA 私钥 root 0600，默认人工审批注册 |
+| 首次初始化 | 必须本机 setup token；24h 过期；一次性；未初始化时安全等待 |
+| 会话 Cookie | HttpOnly + SameSite=Strict；HTTPS 下 Secure；2h 空闲/24h 绝对超时 |
+| API Token | 仅显示一次；哈希存储；默认只读 scopes；`host_scope` 默认 all（受用户主机范围约束） |
+| 配置权限 | `server.toml` root:rspanel 0640（含密码 0600）；`agent.toml` root:root 0600 |
+| 日志级别 | `info`；debug 不默认开启 |
+| 文件写入 | 原子写、保留权限；解压清除 setuid/setgid |
+| 防火墙/SSH 变更 | 二次确认 + 校验 + 快照/自动回滚（SSH 事务持久化） |
+| 插件 | 默认无权限；未签名需显式确认（配置信任根后强制验签） |
+| 多机权限 | 单控制面信任根；主机范围 RBAC/Token/插件范围（M7/M8）；高危操作按主机确认 |
 
 ## 4. 安全测试与验证
 
-- 单元/属性测试：路径规范化与逃逸用例、归档解压攻击、权限字符串匹配、Problem Details 不泄露内部细节、脱敏器。
-- 集成测试：未认证/越权/CSRF/CORS/会话过期/限流；Agent UDS 非 `rspanel` UID 被拒；非法方法/参数被拒；符号链接攻击；插件超时/超内存/未授权 host call。
-- 端到端安全测试（容器/VM）：sshd 回滚窗口、Nginx 配置失败回滚、防火墙应用失败恢复、setup token 防抢注。
-- 发布前：依赖审计、默认配置审查、密钥/凭据不落仓库扫描、OpenAPI 中敏感字段检查。
+- 单元/属性测试：路径规范化/逃逸、归档解压攻击、权限/主机范围匹配、Problem Details 不泄露内部细节、脱敏器、证书 SAN/吊销校验、enrollment token 生命周期、Gateway 帧边界。
+- 集成测试：未认证/越权/CSRF/CORS/会话过期/限流；UDS 非 `rspanel` UID 被拒；非法方法/参数；符号链接攻击；插件超时/超内存/未授权 host call/主机范围越权；iframe 桥伪造；SSH 回滚事务在 `kill -9` Agent 后恢复；`reconciling`/fencing 对账。
+- 系统/E2E（容器/VM）：sshd 回滚窗口、Nginx 配置失败回滚、防火墙应用失败恢复、setup token 防抢注；多机注册/审批/证书轮换/吊销/滚动升级/跨主机越权测试（M7+）。
+- 发布前：依赖审计、默认配置审查、密钥/凭据不落仓库扫描、OpenAPI 敏感字段检查、文档/脚本门禁。
 
 ## 5. 已知边界与不在范围
 
-1. **root 主机被攻陷**：本模型不防御内核/root 级恶意软件；Agent 以 root 运行，宿主已被 root 控制时无法保证面板安全。
-2. **server 用户权限下的数据**：主密钥与元数据库由 `rspanel` 用户可读；若 server 进程被完全控制，攻击者可读取面板管理的密文并解密（以及调用 Agent 白名单能力）。因此插件沙箱与依赖安全尤为关键；可选的更强隔离（Agent 保存主密钥/独立插件进程）属于后续增强范围。
-3. **HTTPS 终止**：默认不内置面向公网的 TLS；部署者需正确配置反向代理、证书与受信代理头（`trusted_proxies`），否则 Secure Cookie/来源 IP 可能不准确。
-4. **多租户隔离**：v0.1 面向单主机管理团队，不提供跨租户数据隔离。
-5. **物理/主机本地攻击**：拥有本机 `rspanel` 用户或 root 权限的攻击者不在防范围。
-6. **插件市场信任**：v0.1 没有公共插件市场；管理员需自行评估插件来源与签名信任根。
+1. **root 主机被攻陷**：不防御内核/root 级恶意软件；本地/远程 Agent 以 root 运行，宿主被 root 控制时无法保证面板安全。
+2. **server 用户权限下的数据与远程信任根**：主密钥、元数据库与 Gateway CA 配置（经隔离 helper 访问时除外）与 server 同机；若 server 进程/非特权用户被完全控制，攻击者可读取其可访问数据、调用本地 Agent 白名单能力，且在多机启用时可能影响已注册远程主机（§3.3 明确接受并缓解）。更强的 CA/密钥隔离、外部 KMS/HSM、多控制面 HA 属后续增强。
+3. **HTTPS 终止**：默认不内置面向公网的 TLS；部署者负责反代/证书/受信代理配置（`trusted_proxies`/`public_url`），否则 Secure Cookie/来源 IP 不准确。
+4. **多租户隔离**：v0.1 面向单主机管理团队；主机范围 RBAC/Token/插件范围在 M7/M8 实现，不提供跨租户网络/磁盘级隔离。
+5. **物理/主机本地攻击**：拥有 `rspanel` 用户或 root 权限的本机攻击者不在防护范围；CA 私钥/主密钥文件权限是最后一道边界。
+6. **插件市场信任**：无公共插件市场；管理员自行评估来源与签名信任根；插件同进程运行依赖 wasmtime 隔离。
+7. **外网服务/模板风险**：Webhook/HTTP 插件/SMTP/ACME 目标校验是 SSRF 基础防护，不替代出站网络隔离；应用外部源 v0.2 才提供签名仓库支持。

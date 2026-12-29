@@ -1,6 +1,6 @@
 # 测试指南
 
-本文定义 rspanel 的测试分层、测试夹具、数据库/系统集成矩阵、安全与性能测试及验收证据要求。性能目标见 [performance.md](performance.md)，发布前门禁见 [release-process.md](release-process.md)。
+本文定义 RsPanel 的测试分层、测试夹具、数据库/系统集成矩阵、安全与性能测试及验收证据要求。性能目标见 [performance.md](performance.md)，发布前门禁见 [release-process.md](release-process.md)。
 
 > 当前为文档基线；测试代码与 CI 随里程碑 M1 起建立。未实际执行的平台/场景必须标记为“未验证”，不得写成通过。
 
@@ -56,7 +56,15 @@
 - 告警：窗口/冷却/恢复/去重、Webhook 签名与重试、SSRF 地址拒绝（元数据/环回/内网按配置）。
 - 插件：包校验/路径穿越/ABI 不匹配/签名；未授权 host call 拒绝；fuel/内存/超时/死循环隔离；iframe 桥来源/请求 ID 校验；KV 配额。
 
-### 3.4 任务、实时与恢复
+### 3.4 多机与恢复强化（评审修复覆盖）
+- Gateway 多路复用帧编解码/流控/取消；`HELLO` 版本协商与能力矩阵；`dependency_missing` vs `agent_out_of_date`。
+- 主机注册 token 生命周期/审批/证书 SAN 校验/轮换/吊销/退役；Agent 无入站 TCP 监听断言。
+- 远程 Job `reconciling`/`operation_id`/`fencing_token` 对账；旧 token 拒绝 `stale_operation`；非幂等禁止自动重放。
+- SSH 等待确认事务在 `kill -9`/Agent 重启于确认窗口内仍自动回滚（未过期恢复定时器、过期立即回滚）；确认 token 重放/配置哈希不匹配拒绝。
+- 插件 UI `/plugin-ui/...` ticket 无 Cookie 加载、iframe `event.source` 校验；插件能力主机范围交集与越权拒绝。
+- 多机 RBAC 角色绑定/Token host_scope 越权矩阵；单主机离线时 `/readyz` 仍 200、其他主机正常、目标主机返回带 `host_id` 的 `503 host_offline`。
+
+### 3.5 任务、实时与恢复
 - Job：创建/状态流转/并发限额/同目标冲突/取消/日志截断/服务重启恢复（租约过期失败）/幂等键重放。
 - SSE：认证/主题权限过滤/心跳/Last-Event-ID 重放/慢消费者溢出/断线重连；WS 终端桥接。
 - 降级：Agent 离线、数据库不可用、磁盘满模拟、配置应用失败返回错误与恢复。
@@ -65,11 +73,12 @@
 
 | 维度 | 目标 | 说明 |
 |------|------|------|
-| 发行版 | Debian 12/13、Ubuntu 24.04 LTS、Fedora 最新稳定、Arch Linux | 包管理/服务路径差异 |
+| 发行版 | Debian 12/13、Ubuntu 24.04 LTS、Fedora 最新稳定、RHEL 系代表（Rocky Linux 9/10 或 AlmaLinux/CentOS Stream 之一定版）、Arch Linux | 包管理/服务路径差异；RHEL 系代表在测试计划中固定并记录版本 |
 | 架构 | x86_64、arm64 | arm64 参考 Armbian/树莓派类环境；CI 可用模拟/交叉或自托管 runner |
 | 初始化 | systemd（必须） | 非 systemd 容器仅用于部分模块测试，不代表完整支持 |
 | 数据库后端 | SQLite（默认）、PostgreSQL 16+、MySQL 8+ | 迁移/仓储集成测试 |
 | 浏览器 | Chromium、Firefox、Safari 当前主流 | 前端 E2E/手工冒烟 |
+| 多机（M7/M8） | 控制面 + ≥2 台远程主机（systemd 容器/VM，至少一台经 NAT/受限网络仍可出站连接） | 注册/审批/证书轮换/吊销/跨主机越权/对账/滚动升级 |
 
 - 系统集成测试用一次性容器（privileged systemd 容器）或 VM 运行，不污染宿主；每个用例后销毁。
 - 特权/网络相关（防火墙、sshd、Docker、包安装）在隔离网络/快照 VM 中执行；SSH 测试使用独立端口与临时用户，验证自动回滚不会锁死测试环境。

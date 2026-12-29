@@ -35,12 +35,11 @@ The package installs:
 
 ## 3. Start services and initialize the administrator
 
-```bash
-# Start (and enable at boot) both services
-sudo systemctl enable --now rspanel-agent rspanel-server
+The package enables and starts both `rspanel-agent` and `rspanel-server` automatically. Check (or start manually if your package policy did not enable them; the command is idempotent):
 
-# Check status
+```bash
 systemctl status rspanel-agent rspanel-server
+sudo systemctl enable --now rspanel-agent rspanel-server
 
 # Generate a one-time setup token (valid for 24 hours)
 sudo rspanel-ctl setup-token
@@ -60,7 +59,7 @@ panel.example.com {
 }
 ```
 
-Set `public_url` and `trusted_proxies` in `/etc/rspanel/server.toml` (see [configuration.md](configuration.md) and [../deployment.md](../deployment.md) for a full Nginx example with SSE/WebSocket settings).
+Set `public_url` and `trusted_proxies` in `/etc/rspanel/server.toml` (see [configuration.md](configuration.md) and [../deployment.md](../deployment.md) for a full Nginx example with SSE/WebSocket settings). Configuration file permissions: `server.toml` is `root:rspanel 0640` (0600 if it contains a database password), `agent.toml` is `root:root 0600`.
 
 ## 5. Upgrade
 

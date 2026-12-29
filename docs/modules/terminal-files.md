@@ -4,19 +4,20 @@
 
 - **Web 终端**：通过 Agent 在宿主创建 PTY 会话，浏览器使用 WebSocket 双向传输原始字节；支持窗口调整、多会话、超时断开与审计。
 - **文件管理**：安全路径解析下的浏览、上传、下载、文本编辑、创建、重命名、复制、移动、删除、权限修改、压缩/解压；支持大文件流式处理与大目录分页。
-- 实现位置：`rspanel-terminal`、`rspanel-fs`（Agent 领域 crate，供 Agent 调用）；server 仅负责 API、Job/权限/审计与流式转发。
+- 实现位置：`rspanel-terminal`、`rspanel-fs`（Agent 领域 crate，供 Agent 调用）；server 仅负责 API、Job/主机范围权限/审计与流式转发（本地经 UDS WS/文件流；M7+ 远程经 Gateway `STREAM_*` 帧，浏览器无感）。
+- **主机绑定**：终端/文件操作均以 `host_id` 为目标（v0.1 为 `local`）；终端会话在创建时绑定 `host_id` 与用户，文件 API 请求携带 `host_id`，服务端按 `AgentRegistry` 路由到对应 Agent；不支持在会话中途切换主机。
 - **不负责**：远程 SSH/SFTP（不在 v0.1 范围；未来可作为独立模块）、编辑器高级语言服务（v0.1 仅纯文本编辑，前端使用 CodeMirror）。
 
 ## 2. Web 终端设计
 
 ### 2.1 会话生命周期
 
-1. 用户 `POST /api/v1/terminal/sessions`（`{cols, rows, shell?, cwd?}`）→ server 校验 `terminal:use`、并发上限、`cwd` 合法（默认 `/root` 或 `/`，受路径安全约束）→ 生成 session 记录（内存/短 TTL，关联用户）。
+1. 用户 `POST /api/v1/terminal/sessions`（`{host_id, cols, rows, shell?, cwd?}`）→ server 校验 `terminal:use` 与目标主机范围、并发上限、`cwd` 合法（默认 `/root` 或 `/`，受路径安全约束）→ 生成 session 记录（内存/短 TTL，关联用户与 `host_id`）。
 2. Server 调 Agent `terminal.open`（`{cols, rows, shell, cwd}`）→ Agent 选择 shell（配置默认/用户默认登录 shell，校验绝对路径存在且在白名单如 `/bin/bash`,`/bin/sh`,`/bin/zsh`,`/usr/bin/fish` 或明确配置），以 root 身份 `forkpty`，设置受控环境（`TERM=xterm-256color`、`HOME=/root`、`USER=root`、`SHELL`、`PATH` 安全值、`LANG`），工作目录校验。
-3. 返回 `{session_id, stream_id, ws_url}`；浏览器连接 `/api/v1/ws/terminal/{session_id}`，server 校验会话归属/Cookie/Origin 后桥接 Agent `/ws/v1/terminal/{stream_id}`。
+3. 返回 `{session_id, host_id, ws_url}`；浏览器连接 `/api/v1/ws/terminal/{session_id}`，server 校验会话归属/Cookie/Origin 后桥接目标 Agent（本地 `/ws/v1/terminal/{stream_id}`；远程 Gateway `STREAM_*` 帧）。
 4. 帧：二进制 PTY 字节透传；文本控制 `resize`（调用 `TIOCSWINSZ` 并发送 `SIGWINCH`）、`ping/pong`、`exit`、`error`。
 5. 结束：用户关闭/断开、shell 退出、空闲超时（默认 30 分钟）、最大时长（8 小时）、管理员/权限变更强制断开。Agent 关闭 PTY master，向进程组发 `SIGHUP`，宽限期后 `SIGKILL`，回收子进程避免僵尸。
-6. 审计：创建与结束事件（用户、session_id、来源 IP、shell、尺寸、时长、结束原因），不记录按键/输出内容。
+6. 审计：创建与结束事件（用户、`host_id`、session_id、来源 IP、shell、尺寸、时长、结束原因），不记录按键/输出内容。
 
 ### 2.2 缓冲区与背压
 
@@ -89,11 +90,11 @@
 | `POST /api/v1/terminal/sessions` | `terminal:use` | 创建终端会话（返回 ws_url/session_id） |
 | `DELETE /api/v1/terminal/sessions/{id}` | `terminal:use`（本人会话） | 关闭会话 |
 | `GET /api/v1/ws/terminal/{id}` | `terminal:use` | WebSocket 终端连接 |
-| `GET /api/v1/files/list?path=&cursor=&limit=&sort=` | `files:read` | 列目录 |
-| `GET /api/v1/files/stat?path=` | `files:read` | 元数据 |
-| `GET /api/v1/files/read?path=&offset=&length=` | `files:read` | 读取/文本预览 |
-| `PUT /api/v1/files/content?path=&mode=&expected_etag=` | `files:write` | 流式上传/写入 |
-| `GET /api/v1/files/content?path=&download=1` | `files:read` | 流式下载（支持 Range） |
+| `GET /api/v1/files/list?host_id=&path=&cursor=&limit=&sort=` | `files:read` | 列目录（`host_id` v0.1 为 `local`） |
+| `GET /api/v1/files/stat?host_id=&path=` | `files:read` | 元数据 |
+| `GET /api/v1/files/read?host_id=&path=&offset=&length=` | `files:read` | 读取/文本预览 |
+| `PUT /api/v1/files/content?host_id=&path=&mode=&expected_etag=` | `files:write` | 流式上传/写入 |
+| `GET /api/v1/files/content?host_id=&path=&download=1` | `files:read` | 流式下载（支持 Range） |
 | `POST /api/v1/files/mkdir` / `move` / `copy` / `remove` / `chmod` | `files:write` | 变更操作（`remove` 目录需 `recursive`+确认字段；大操作返回 Job 202） |
 | `POST /api/v1/files/archive` / `extract` | `files:write` | 压缩/解压（大操作 Job 202） |
 
@@ -101,7 +102,7 @@
 
 ## 6. 权限与审计
 
-- 权限：`terminal:use`；`files:read`（列表/读取/下载/stat）；`files:write`（写入/上传/删除/重命名/复制/移动/权限/归档）。
+- 权限与主机范围：`terminal:use`；`files:read`（列表/读取/下载/stat）；`files:write`（写入/上传/删除/重命名/复制/移动/权限/归档）；均需对目标 `host_id` 有权限（v0.1 全局/`local`）。
 - 审计动作：`terminal.open`、`terminal.close`（含时长）；`files.write`、`files.upload`、`files.download`（敏感/显式）、`files.delete`、`files.rename`、`files.copy`、`files.chmod`、`files.archive`、`files.extract`；记录路径、结果、大小摘要（截断），不记录内容/按键。
 
 ## 7. 异常与边界

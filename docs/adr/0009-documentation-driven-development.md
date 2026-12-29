@@ -6,7 +6,7 @@
 
 ## 背景
 
-rspanel 的目标是长期演进的较大项目，涉及安全边界、宿主系统、多模块、多数据库后端与插件 ABI。参考维护者的 `uchat` 与 `rsTerminal` 项目，二者均使用 `docs/architecture.md`、`docs/adr/`、`features.md`/`roadmap.md` 分离与验收归档等做法；但 uchat 的 `iteration-plan.md` 式持续膨胀、文档与实现漂移也是已知风险。用户明确要求**文档驱动开发**、先完成各类文档与详细/模块设计。
+RsPanel 的目标是长期演进的较大项目，涉及安全边界、宿主系统、多模块、多数据库后端与插件 ABI。参考维护者的 `uchat` 与 `rsTerminal` 项目，二者均使用 `docs/architecture.md`、`docs/adr/`、`features.md`/`roadmap.md` 分离与验收归档等做法；但 uchat 的 `iteration-plan.md` 式持续膨胀、文档与实现漂移也是已知风险。用户明确要求**文档驱动开发**、先完成各类文档与详细/模块设计。
 
 ## 决策
 

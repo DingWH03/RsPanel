@@ -1,9 +1,24 @@
-# rspanel 术语表
+# RsPanel 术语表
 
 | 术语 | 英文/标识符 | 说明 |
 |------|-------------|------|
+| 项目展示名 | RsPanel | 对外项目/产品名称；仓库、crate、二进制、系统路径等**技术标识符**保持小写/约定形式（`rspanel`、`rspanel-server`、`rspanel-agent`、`rspanel-ctl`、`rspanel-*` crate、`/etc/rspanel`、`/var/lib/rspanel`、`/run/rspanel`、`/opt/rspanel`、`rspanel_*` 包名、`rspanel.db`、`rspanel_session`、`RSPANEL_*`、`.rspanel-plugin`、`rspanel:plugin/*` WIT 包名、`rspanel.dev`、`rsp_`/`rp_` 前缀、`X-Rspanel-*` 头）；文档标题/产品自称/用户文案统一用 **RsPanel** |
+| 主机 | host / `host_id` | 被管理的一台 Linux 主机；控制面生成的不可变 ID（UUIDv7，本地保留 `local`）；所有宿主作用域数据/API/Job/审计/告警/事件/会话/插件能力携带并校验该字段 |
+| 主机组 | host group | 多机阶段用于主机范围授权与批量查看/操作的主机集合（M8） |
+| 主机范围 | host scope | 角色绑定/API Token/插件权限的主机维度限制：`global`/`host_group`/`host`，或权限字符串后缀 `@all`/`@host:<id>`/`@group:<id>` |
+| Agent Gateway | `rspanel-gateway`（M7+） | 控制面内的 mTLS 监听子系统（默认 7443）：远程 Agent 注册/审批、证书 SAN/吊销校验、连接注册表、多路复用帧、流控/限流；不通过普通 HTTP 反向代理暴露 |
+| 出站 mTLS 长连接 | outbound mTLS WSS | 远程 Agent 主动发起的唯一网络连接；Agent 不监听入站 TCP 端口，适配 NAT/云安全组 |
+| 注册令牌 | enrollment token | 一次性、高熵、TTL 10 分钟的远程主机注册凭证（仅存哈希）；配合 CSR 注册并由控制面签发主机证书 |
+| 主机证书 | host certificate | 内部 CA 签发、SAN=`urn:rspanel:host:<host_id>` 的客户端证书（默认 90 天，自动轮换，可吊销）；Agent 私钥与 CA 私钥 root 0600 |
+| 多路复用帧 | Gateway frames | 远程连接上承载 RPC/事件/流的有界二进制帧（`ver/type/flags/stream_id/length`），类型含 `HELLO/RPC_*/EVENT_*/STREAM_*/CANCEL/PING/PONG/ERROR/FLOW_UPDATE` |
+| 操作围栏 | `operation_id` / `fencing_token` | 每次 Job 执行生成的唯一操作 ID 与高熵/单调围栏令牌；Agent 持久化最小操作日志并拒绝旧令牌（`stale_operation`），支持重连对账 |
+| 对账状态 | `reconciling` | Job 在 Server 超时/断连/重启后无法确认结果时的状态；重连 Agent 后经 `operations.status/list` 确认成功/失败/未执行，非幂等操作禁止自动重放 |
+| 指标语义 | gauge / rate / counter | 指标聚合分类：gauge/rate 入 `metric_rollups`（avg/min/max/last）；counter 累计值不直接平均，必要时差分转为 rate 后入库；跨主机聚合按语义 sum/avg/max |
+| 插件 UI ticket | `ui_ticket` | 打开插件 iframe 前申请的短期 HMAC 凭证（绑定 user+plugin+version+过期），`/plugin-ui/<id>/<version>/...` 静态资源不依赖会话 Cookie |
+| 规范能力 ID | capability ID | 插件可请求的只读 Agent 能力，格式 `capability:<id>@<scope>`，如 `capability:host.metrics.read@all`（映射 `host.metrics.snapshot/range`）、`capability:containers.read@host:<id>`；完整映射由 `CapabilityCatalog` 维护 |
+| 单控制面信任根 | control-plane trust root | 多机模型下 server 持有 CA/主密钥/所有主机连接与权限；完全失陷时可对已注册主机执行白名单 root 能力，此风险被明确接受并在安全模型中缓解/记录边界 |
 | 面板服务端 | `rspanel-server` / server | 非特权进程，提供 Web SPA、REST API、SSE/WS 入口、认证/RBAC、业务编排、Job、元数据库、告警与插件宿主 |
-| 特权代理 | `rspanel-agent` / agent | root 进程，仅通过 Unix Domain Socket 暴露受控能力，执行宿主系统读写与采集 |
+| 特权代理 | `rspanel-agent` / agent | root 进程，执行受控宿主系统读写与采集；本地模式仅经 UDS（`SO_PEERCRED`），远程模式（M7+）不监听入站端口、仅主动出站 mTLS 连接 Agent Gateway；维护操作日志与 SSH 待确认事务 |
 | 管理 CLI | `rspanel-ctl` | 本机管理命令：生成 setup token、重置管理员、导出 OpenAPI、诊断等 |
 | 控制面 | control plane | 指 server 侧（鉴权、编排、状态、审计）；执行面为 agent |
 | 元数据库 | metadata database | 保存用户、权限、会话、设置、审计、Job、告警、站点/数据库/应用登记、插件授权的数据库，默认 SQLite，可切换 PG/MySQL |
@@ -30,9 +45,10 @@
 | WebSocket | WS | 终端双向字节流（浏览器 `/api/v1/ws/terminal/{id}`，Agent `/ws/v1/terminal/{stream_id}`） |
 | 终端会话 | terminal session / PTY | Agent 中由 `forkpty` 创建的伪终端会话；WS 传原始字节，JSON 控制帧传 resize/exit |
 | 能力路径模型 | capability-based path safety | 使用 `openat2`/`cap-std`/逐段 `O_NOFOLLOW` 等避免路径穿越与符号链接逃逸 |
-| 受管目录 | managed directory | rspanel 明确管理的宿主路径：站点 include、证书目录、应用 stack 目录等 |
+| 受管目录 | managed directory | RsPanel 明确管理的宿主路径：站点 include、证书目录、应用 stack 目录等 |
 | 期望状态/观察状态 | desired state / observed state | 数据库中期望配置版本/哈希 vs Agent 实际应用并确认的版本/哈希 |
 | 配置漂移 | drift | observed 与 desired 不一致的状态（`drifted`），需重新应用或修复 |
+| 控制面就绪 | `/readyz` | 仅表示控制面就绪（配置/数据库迁移/事件总线/调度器/插件/Gateway 配置），不要求任何 Agent 在线；主机健康单独查询 |
 | 应用模板 | app template | 声明式应用定义（manifest + compose 模板 + 变量 schema），用于应用商店一键部署 |
 | Stack | compose stack | 由 Compose 项目管理的容器集合；项目名 `rp_<stack_id>`，受管目录 `/opt/rspanel/stacks/<id>/` |
 | 安全应用模式 | validate/backup/apply/verify/rollback | 宿主配置变更的统一安全流程（Nginx/sshd/防火墙等） |

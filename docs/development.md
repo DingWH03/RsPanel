@@ -1,6 +1,6 @@
 # 开发指南
 
-本文定义 rspanel 的开发环境、仓库布局、分支/提交规范、质量门禁与常见开发流程。贡献入口见 [../CONTRIBUTING.md](../CONTRIBUTING.md)，文档驱动流程见 [iteration-workflow.md](iteration-workflow.md)，测试策略见 [testing.md](testing.md)。
+本文定义 RsPanel 的开发环境、仓库布局、分支/提交规范、质量门禁与常见开发流程。贡献入口见 [../CONTRIBUTING.md](../CONTRIBUTING.md)，文档驱动流程见 [iteration-workflow.md](iteration-workflow.md)，CI/三分支流水线见 [ci.md](ci.md)，测试策略见 [testing.md](testing.md)。工作区执行 skill 见 [../.opencode/skills/rspanel-workflow/SKILL.md](../.opencode/skills/rspanel-workflow/SKILL.md)（开始任何开发/文档任务前先读）。
 
 > 当前处于文档基线阶段，代码目录尚未创建；文中命令为 M1 起的目标约定，实际脚本落地后更新本文。
 
@@ -8,7 +8,7 @@
 
 | 工具 | 版本要求 | 用途 |
 |------|----------|------|
-| Rust | 滚动最新 stable，edition 2024（`rust-toolchain.toml` 固定 channel = stable） | 后端、Agent、领域 crate、CLI |
+| Rust | 滚动最新 stable，edition 2024（`rust-toolchain.toml` 固定 channel = stable + rustfmt/clippy） | 后端、Agent、Gateway、领域 crate、CLI |
 | Node.js | 22 LTS 或更新 LTS（`web/package.json` engines 固定） | 前端构建与测试 |
 | pnpm | 9+（`packageManager` 固定） | 前端依赖管理（禁止混用 npm/yarn 锁文件） |
 | systemd / Linux | Debian/Ubuntu、Fedora/RHEL 系、Arch；x86_64/arm64 | 运行时与集成测试 |
@@ -23,25 +23,30 @@
 
 ```text
 .
-├── crates/                     # Rust workspace（见 architecture.md §3）
+├── crates/                     # Rust workspace（见 architecture.md §3；含 M1 起的 server/agent/领域 crate 与 M7 的 gateway）
 ├── web/                        # React + TS 前端
-├── docs/                       # 工程文档、ADR、API、模块与用户文档
-├── packaging/                  # deb / rpm / pacman 模板、systemd、sysusers、tmpfiles
-├── scripts/                    # 校验/生成/开发脚本
-├── Cargo.toml / Cargo.lock
-├── rust-toolchain.toml
+├── config/                     # 配置模板（*.toml.example；真实 config/*.toml 被 .gitignore 忽略）
+├── docs/                       # 工程文档、ADR、API、模块、归档与用户文档
+├── packaging/                  # deb / rpm / pacman、agent-only 包、systemd、sysusers、tmpfiles
+├── scripts/                    # 文档/版本/发布校验与开发辅助脚本（check-docs-links.py、check-version.sh 等）
+├── .github/                    # CI 工作流、composite actions、CODEOWNERS、dependabot、Issue/PR 模板
+├── .opencode/skills/           # 工作区开发 skill（rspanel-workflow）
+├── Cargo.toml / Cargo.lock     # M1 建立
+├── rust-toolchain.toml / deny.toml
 ├── VERSION                     # 版本号唯一来源
 ├── CHANGELOG.md
-├── CONTRIBUTING.md / SECURITY.md / README*.md / LICENSE
-└── .github/                    # CI 与 Issue/PR 模板（M1 建立）
+├── CONTRIBUTING.md / GOVERNANCE.md / SUPPORT.md / SECURITY.md / CODE_OF_CONDUCT.md
+└── LICENSE
 ```
+
+当前为文档基线：`docs/`、治理/CI/config 模板、`scripts/` 校验脚本与工作区 skill 已存在；`crates/`、`web/` 与打包构建脚本自 M1 建立。
 
 ## 3. 分支与提交
 
-- **分支模型**：`develop`（日常集成，默认开发分支）→ `RC`（发布候选）→ `master`（稳定发布）；功能/修复/文档分支从 `develop` 拉出，经 PR 合并回 `develop`；发布时 promotion PR 同步分支并打 tag（详见 [release-process.md](release-process.md)）。
+- **分支模型**：`develop`（日常集成，默认开发分支）→ `RC`（发布候选）→ `master`（稳定发布）；功能/修复/文档分支从 `develop` 拉出，经 PR 合并回 `develop`；发布时 promotion PR 同步分支并打 tag（详见 [release-process.md](release-process.md)、[ci.md](ci.md) 与 rulesets 说明）。`RC`/`master`/tag 受保护，管理员例外需记录。
 - **分支命名**：`feat/<scope>-<描述>`、`fix/<scope>-<描述>`、`docs/<描述>`、`refactor/...`、`chore/...`。
 - **提交规范**：Conventional Commits，例如 `feat(sites): 支持配置校验失败自动回滚`、`fix(agent): 拒绝越界符号链接`、`docs(adr): 记录 WASM 插件沙箱边界`；一个提交只做一类事，不混入无关格式化；使用 DCO 签署 `git commit -s`（`Signed-off-by`）。
-- **提交前检查**：`git diff --check`、`git status --short`；不提交真实凭据、token、私钥、数据库连接串、个人绝对路径、生成物（除约定的 OpenAPI/生成类型外）。
+- **提交前检查**：`git diff --check`、`git status --short`/`git status --ignored --short`（确认本地 `config/*.toml`、`.env*` 未被暂存）；不提交真实凭据、token、私钥、数据库连接串、个人绝对路径、生成物（除约定的 OpenAPI/生成类型外）。
 - **不擅自推送/发布**：未经维护者明确要求，不执行 `git push`、创建/合并 PR、打 tag 或发布；用户要求“先审阅文档/方案”时保持修改未提交。
 
 ## 4. 质量门禁
@@ -75,11 +80,13 @@ pnpm build
 ### 4.3 契约与文档
 
 ```bash
-# 导出 OpenAPI 并校验无漂移（实现后提供脚本）
+# 当前文档基线即可运行
+python3 scripts/check-docs-links.py
+./scripts/check-version.sh
+
+# M1+ 导出/生成链路
 cargo run -p rspanel-ctl -- export-openapi --output docs/api/openapi.json
 pnpm --dir web run generate-api -- --check
-# 文档相对链接检查（脚本 M1 落地）
-python3 scripts/check-docs-links.py
 ```
 
 - 修改 API/RPC/事件/权限/数据模型时，同一 PR 同步：代码、`rspanel-proto` schema、`docs/api/openapi.json`（导出物）、前端生成类型、对应模块文档、必要 ADR、`CHANGELOG.md` 或 `roadmap.md`。
@@ -96,7 +103,7 @@ python3 scripts/check-docs-links.py
 ## 6. 本地开发流程（M1 起）
 
 ```bash
-# 1) 准备后端配置（示例值，勿提交真实密钥）
+# 1) 准备后端配置（config/*.toml 已在 .gitignore 忽略，勿提交真实密钥）
 cp config/server.toml.example config/server.toml
 cp config/agent.toml.example config/agent.toml
 
@@ -136,10 +143,10 @@ sudo target/debug/rspanel-ctl setup-token
 - **前端**：严格 TypeScript；不手写 fetch 端点；组件不直接拼接用户 HTML；错误码映射本地化；重组件懒加载。
 - **文档**：模块/接口/权限/安全默认值变化同步更新文档与 ADR；不要留下与实现矛盾的声明。
 
-## 9. CI 规划（M1 起）
+## 9. CI 流水线
 
-- `rust`：fmt / clippy / test（SQLite）/ doc / deny；PostgreSQL、MySQL 集成 job；`openapi-drift` 检查。
-- `web`：install frozen / lint / typecheck / test / build / generated drift。
-- `docs`：链接检查、Markdown 基本 lint（可选 markdownlint）、版本/CHANGELOG 一致性（release 分支）。
-- `packaging`：构建 deb/rpm/pacman（x86_64/arm64 交叉或矩阵 runner）、安装冒烟测试（systemd 容器）。
+已按 rsTerminal 模式落地 `.github/workflows/`：`reusable-quality.yml`、`reusable-build.yml`、`develop-ci.yml`、`rc-ci.yml`、`master-ci.yml`、`release.yml`、`security.yml`，配套 `.github/actions/install-linux-deps`、Dependabot、CODEOWNERS、Issue/PR 模板与仓库 rulesets。完整触发矩阵、门禁、权限/缓存策略、当前文档基线下的跳过逻辑与本地复现命令见 [ci.md](ci.md)。
+
+- 当前（无 `Cargo.toml`/`web/package.json`/打包脚本）始终运行 docs 链接/锚点检查与版本一致性检查；Rust/Web/打包步骤按存在性自动激活。
+- M1 起质量门禁包含 Rust fmt/clippy/check/test/doc/deny、Web lint/typecheck/test/build 与 OpenAPI 生成漂移；M5 起打包矩阵（x86_64/arm64 deb/rpm/pacman）；release 仅在 `v*` tag（master 上）触发。
 - 目标平台矩阵与测试策略见 [testing.md](testing.md) 与 [release-process.md](release-process.md)。

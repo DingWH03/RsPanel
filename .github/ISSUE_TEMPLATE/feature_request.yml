@@ -1,0 +1,53 @@
+name: Feature request
+description: Suggest an improvement or new capability for RsPanel
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What workflow is difficult or missing today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior or UI you would like. Keep platform/security and docs-driven implications in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Optional workarounds or other approaches.
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Host monitoring / terminal / files
+        - Sites / certificates / proxy
+        - Databases
+        - Containers / app store
+        - Firewall / SSH / security baseline
+        - Users / RBAC / audit / alerts
+        - Plugins / WASM host
+        - Frontend / UI / accessibility
+        - Multi-host extension
+        - Packaging / deployment / release
+        - Documentation / contributor experience
+        - Other
+    validations:
+      required: true
+  - type: checkboxes
+    id: contribution
+    attributes:
+      label: Contribution
+      options:
+        - label: I would be willing to help implement, document, or test this.
+          required: false

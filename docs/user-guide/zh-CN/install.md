@@ -35,12 +35,11 @@ sudo pacman -U rspanel-0.1.0-1-aarch64.pkg.tar.zst
 
 ## 3. 启动服务与初始化管理员
 
-```bash
-# 启动并设置开机自启
-sudo systemctl enable --now rspanel-agent rspanel-server
+安装包默认会启用并启动 `rspanel-agent` 与 `rspanel-server`。检查状态（若你的包策略未自动启用，可手动执行，命令幂等）：
 
-# 查看状态
+```bash
 systemctl status rspanel-agent rspanel-server
+sudo systemctl enable --now rspanel-agent rspanel-server
 
 # 生成一次性初始化 token（24 小时有效）
 sudo rspanel-ctl setup-token
@@ -60,7 +59,7 @@ panel.example.com {
 }
 ```
 
-在 `/etc/rspanel/server.toml` 中配置 `public_url` 与 `trusted_proxies`（完整 Nginx 示例与 SSE/WebSocket 配置见 [docs/deployment.md](../../deployment.md)）。
+在 `/etc/rspanel/server.toml` 中配置 `public_url` 与 `trusted_proxies`（完整字段见 [configuration.md](configuration.md)，完整 Nginx 示例与 SSE/WebSocket 配置见 [docs/deployment.md](../../deployment.md)）。配置文件权限：`server.toml` 为 `root:rspanel 0640`（含数据库密码时 0600），`agent.toml` 为 `root:root 0600`。
 
 ## 5. 升级
 

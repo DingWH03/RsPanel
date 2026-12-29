@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability (private)
+    url: https://github.com/DingWH03/RsPanel/security/advisories/new
+    about: Report vulnerabilities privately. Do not open a public issue.
+  - name: User guide & troubleshooting
+    url: https://github.com/DingWH03/RsPanel/blob/master/docs/user-guide/README.md
+    about: Installation, configuration, permissions and troubleshooting docs (English / 简体中文).
+  - name: Support and platform policy
+    url: https://github.com/DingWH03/RsPanel/blob/master/SUPPORT.md
+    about: Supported platforms, project status and what to include in a report.

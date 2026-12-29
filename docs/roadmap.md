@@ -1,6 +1,6 @@
 # 路线图与活跃任务
 
-本文是 rspanel **唯一活跃计划入口**：记录未完成的里程碑、功能范围、工程任务与缺陷。已完成并通过验收的能力移入 [features.md](features.md) 并从此处移除；历史过程摘要归档到 `docs/archive/`（首次归档时创建）。
+本文是 RsPanel **唯一活跃计划入口**：记录未完成的里程碑、功能范围、工程任务与缺陷。已完成并通过验收的能力移入 [features.md](features.md) 并从此处移除；历史过程摘要归档到 `docs/archive/`（首次归档时创建）。
 
 - 编号规则：新增任务使用下一个 `ISSUE-NNN`，历史编号不复用。
 - 状态：`todo` / `in-progress` / `blocked` / `review`（验收中）。
@@ -18,8 +18,10 @@
 | M4 网站/数据库/安全 | Nginx/OpenResty 站点与 ACME、数据库引擎管理、防火墙/SSH 加固/fail2ban/基线、前端页面 | todo |
 | M5 告警/插件/打包 | 告警规则与 SMTP/Webhook、审计导出/保留、WASM 插件宿主 MVP、deb/rpm/pacman 与 systemd 打包、release 草稿流程 | todo |
 | M6 v0.1 硬化与发布 | 安全审查、跨发行版/架构矩阵验证、性能基准、文档收口、CHANGELOG/发布 | todo |
+| M7 多机基础（v0.2） | 出站 mTLS Agent Gateway、主机注册/审批/证书生命周期、`host_id` 全链路与远程传输、Job 围栏对账、Agent-only 包与滚动升级、多机前端主机选择器 | todo |
+| M8 多机运营（v0.3） | 主机组与批量操作、主机范围 RBAC/Token/插件授权、多机监控聚合与告警主机选择器、容量/安全硬化 | todo |
 
-依赖关系：M1 →（M2、M3、M4 可部分并行）→ M5 → M6；M5 插件与打包可在 M2–M4 期间并行准备。
+依赖关系：M1 →（M2、M3、M4 可部分并行）→ M5 → M6；M5 插件与打包可在 M2–M4 期间并行准备；M1 + M4/M5 基础 → M7 → M8（与 v0.2 计划任务/备份等可并行，详见 [multi-host.md](multi-host.md) §1）。
 
 ## 2. 活跃任务
 
@@ -79,14 +81,29 @@
 | ISSUE-025 | 性能基准与资源预算验证 | P1 | todo | performance | 按 performance §7 执行并记录结果；超出预算项优化或记录风险 |
 | ISSUE-026 | 文档收口、用户手册与 v0.1 发布 | P1 | todo | docs/release | features/roadmap/CHANGELOG/模块文档/用户手册中英同步；发布检查清单；产物与 Release notes（需用户授权发布） |
 
-## 3. v0.2 及以后（预留，不纳入 v0.1 验收）
+### M7 多机基础（v0.2）
+
+| ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
+|----|------|--------|------|------|----------|
+| ISSUE-027 | Agent Gateway、PKI、主机注册/审批与证书生命周期 | P1 | todo | gateway/multi-host | mTLS 7443 出站 WSS、多路复用帧/流控/取消、内部 CA 与证书 SAN/轮换/吊销、enrollment token/审批、主机状态机/心跳/离线/退役；Gateway 限流与安全测试（[multi-host.md](multi-host.md) §3-4/§12） |
+| ISSUE-028 | `host_id` 全链路数据/API/协议与远程传输适配 | P1 | todo | core/storage/server/agent | 迁移回填 `local` 与复合唯一；API `/hosts/{host_id}/...` 与创建/操作必填 `host_id`；`AgentRegistry`/`GatewayTransport`；Job/审计/事件/终端/文件会话主机绑定；旧 `local` 行为回归测试 |
+| ISSUE-029 | 远程 Job 围栏对账、恢复强化与滚动升级 | P1 | todo | server/agent | `operation_id`/`fencing_token`/`reconciling`/`operations.*` 对账、Agent 操作日志、SSH 待确认事务持久化崩溃恢复、Agent-only 包与排空/健康检查/失败回滚升级 Job；安全/恢复测试 |
+| ISSUE-030 | 多机前端与页面主机上下文 | P1 | todo | frontend | 顶部主机选择器、主机级路由/查询 `host_id`、SSE 主机过滤、`:host_id` 表单默认、离线主机禁用与 `503 host_offline` 提示、多机任务/审计/告警页过滤；E2E/组件测试 |
+
+### M8 多机运营（v0.3）
+
+| ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
+|----|------|--------|------|------|----------|
+| ISSUE-031 | 主机组、批量操作与主机范围授权 | P1 | todo | users-rbac/multi-host | 主机组模型/接口；角色绑定 `global/host_group/host`；Token `host_scope`；插件 `capability:<id>@<scope>`；有效权限交集与越权矩阵；批量只读/受控批量操作按主机独立 Job/审计 |
+| ISSUE-032 | 多机监控/告警/审计与容量安全硬化 | P1 | todo | host/alerts/audit/perf | 跨主机查询与按语义聚合、告警主机选择器与按主机 fingerprint/离线评估、审计按主机过滤/导出；≥100 主机容量基准、Gateway/控制面安全审查与未验证项归档 |
+
+## 3. v0.2 及以后（其他候选，不纳入 v0.1 验收）
 
 - **计划任务与备份**（[scheduler-backup.md](modules/scheduler-backup.md)）：Cron 调度器、备份策略/存储（本地/S3/WebDAV）、恢复、保留策略、面板数据库/配置备份；新增权限 `scheduler:*`/`backups:*`。
 - **PHP-FPM 运行环境**与站点类型；伪静态模板。
 - 数据库备份恢复、参数/慢查询/远程数据库纳管；Redis ACL。
 - ACME DNS-01、证书导出/备份；站点自定义片段（带校验）。
 - 插件 SDK/CLI、插件仓库/签名信任根、更多 host ABI 与事件订阅；独立插件进程评估。
-- 多节点 Agent（mTLS 传输、`hosts` 多行、节点选择 UI）；批量操作与节点分组。
 - 通知通道扩展（钉钉/企微/Telegram 等）、告警静默/维护窗口/分组、通知模板。
 - 容器：Podman 适配、registry 凭据/镜像加速、应用模板升级迁移动作、日志实时流。
 - 系统更新管理、SELinux/AppArmor 状态、nftables 后端、SSH 公钥管理。
@@ -102,4 +119,5 @@
 | 跨发行版差异 | 包名/服务/配置路径差异 | 能力探测 + 适配层 + 矩阵验证（ISSUE-024） |
 | 三数据库后端复杂度 | SQL 方言/迁移/测试成本 | 逻辑模型统一 + 三套迁移 + CI 矩阵 |
 | 文档与实现同步 | 文档驱动容易漂移 | 契约测试 + PR 清单 + ISSUE-023/026 收口检查 |
+| 单控制面信任根 | 多机下 server/CA 失陷影响已注册主机；远程 Agent 认证/CA 保护是关键 | 非特权 server 沙箱、CA 私钥最小权限/隔离、主机范围 RBAC/Token/插件、操作围栏/回滚/本地日志、M7 安全评审（[multi-host.md](multi-host.md) §6、[security-model.md](security-model.md) §3.3/§5） |
 | 用户手册实现前为规划稿 | 安装/界面在实现后可能调整 | 实现阶段同步更新中英用户手册 |

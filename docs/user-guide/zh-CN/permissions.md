@@ -4,7 +4,7 @@
 
 ## 1. 角色与权限
 
-rspanel 采用基于角色的访问控制（RBAC），权限格式为 `resource:action`。
+RsPanel 采用基于角色的访问控制（RBAC），权限格式为 `resource:action`。
 
 ### 内置角色
 
@@ -18,13 +18,14 @@ rspanel 采用基于角色的访问控制（RBAC），权限格式为 `resource:
 
 ### 权限目录（v0.1）
 
-`host:read`、`host:manage`、`terminal:use`、`files:read`、`files:write`、`sites:read`、`sites:manage`、`databases:read`、`databases:manage`、`containers:read`、`containers:manage`、`apps:read`、`apps:manage`、`security:read`、`security:manage`、`users:read`、`users:manage`、`audit:read`、`alerts:read`、`alerts:manage`、`plugins:read`、`plugins:manage`、`settings:read`、`settings:manage`、`secrets:reveal`。v0.2 预留：`scheduler:read/manage`、`backups:read/manage`。
+`hosts:read`、`hosts:manage`（主机注册/生命周期，v0.2+；v0.1 仅 `hosts:read` 查看 `local`）、`host:read`、`host:manage`、`terminal:use`、`files:read`、`files:write`、`sites:read`、`sites:manage`、`databases:read`、`databases:manage`、`containers:read`、`containers:manage`、`apps:read`、`apps:manage`、`security:read`、`security:manage`、`users:read`、`users:manage`、`audit:read`、`alerts:read`、`alerts:manage`、`plugins:read`、`plugins:manage`、`settings:read`、`settings:manage`、`secrets:reveal`。v0.2 预留：`scheduler:read/manage`、`backups:read/manage`。
 
 ### 重要说明
 
 - 所有 API、WebSocket、SSE 主题与文件下载都在服务端强制校验权限；前端隐藏按钮只是体验优化。
 - `secrets:reveal` 可查看/复制明文凭据（如数据库密码），每次揭示都会写审计，请谨慎授予。
 - `operator` 权限较强（经 Agent 具备 root 级操作能力），应视为日常运维管理员角色；需要更细限制时请使用自定义角色。
+- 多机主机范围（v0.2/v0.3，见 [multi-host.md](../../multi-host.md)）：角色可绑定 `global`、主机组或单台主机；Token 与插件 `capability:<id>@<scope>` 权限携带相同主机范围。服务端按目标 `host_id` 校验有效权限交集；v0.1 仅使用全局/`local`。
 
 ## 2. 账号安全
 
@@ -38,7 +39,7 @@ rspanel 采用基于角色的访问控制（RBAC），权限格式为 `resource:
 可在个人设置中为脚本/CI 创建 Token：
 
 - 明文只在创建时显示一次（`rsp_<id>_<secret>`），服务端仅保存哈希。
-- 需要显式选择 scope（你的权限子集）、可选过期时间与名称；实际有效权限为“用户权限 ∩ Token scope”。
+- 需要选择 scope（你的权限子集；省略时默认只读集合 `*:read`，不授予写/终端/凭据揭示权限）、可选主机范围（v0.1 为 `all`；多机 M7+ 可限制到主机/主机组）、可选过期时间与名称。Token 明文仅创建时显示一次；实际有效权限为“用户权限 ∩ Token scope ∩ 主机范围”。
 - Token 不能用于交互登录，调用时使用 `Authorization: Bearer <token>`；撤销立即生效，并记录最后使用时间。
 - 请妥善保管 Token，不要粘贴到共享日志或 Issue 中。
 

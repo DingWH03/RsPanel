@@ -1,10 +1,10 @@
-# rspanel 产品需求文档（PRD）
+# RsPanel 产品需求文档（PRD）
 
 > 文档状态：v0.1 基线（文档阶段）。本文描述产品定位、范围与验收方向；具体实现契约见 [architecture.md](architecture.md)、[detailed-design.md](detailed-design.md) 与各 [模块设计](modules/README.md)。
 
 ## 1. 背景与定位
 
-Linux 服务器日常运维通常分散在 SSH、systemd、Nginx/OpenResty 配置、数据库客户端、Docker CLI、防火墙命令与各类脚本之间。rspanel 的目标是提供一个**本地优先、安全、可扩展、单机安装即用**的 Web 运维面板，对标 1Panel 的核心体验：
+Linux 服务器日常运维通常分散在 SSH、systemd、Nginx/OpenResty 配置、数据库客户端、Docker CLI、防火墙命令与各类脚本之间。RsPanel 的目标是提供一个**本地优先、安全、可扩展、单机安装即用**的 Web 运维面板，对标 1Panel 的核心体验：
 
 - 在一个界面中完成主机状态感知、终端与文件操作、网站与反向代理、数据库、容器/应用商店、防火墙与安全、用户/权限/审计/告警。
 - 采用 Rust 后端与 React 前端，强调**非特权控制面 + 特权 Agent 的最小权限边界**。
@@ -27,14 +27,14 @@ Linux 服务器日常运维通常分散在 SSH、systemd、Nginx/OpenResty 配�
 
 1. **核心运维闭环**：主机概览与监控、终端与文件、网站与反向代理、数据库、容器与应用商店、防火墙与安全、用户/RBAC/审计/告警在 v0.1 可用并通过安全审查。
 2. **最小权限**：Web 服务不得以 root 运行；所有宿主系统变更经 root Agent 的受控能力接口执行。
-3. **可演进架构**：单机优先，但 Agent 协议、传输层与数据模型为未来多节点预留边界，不提前引入分布式复杂度。
+3. **可演进架构**：单机优先，同时提供完整的**多机扩展设计**（[multi-host.md](multi-host.md)、ADR-0013）：单控制面 + 多 Agent、出站 mTLS Agent Gateway、统一 `host_id` 主机上下文与主机范围授权、Job 围栏对账与滚动升级；v0.1 仅启用本地 `local` 主机并预留数据/API/协议契约，v0.2/v0.3 分阶段实现，不提前引入分布式复杂度。
 4. **安全默认值**：默认只监听本机；默认启用认证、CSRF、会话与审计；路径、命令、模板与插件执行均受约束；敏感信息不回显。
 5. **文档驱动**：需求—架构—详细设计—模块—ADR—路线图—验收记录可追溯；实现与文档不矛盾。
 6. **可运维与可打包**：deb / rpm / pacman 安装包，systemd 管理，支持 x86_64 与 arm64，升级/回滚/卸载行为明确。
 
 ### 3.2 非目标（v0.1 明确不做）
 
-- 多节点集群调度、高可用控制面、离线节点同步（协议预留，实现在 v1.0 之后评估）。
+- 多控制面高可用/多写控制面、工作负载调度编排、离线节点同步（多机设计已覆盖单控制面 + 多 Agent 的 v0.2/v0.3 阶段；多控制面 HA 需新 ADR，v1.0+ 评估）。
 - 与 1Panel 的数据库/文件格式双向兼容；仅对标能力与体验。
 - 直接管理 Windows/macOS 主机；仅管理 Linux（systemd）主机。
 - 完整的 CDN、WAF、DNS 托管、分布式对象存储控制面。
@@ -60,24 +60,24 @@ Linux 服务器日常运维通常分散在 SSH、systemd、Nginx/OpenResty 配�
 | 终端与文件 | 必选 | Web 终端（PTY、窗口调整、多会话、超时断开）、文件浏览/上传/下载/编辑/重命名/删除/复制/移动/权限修改/压缩解压 |
 | 网站与反向代理 | 必选 | Nginx/OpenResty 安装与受管配置、静态站点、反向代理站点、域名/上游管理、配置校验与自动回滚、证书上传与 ACME HTTP-01、日志查看 |
 | 数据库管理 | 必选 | MySQL/MariaDB、PostgreSQL、Redis 的安装/启停/状态、实例登记、数据库与账号创建/删除/授权、连接信息（凭据受保护）、连通性检查；备份恢复列入 v0.2 |
-| 容器与应用商店 | 必选 | Docker 引擎状态与安装引导、容器/镜像/网络/卷管理、Compose stack 部署、声明式应用模板安装/升级/卸载、日志与终端直连 |
-| 防火墙与安全 | 必选 | UFW/firewalld 规则查看与增删改、启用/禁用策略、SSH 端口与认证加固（带安全回滚）、fail2ban 状态与 jail 管理、基础安全基线检查 |
-| 用户/RBAC/审计/告警 | 必选 | 首次初始化、登录/登出、TOTP 2FA、用户与角色管理、细粒度权限、API Token、操作审计、告警规则（主机/事件/证书）、邮件与 Webhook 通知 |
+| 容器与应用商店 | 必选 | Docker 引擎状态与安装引导、容器/镜像/网络/卷管理、Compose stack 部署、随包内置的声明式应用模板安装/升级/卸载、日志与终端直连（外部应用源/仓库同步与签名属 v0.2） |
+| 防火墙与安全 | 必选 | UFW/firewalld 规则查看与增删改、启用/禁用策略、SSH 端口与认证加固（持久化确认窗口与自动回滚）、fail2ban 状态与 jail 管理、基础安全基线检查 |
+| 用户/RBAC/审计/告警 | 必选 | 首次初始化、登录/登出、TOTP 2FA、用户与角色管理、细粒度权限（主机范围预留）、API Token（默认只读 scopes + host scope）、操作审计/导出与保留清理、告警规则（主机指标阈值/事件/证书到期/Agent 离线）、邮件与 Webhook 通知 |
 | 插件系统 | 平台基础 | WASM Component Model 插件宿主、manifest/权限签名、安装/启停/卸载、KV 与受限宿主调用、基础 UI 扩展桥；高级能力与社区生态在 v0.2+ |
 | 计划任务与备份 | v0.2 | Cron 任务、本地/S3/WebDAV 备份与恢复（总体架构与数据模型已预留，见 [scheduler-backup.md](modules/scheduler-backup.md)） |
 
 ### 5.2 后续版本候选
 
-- **v0.2**：计划任务与备份、PHP-FPM 运行环境、数据库备份恢复、ACME DNS-01、插件权限细粒度审批与更多 host ABI、容器应用模板仓库同步/签名、Docker 镜像加速、告警静默/分组、审计导出。
-- **v0.3**：对象存储站点、WAF/CC 防护基础、告警通道扩展（钉钉/企微/Telegram 等按插件方式）、多语言界面扩展、IPv6/双栈管理、系统更新管理。
-- **v1.0**：Agent 多节点管理（远程传输 mTLS）、节点分组与批量操作、高可用控制面探索、CLI 完整管理能力、插件市场。
+- **v0.2**：计划任务与备份（本地/S3/WebDAV、恢复）、**多机基础（M7）**（Agent Gateway mTLS 出站长连接、主机注册/审批/证书生命周期、`host_id` 全链路、远程终端/文件/Job 与操作围栏对账、Agent-only 包与滚动升级、主机选择 UI）、PHP-FPM 运行环境、数据库备份恢复、ACME DNS-01、插件权限细粒度审批与更多 host ABI、容器应用模板仓库同步/签名、Docker 镜像加速、告警静默/分组。
+- **v0.3**：**多机运营（M8）**（主机组与批量操作、主机范围 RBAC/Token/插件授权、多机监控聚合与告警主机选择器、审计按主机过滤/导出增强、多机容量与安全硬化）、对象存储站点、WAF/CC 防护基础、告警通道扩展（钉钉/企微/Telegram 等按插件方式）、多语言界面扩展、IPv6/双栈管理、系统更新管理。
+- **v1.0**：多控制面高可用（HA）与集群管理探索（需新 ADR）、CLI 完整管理能力、插件市场与独立插件宿主评估、跨机房/离线代理评估。
 
 ## 6. 非功能需求
 
 | 类别 | 要求 |
 |------|------|
 | 安全性 | 见 [security-model.md](security-model.md)；高风险操作（终端、文件写、密钥查看、权限变更、SSH 变更）必须审计；root 权限仅在 Agent 中；防路径穿越、命令注入、模板注入与 CSRF |
-| 性能 | 单机常驻内存目标：server ≤ 80 MiB、agent ≤ 60 MiB（不含被监控主机自身负载）；常用 API p95 ≤ 150 ms（本地无阻塞操作），长任务 202 返回 ≤ 100 ms；监控采样对宿主 CPU 开销 ≤ 1%（4 核） |
+| 性能 | 单机常驻内存目标：server ≤ 80 MiB、agent ≤ 60 MiB（不含被监控主机自身负载）；常用 API p95 ≤ 150 ms（本地无阻塞操作），长任务 202 返回 ≤ 200 ms（与 [performance.md](performance.md) 一致）；监控采样对宿主 CPU 开销 ≤ 1%（4 核）；多机初值见 [multi-host.md](multi-host.md) §11 与 [performance.md](performance.md) |
 | 可靠性 | Agent 或数据库短暂不可用时服务优雅降级并返回明确错误；配置变更支持校验与回滚；任务失败可重试或人工介入，不留下半配置状态 |
 | 兼容性 | Debian/Ubuntu（deb/apt）、Fedora/RHEL 系（rpm/dnf）、Arch Linux（pacman）；x86_64 与 arm64；依赖 systemd。浏览器支持当前主流版本的 Chromium/Firefox/Safari |
 | 可观测性 | 结构化日志（tracing）、`request_id` 贯穿、Agent 操作审计上下文、健康检查（`/healthz`、`/readyz`）、Job 日志可追踪 |
@@ -99,6 +99,6 @@ Linux 服务器日常运维通常分散在 SSH、systemd、Nginx/OpenResty 配�
 
 1. 在一台干净的 Debian/Ubuntu、Fedora 与 Arch（x86_64/arm64 至少其一，其余矩阵记录）上可通过本地安装包完成安装、初始化管理员、登录并进入仪表盘。
 2. v0.1 七大模块的“黄金路径”端到端通过：安装/创建 → 配置变更 → 校验 → 状态展示 → 审计记录；高风险操作有失败回滚与审计。
-3. 常用 API 满足 [performance.md](performance.md) 目标；Agent 异常、数据库不可用、配置校验失败三类故障有明确降级与可读错误。
-4. 安全审查通过：非特权 server、UDS 权限、CSRF/CORS、路径穿越、命令注入、敏感信息泄露、插件权限隔离均有测试或验证记录。
-5. `docs/` 与实现一致：OpenAPI 导出物、模块文档、ADR、`features.md`、`roadmap.md`、`CHANGELOG.md` 同步更新。
+3. 常用 API 满足 [performance.md](performance.md) 目标；Agent 异常、数据库不可用、配置校验失败三类故障有明确降级与可读错误；单主机离线不影响控制面 `/readyz` 与其他主机。
+4. 安全审查通过：非特权 server、UDS 权限、CSRF/CORS、路径穿越、命令注入、敏感信息泄露、插件权限/UI 隔离均有测试或验证记录；多机设计（ADR-0013）完成评审并具备协议/证书/主机范围/对账测试基线。
+5. `docs/` 与实现一致：OpenAPI 导出物、模块文档、ADR、`features.md`、`roadmap.md`、`CHANGELOG.md` 同步更新；CI（[ci.md](ci.md)）门禁与三分支规则生效。

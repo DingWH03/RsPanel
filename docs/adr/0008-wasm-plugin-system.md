@@ -6,16 +6,17 @@
 
 ## 背景
 
-rspanel 需要可扩展机制（用户明确选择 **WASM 插件系统**）以扩展面板功能、通知/交互页面等，同时保持非特权 server + root Agent 的安全边界。插件来自第三方，可能包含漏洞或恶意行为；不能允许其直接访问宿主文件/网络/root 能力或破坏 server 进程。需要定义运行时、包格式、权限模型、host ABI 与 UI 扩展隔离。
+RsPanel 需要可扩展机制（用户明确选择 **WASM 插件系统**）以扩展面板功能、通知/交互页面等，同时保持非特权 server + root Agent 的安全边界。插件来自第三方，可能包含漏洞或恶意行为；不能允许其直接访问宿主文件/网络/root 能力或破坏 server 进程。需要定义运行时、包格式、权限模型、host ABI 与 UI 扩展隔离。
 
 ## 决策
 
 - **运行时**：`wasmtime` + WASM Component Model（WIT 定义 host ABI，主版本 1）；禁用 WASI 文件系统/环境变量/网络 socket；仅通过受控 host imports 访问资源。
 - **包格式 `.rspanel-plugin`**（tar+zstd）：`manifest.yaml`（id/version/abi/permissions/limits/ui）、`plugin.wasm` 组件、可选 `ui/` 与 `assets/`、可选 `signature.ed25519`。解压与 manifest 严格校验（大小/条目/路径/ABI/签名）。
-- **权限模型**：manifest 声明权限，管理员安装/升级时逐项授权；默认无权限；权限词汇表：`kv`、`notify`、`log`（默认）、`http:<origin>`、`capability:<whitelist-name>`（仅白名单低风险只读 Agent 能力，经 server 代理并审计）。高风险能力（终端、文件写、命令执行、包管理）不向插件开放（v0.1）。
+- **权限模型**：manifest 声明权限，管理员安装/升级时逐项授权；默认无权限；权限词汇表：`kv`、`notify`、`log`（默认）、`http:<origin>`/`http:*`（高风险显式确认）、`capability:<capability-id>@<scope>`（`scope`=`all`/`host:<host_id>`/`group:<host_group_id>`，规范能力 ID 如 `host.metrics.read`、`containers.read`、`sites.read`、`databases.read`，由 `CapabilityCatalog` 映射到 Agent 方法；经 server 代理并逐次校验插件授权与用户主机权限交集并审计）。高风险能力（终端、文件写、命令执行、包管理）不向插件开放。
+- **签名策略**：未配置信任根时允许未签名包但标记 `unsigned` 并要求管理员显式确认；配置信任根后必须验签，无效/未知签名拒绝安装/升级。
 - **资源限制**：fuel/epoch 超时（默认 5s，manifest 可下调）、内存上限（默认 64 MiB）、响应大小与 KV 配额、并发/队列上限；trap/超时/panic 隔离为 `plugin_error`/`plugin_resource_limit`，可自动禁用并告警。
 - **运行位置**：插件宿主嵌入非特权 `rspanel-server`（`rspanel-plugin` crate）；即使发生沙箱逃逸也只获得 `rspanel` 用户权限而非 root；不访问 Agent socket/元数据库（所有能力经 server API 层校验）。插件独立进程隔离列为后续演进选项。
-- **UI 扩展**：插件静态 UI 通过独立路由提供并在 `sandbox="allow-scripts"`（无 `allow-same-origin`）iframe 中运行；通过 `postMessage` 桥调用受限 RPC，宿主校验来源/插件 ID/requestId/权限；不向 iframe 暴露 Cookie/父页面 DOM。
+- **UI 扩展**：唯一静态路由 `GET /plugin-ui/<plugin_id>/<version>/<path>?ticket=<ui_ticket>`（不依赖会话 Cookie；短期 HMAC ticket 由 `POST /api/v1/plugins/{id}/ui-ticket` 签发，绑定 user/plugin/version/host_id/过期），在 `sandbox="allow-scripts"`（无 `allow-same-origin`，opaque origin）iframe 中运行；父页面通过 `postMessage` 桥调用受限 RPC，校验 `event.source === iframe.contentWindow`、pluginId、requestId、权限与当前 `host_id`（不依赖 opaque origin 的 `event.origin`）；不向 iframe 暴露 Cookie/父页面 DOM。
 - **生命周期**：安装/授权/启停/升级（新增权限需重新授权）/卸载（KV 默认保留，可显式清理）；全部操作写审计；调用链写调用/能力审计（可按策略采样避免刷屏，能力调用必记）。
 
 ## 后果

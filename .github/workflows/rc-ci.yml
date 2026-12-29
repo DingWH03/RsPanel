@@ -1,0 +1,22 @@
+# RC candidate validation: quality gates + full package builds including Debian.
+# Intended entry path is a promotion PR into RC (branch protection should block
+# direct pushes except documented maintainer bypass).
+name: RC CI
+
+on:
+  pull_request:
+    branches: [RC]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    uses: ./.github/workflows/reusable-quality.yml
+
+  build:
+    uses: ./.github/workflows/reusable-build.yml
+    with:
+      build_deb: true
+      upload_artifacts: true

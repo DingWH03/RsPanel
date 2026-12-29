@@ -1,6 +1,6 @@
 # 文档驱动迭代流程
 
-本文定义 rspanel 的日常协作与交付流程：从问题/需求进入 `roadmap.md` 到文档评审、实现、验证、功能归档与交付汇报。目标是让文档成为可执行契约，避免“先写代码、文档漂移”。
+本文定义 RsPanel 的日常协作与交付流程：从问题/需求进入 `roadmap.md` 到文档评审、实现、验证、功能归档与交付汇报。目标是让文档成为可执行契约，避免“先写代码、文档漂移”。具体仓库操作 skill 见 [../.opencode/skills/rspanel-workflow/SKILL.md](../.opencode/skills/rspanel-workflow/SKILL.md)，CI/分支流水线见 [ci.md](ci.md)，文档校验脚本为 `scripts/check-docs-links.py` 与 `scripts/check-version.sh`。
 
 ## 1. 角色与输入
 
@@ -51,7 +51,7 @@ flowchart LR
 - 已完成能力压缩写入 [features.md](features.md)（大特性 → 子特性 + 引入版本，不含过程日志）；从 [roadmap.md](roadmap.md) 移除已完成项。
 - 用户可见变化写入 [CHANGELOG.md](../CHANGELOG.md) 的当前版本/Unreleased 章节（简洁面向用户），同步中英用户手册。
 - 若为验收/发布准备，可在 `docs/archive/` 保存压缩摘要（首次创建目录并更新索引引用）；更新模块文档/协议/数据模型/ADR 以匹配实现状态。
-- 检查文档相对链接有效（`scripts/check-docs-links.py`）。
+- 检查文档相对链接/锚点有效（`python3 scripts/check-docs-links.py`）、版本/CHANGELOG 一致（`./scripts/check-version.sh`）；中英用户手册同步 checklist：链接、结构、默认值、权限、命令、限制说明。
 
 ### 步骤 7：提交与汇报
 - 提交粒度按主题拆分（Conventional Commits + DCO `-s`：`docs:`、`feat:`、`fix:`、`test:`、`chore:` 等）；文档与对应实现同 PR/同组提交。
@@ -80,5 +80,6 @@ flowchart LR
 
 ## 6. 当前阶段（文档基线）
 
-- 当前仓库处于 **M0 文档基线**：`features.md` 为空（尚无实现）；`roadmap.md` 登记 M1–M6 与 v0.2 后续任务。
-- 下一步（待维护者评审确认后进入 M1）：按 roadmap `ISSUE-001` 起建立 Cargo workspace、前端工程、CI 门禁与基础契约代码。任何实现开始前先确认文档基线是否需要调整。
+- 当前仓库处于 **M0 文档基线**：`features.md` 为空（尚无实现）；`roadmap.md` 登记 M1–M6、多机扩展阶段 M7/M8 与 v0.2+ 后续任务。
+- 已完成：公开仓库 `DingWH03/RsPanel`、三分支 `develop`/`RC`/`master` 与 rulesets、CI 流水线（`docs/ci.md`）、工作区 skill（`.opencode/skills/rspanel-workflow/SKILL.md`）、多机扩展设计（`docs/multi-host.md` + ADR-0013）、两轮子终端文档评审修复与治理文件。
+- 下一步（待维护者评审确认后进入 M1）：按 roadmap `ISSUE-001` 起建立 Cargo workspace、前端工程、基础契约代码并激活 CI 的 Rust/Web 门禁。任何实现开始前先确认文档基线是否需要调整。

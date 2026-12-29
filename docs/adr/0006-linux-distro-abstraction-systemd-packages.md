@@ -6,7 +6,7 @@
 
 ## 背景
 
-rspanel 运行在多种 Linux 服务器环境：Debian/Ubuntu（deb/apt）、Fedora/RHEL 系（rpm/dnf）、Arch Linux（pacman），以及 x86_64 与 arm64（如 Armbian 设备）。面板需要安装/管理 Nginx/OpenResty、数据库、Docker、fail2ban 等软件，并操作 systemd 服务；不同发行版的包名、服务单元、配置目录与初始化工具存在差异。用户明确支持 **deb / rpm / pacman**。
+RsPanel 运行在多种 Linux 服务器环境：Debian/Ubuntu（deb/apt）、Fedora/RHEL 系（rpm/dnf）、Arch Linux（pacman），以及 x86_64 与 arm64（如 Armbian 设备）。面板需要安装/管理 Nginx/OpenResty、数据库、Docker、fail2ban 等软件，并操作 systemd 服务；不同发行版的包名、服务单元、配置目录与初始化工具存在差异。用户明确支持 **deb / rpm / pacman**。
 
 ## 决策
 
@@ -14,8 +14,9 @@ rspanel 运行在多种 Linux 服务器环境：Debian/Ubuntu（deb/apt）、Fed
 - **包管理适配层 `rspanel-pkg`**：定义 `PackageManager` trait（查询/安装/卸载/更新/已安装版本/仓库可用性），实现 `Apt`、`Dnf`、`Pacman`；Agent 启动时探测 `/etc/os-release` 与可用命令，注册能力 `/health/v1` 的 `pkg.manager`。所有包安装/查询只能经该适配层，命令参数数组、非交互环境（`DEBIAN_FRONTEND=noninteractive` 等）。
 - **能力探测优先**：服务名、配置目录、Web 服务器后端（OpenResty/Nginx）、数据库初始化工具、防火墙后端（UFW/firewalld）、Docker 包名等均通过探测确定，不假设固定路径；探测失败返回 `dependency_missing`/`not_supported` 并给引导。
 - **发行版差异封装**：在领域模块内按适配器/策略实现（例如 PostgreSQL 在 Debian 使用 `pg_createcluster`/`pg_lsclusters`，RHEL 系使用 `postgresql-setup --initdb`；Ubuntu 有 UFW，Fedora 有 firewalld；sshd Include 目录探测）。新增发行版支持通过适配器扩展，不污染通用流程。
-- **rspanel 自身分发**：打包 deb（Debian/Ubuntu）、rpm（Fedora/RHEL 系）、pacman（Arch）；统一安装布局（`/usr/bin`、`/etc/rspanel`、`/var/lib/rspanel`、`/run/rspanel`、systemd units、sysusers/tmpfiles），由各格式打包脚本适配。
-- **测试矩阵**：Debian/Ubuntu、Fedora 系、Arch 的 systemd 环境（容器/VM）执行安装与模块黄金路径；x86_64/arm64 至少覆盖其一完整矩阵，另一架构基本安装/冒烟验证并如实记录未覆盖项。
+- **RsPanel 自身分发**：打包 deb（Debian/Ubuntu）、rpm（Fedora/RHEL 系）、pacman（Arch）；统一安装布局（`/usr/bin`、`/etc/rspanel`、`/var/lib/rspanel`、`/run/rspanel`、systemd units、sysusers/tmpfiles），由各格式打包脚本适配。
+- **测试矩阵**：Debian/Ubuntu、Fedora 系/RHEL 代表、Arch 的 systemd 环境（容器/VM）执行安装与模块黄金路径；x86_64/arm64 至少覆盖其一完整矩阵，另一架构基本安装/冒烟验证并如实记录未覆盖项。
+- **多机分发（ADR-0013）**：M7+ 提供 Agent-only 安装包（deb/rpm/pacman，仅 `rspanel-agent` + systemd unit/注册配置），支持远程主机注册/证书轮换/滚动升级（排空→签名包安装→健康检查→失败回滚）；Agent 不监听入站端口。
 
 ## 后果
 

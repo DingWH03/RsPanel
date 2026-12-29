@@ -1,0 +1,98 @@
+name: Bug report
+description: Report a reproducible problem in RsPanel
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Do **not** include passwords, private keys, tokens, database connection strings, or personal data. For security vulnerabilities, use the private security link instead of opening a public issue.
+        RsPanel is currently at the documentation baseline; for design-document issues please describe the document and section clearly.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected to happen.
+      placeholder: Clear description of the bug and expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps, commands, or configuration needed to reproduce.
+      placeholder: |
+        1. Open ...
+        2. Create ...
+        3. See ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: RsPanel version / commit
+      description: VERSION value, release tag, or commit SHA.
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Debian / Ubuntu (deb/apt)
+        - Fedora / RHEL family (rpm/dnf)
+        - Arch Linux (pacman)
+        - Documentation / CI / other
+        - Other (not officially supported)
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Documentation / ADR / roadmap
+        - Server / Agent / protocol
+        - Host monitoring / terminal / files
+        - Sites / certificates / proxy
+        - Databases
+        - Containers / app store
+        - Firewall / SSH / security baseline
+        - Users / RBAC / audit / alerts
+        - Plugins / WASM host
+        - Frontend / UI / accessibility
+        - Multi-host extension design
+        - CI / packaging / release
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: database
+    attributes:
+      label: Metadata database backend (if applicable)
+      options:
+        - SQLite (default)
+        - PostgreSQL
+        - MySQL
+        - Not applicable / unknown
+    validations:
+      required: false
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics or logs
+      description: Include relevant logs (redact secrets) and `rspanel-ctl doctor` output if available.
+      render: text
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and the user guide/troubleshooting docs.
+          required: true
+        - label: I removed secrets, tokens, private keys, and personal data from logs/screenshots.
+          required: true
+        - label: This is not a security vulnerability (those must be reported privately).
+          required: true

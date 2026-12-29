@@ -1,0 +1,62 @@
+# RsPanel server configuration template.
+# Copy to config/server.toml for development (never commit real credentials).
+# Production path: /etc/rspanel/server.toml (root:rspanel 0640; 0600 if it
+# contains a database URL with a password).
+
+[server]
+bind = "127.0.0.1:7080"
+public_url = "http://127.0.0.1:7080"
+# trusted_proxies = ["127.0.0.1/32"]
+
+[database]
+url = "sqlite:///var/lib/rspanel/server/rspanel.db"
+# url = "postgres://rspanel:REPLACE_ME@127.0.0.1:5432/rspanel"
+# url = "mysql://rspanel:REPLACE_ME@127.0.0.1:3306/rspanel"
+max_connections = 8
+run_migrations = true
+
+[agent]
+# Local privileged agent transport (Unix Domain Socket).
+socket = "/run/rspanel/agent.sock"
+request_timeout_ms = 10000
+
+[agent_gateway]
+# Multi-host remote agent gateway (reserved; see docs/multi-host.md).
+# Disabled by default; v0.1 only talks to the local agent over UDS.
+enabled = false
+listen = "0.0.0.0:7443"
+# Public URL agents connect to (wss://<host>:7443/agent/v1/connect).
+public_url = "wss://panel.example.com:7443/agent/v1/connect"
+tls_cert_file = "/etc/rspanel/gateway/tls.crt"
+tls_key_file = "/etc/rspanel/gateway/tls.key"
+# Internal CA used to issue and verify per-host agent certificates.
+ca_cert_file = "/etc/rspanel/gateway/ca.crt"
+ca_key_file = "/etc/rspanel/gateway/ca.key"
+enrollment_token_ttl_minutes = 10
+heartbeat_interval_secs = 10
+
+[secrets]
+master_key_file = "/var/lib/rspanel/server/master.key"
+
+[security]
+session_idle_minutes = 120
+session_absolute_hours = 24
+setup_token_ttl_hours = 24
+cookie_secure = "auto" # auto | always | never
+# allow_unsigned_plugins = false  # default: true when no trust roots configured
+
+[plugin]
+enabled = true
+max_memory_mb = 64
+max_execution_ms = 5000
+# trusted_signing_keys = ["/etc/rspanel/plugin-trust/example.ed25519.pub"]
+
+[retention]
+audit_days = 180
+job_days = 30
+job_log_days = 14
+metric_1m_days = 7
+metric_5m_days = 30
+
+[telemetry]
+log_level = "info"

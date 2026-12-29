@@ -11,10 +11,10 @@
 ## 决策
 
 - **`rspanel-server`**：系统用户 `rspanel`（无登录、无 sudo、不在 docker 组）运行；负责 Web API/SPA、认证/RBAC/CSRF、业务编排、Job、元数据库、审计、告警、插件沙箱（WASM）。不直接执行系统命令或访问宿主配置。
-- **`rspanel-agent`**：root 运行；仅监听 Unix Domain Socket `/run/rspanel/agent.sock`（目录 0750 root:rspanel，socket 0660）；接受连接时通过 `SO_PEERCRED` 校验调用方 UID 为 `rspanel`；不监听 TCP。
+- **`rspanel-agent`**：root 运行；本地模式仅监听 Unix Domain Socket `/run/rspanel/agent.sock`（目录 0750 root:rspanel，由 tmpfiles 创建；socket 0660）；接受连接时通过 `SO_PEERCRED` 校验调用方 UID 为 `rspanel`；**不监听任何入站 TCP 端口**。多机扩展（[ADR-0013](0013-multi-host-agent-gateway.md)）中远程 Agent 仍不监听入站端口，仅主动出站 mTLS WSS 连接控制面 Agent Gateway（7443）。
 - **协议**：UDS 上 HTTP/1.1：JSON-RPC 2.0 一元调用（`/rpc/v1`）、SSE 事件（`/events/v1`）、终端 WebSocket（`/ws/v1/terminal/{id}`）、文件流（`/files/v1/content`）；方法按命名空间白名单注册，参数 schema 与安全校验在 Agent 本地执行。协议包含版本握手与能力发现。
-- **扩展**：`rspanel-agent-client` 抽象 `AgentTransport`；v0.1 仅实现本地 UDS，未来多节点通过 mTLS/TCP 传输与 `hosts` 多行扩展，不在业务层硬编码本机路径。
-- **特权操作约束**：Agent 不提供通用 shell/exec RPC；外部命令经统一 CommandRunner（参数数组、受控环境、超时、输出上限、禁止 shell 拼接）；配置变更采用校验/备份/应用/健康检查/回滚模式。
+- **扩展**：`rspanel-agent-client` 抽象 `AgentTransport` 并提供 `AgentRegistry` 按 `host_id` 路由；v0.1 仅实现本地 UDS（`local`），多机通过出站 mTLS Gateway 与 `hosts` 多行扩展（详见 ADR-0013 与 [multi-host.md](../multi-host.md)），不在业务层硬编码本机路径。
+- **特权操作约束**：Agent 不提供通用 shell/exec RPC；外部命令经统一 CommandRunner（参数数组、受控环境、超时、输出上限、禁止 shell 拼接）；配置变更采用校验/备份/应用/健康检查/回滚模式；操作带 `operation_id`/`fencing_token` 围栏并持久化最小操作日志，SSH 等待确认事务持久化并在启动时恢复回滚。
 
 ## 后果
 

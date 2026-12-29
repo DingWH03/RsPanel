@@ -1,6 +1,6 @@
-# rspanel 详细设计
+# RsPanel 详细设计
 
-本文描述 rspanel 关键流程、状态机、并发控制、错误处理与降级策略。系统结构与模块边界见 [architecture.md](architecture.md)；各模块的接口/数据/验收细节见 [modules/README.md](modules/README.md)；线协议见 [protocols.md](protocols.md)。
+本文描述 RsPanel 关键流程、状态机、并发控制、错误处理与降级策略。系统结构与模块边界见 [architecture.md](architecture.md)；多机扩展（远程 Agent、Gateway、主机上下文、操作围栏）见 [multi-host.md](multi-host.md)；各模块的接口/数据/验收细节见 [modules/README.md](modules/README.md)；线协议见 [protocols.md](protocols.md)。
 
 > 约定：除特别说明外，涉及时间的持久化字段均为 UTC epoch 毫秒（`i64`），API 输出为 RFC 3339 字符串；资源 ID 为 UUID v7（小写带连字符字符串）。
 
@@ -8,9 +8,9 @@
 
 ### 1.1 进程启动
 
-1. systemd 启动 `rspanel-agent.service`（`root`）：读取 `/etc/rspanel/agent.toml` → 探测系统能力（包管理器、systemd、防火墙后端、Web 服务器、容器引擎等）→ 校验受管目录权限 → 绑定 UDS `/run/rspanel/agent.sock`（权限 0660 `root:rspanel`）→ 注册能力清单 → 进入服务循环。
-2. systemd 启动 `rspanel-server.service`（`rspanel`）：读取 `/etc/rspanel/server.toml` 与主密钥文件 → 初始化日志/指标 → 连接元数据库并执行迁移（`migrate` 权限内建，失败则退出并记录）→ 加载插件清单（未启用/校验失败的不加载）→ 启动 Job 调度器与告警评估器 → 连接 Agent（失败不阻塞启动，仅标记 `agent_unavailable`）→ 监听 `127.0.0.1:7080`（默认）。
-3. `/readyz`：数据库可访问且 Agent 握手成功才返回 `200`；否则返回 `503` 并附组件状态；`/healthz` 只表示进程可响应。
+1. systemd 启动 `rspanel-agent.service`（`root`）：读取 `/etc/rspanel/agent.toml` → 探测系统能力（包管理器、systemd、防火墙后端、Web 服务器、容器引擎等）→ 校验受管目录权限 → **启动恢复**：扫描 `/var/lib/rspanel/agent/pending/` 未完成确认事务（过期立即回滚/未过期恢复定时器）与 `/var/lib/rspanel/agent/operations/` 未完成操作日志（用于重连对账）→ 本地模式绑定 UDS `/run/rspanel/agent.sock`（目录 `/run/rspanel` 由 tmpfiles 创建为 0750 `root:rspanel`；socket 0660）→ 若 `[remote].enabled=true`（M7+）主动出站 mTLS 连接 Gateway（不监听入站端口）→ 注册能力清单 → 进入服务循环。
+2. systemd 启动 `rspanel-server.service`（`rspanel`）：读取 `/etc/rspanel/server.toml` 与主密钥文件 → 初始化日志/指标 → 连接元数据库并执行迁移（`migrate` 权限内建，失败则退出并记录）→ 加载插件清单（未启用/校验失败的不加载）→ 启动 Job 调度器与告警评估器 → 初始化 `AgentRegistry`（本地 UDS；若启用多机则启动 Gateway 监听并加载 CA/证书）→ 尝试连接本地 Agent（失败不阻塞启动，标记该主机 `agent_unavailable`）→ 监听 `127.0.0.1:7080`（默认）。
+3. `/readyz`：**仅表示控制面就绪**（配置有效、数据库可访问且迁移完成、事件总线/调度器/插件管理器运行、若启用 Gateway 则其监听与 CA 正常）。**不要求任何 Agent/主机在线**；返回 `200` 或 `503` 并附控制面组件状态（不含敏感细节）。主机健康通过 `/api/v1/hosts` 摘要与 `/api/v1/hosts/{host_id}/health` 查询；`/healthz` 只表示进程可响应。
 
 ### 1.2 首次初始化（setup token）
 
@@ -71,8 +71,8 @@ sequenceDiagram
 
 ### 2.2 API Token
 
-- 令牌格式：`rsp_<token_id>_<secret>`（前缀用于识别与审计，secret 仅创建时返回一次）；数据库保存 secret 的哈希与 token 元数据（名称、创建人、scope、过期时间、最后使用时间、撤销时间）。
-- 校验：Bearer 认证 → 哈希比对（恒定时间）→ 检查过期/撤销/用户状态 → 权限集 = `用户角色权限 ∩ token.scope`；敏感操作（查看凭据、终端、用户管理）需要显式 scope，不会被默认授予。
+- 令牌格式：`rsp_<token_id>_<secret>`（前缀用于识别与审计，secret 仅创建时返回一次）；数据库保存 secret 的哈希与 token 元数据（名称、创建人、`scopes`、`host_scope_json`、过期时间、最后使用时间、撤销时间）。`scopes` 省略时默认为创建者权限中的只读集合（`*:read` 类权限），不授予写/终端/凭据揭示；`host_scope` 默认 `all`（仍受创建者主机范围限制）。
+- 校验：Bearer 认证 → 哈希比对（恒定时间）→ 检查过期/撤销/用户状态 → 有效权限 = `用户角色权限 ∩ token.scopes ∩ 主机范围`（v0.1 均为全局/local）；敏感操作（查看凭据、终端、用户管理）需要显式 scope，不会被默认授予。
 - 审计记录 token id 前缀，不记录明文 token。
 
 ## 3. 请求处理链与权限校验
@@ -83,10 +83,11 @@ sequenceDiagram
 2. `AccessLog`：记录 method/path/status/latency/request_id；不记录 body 与 Cookie/Authorization。
 3. `SecurityHeaders`：`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、CSP（前端页面与插件 iframe 分开策略）、`Cache-Control: no-store`（API）。
 4. `RateLimit`：对登录、终端创建、文件上传、Agent 代理调用等设置独立限额。
-5. `Auth`：Cookie 会话 或 Bearer API Token；解析出 `AuthContext { user_id, username, roles, permissions, session_id?, token_id?, csrf_token? }`。
+5. `Auth`：Cookie 会话 或 Bearer API Token；解析出 `AuthContext { user_id, username, roles, permissions, host_scope, session_id?, token_id?, csrf_token? }`。
 6. `Csrf`：Cookie 认证的非安全方法校验 `X-Rspanel-CSRF`；同时校验 `Origin`/`Referer` 与 `Host` 一致（同源）。
 7. `RequirePermission("<perm>")`：路由级权限检查；Service 内做资源级/状态级检查（例如目标站点存在、版本兼容、危险操作确认字段）。
-8. Handler → Service。
+8. `HostContext`：解析并校验 `host_id`（路径参数/请求体/query；主机级 API 为 `/hosts/{host_id}/...`；控制面资源创建必填 `host_id`，v0.1 唯一有效值 `local`）；校验用户/Token 的主机范围；不存在返回 `404`、无权返回 `403`、禁用/退役返回 `409`、离线由后续 Agent 调用返回 `503 host_offline`。
+9. Handler → Service。
 
 **错误模型**：所有 API 错误使用 RFC 9457 Problem Details（`application/problem+json`）：
 
@@ -96,7 +97,8 @@ sequenceDiagram
   "title": "Agent is unavailable",
   "status": 503,
   "detail": "Host agent is not reachable",
-  "code": "agent_unavailable",
+  "code": "host_offline",
+  "host_id": "local",
   "request_id": "0190f3c4-...",
   "errors": [{ "field": "port", "code": "out_of_range", "message": "must be 1..=65535" }]
 }
@@ -110,18 +112,18 @@ sequenceDiagram
 
 ### 4.1 调用链
 
-`rspanel-agent-client` 封装 UDS HTTP 连接池（hyper over UnixStream）：
+`rspanel-agent-client` 提供 `AgentRegistry` 与 `AgentTransport` 抽象：`UnixSocketTransport`（本地 UDS 连接池，hyper over UnixStream）与 `GatewayTransport`（M7+，经 Agent Gateway 多路复用帧，映射同一 RPC/事件/流语义）。业务层只按 `host_id` 取 transport：
 
-- 一元调用：`POST /rpc/v1`，JSON-RPC 2.0 请求体 `{ "jsonrpc":"2.0", "id":"<uuid>", "method":"fs.list", "params": {...}, "meta": {"request_id":"...","actor":{...},"job_id":"..."} }`；响应 `result` 或 `error { code, message, data }`。
-- 超时：按方法类别配置（查询 5s、文件元数据 10s、系统安装类默认 30s 或由 Job 执行走流式不设短超时）；网络断开自动重连一次（仅对幂等只读方法）。
-- 错误映射：Agent 返回稳定业务错误码（如 `permission_denied`、`not_found`、`invalid_argument`、`path_outside_scope`、`config_validation_failed`、`dependency_missing`、`operation_conflict`、`not_supported`、`internal`），server 映射为相应 HTTP 状态与 Problem `code`；未知错误记录日志并包装为 `agent_error`。
-- 审计上下文：server 在 `meta` 传递 request_id/actor/job_id；Agent 记录 `tracing` 日志，不自行写业务审计表。敏感参数（密码、token、私钥）在日志中标记为 `redacted`。
+- 一元调用：本地 `POST /rpc/v1`，远程 `RPC_REQUEST/RPC_RESPONSE` 帧，载荷均为 JSON-RPC 2.0 信封 `{ "jsonrpc":"2.0", "id":"<uuid>", "method":"files.list", "params": {...}, "meta": {"request_id":"...","host_id":"local","actor":{...},"job_id":"...","operation_id":"...","fencing_token":"..."} }`。`host_id` 在 `meta` 必填；Agent 校验其与自身身份一致（本地为配置的 host_id/`local`，远程校验证书 SAN `urn:rspanel:host:<host_id>`），不一致返回 `host_mismatch`。
+- 超时：按方法类别配置（查询 5s、文件元数据 10s、系统安装类默认 30s 或由 Job 执行走流式不设短超时）；只对幂等只读方法在断连后自动重试一次；变更操作超时/断连由 Job 进入 `reconciling` 对账（§5），禁止盲目重试。
+- 错误映射：Agent 返回稳定错误码（`permission_denied`、`not_found`、`invalid_argument`、`path_outside_scope`、`config_validation_failed`、`apply_failed_rolled_back`、`dependency_missing`、`operation_conflict`、`stale_operation`、`host_mismatch`、`agent_out_of_date`、`not_supported`、`timeout`、`cancelled`、`internal`），server 映射为对应 HTTP 状态与 Problem `code`（如 `host_offline` 503、`dependency_missing` 409、`agent_out_of_date` 409、`config_validation_failed` 422）；未知错误记录日志并包装为 `agent_error`。
+- 审计上下文：server 在 `meta` 传递 `request_id`/`host_id`/`actor`/`job_id`（及 `operation_id`/`fencing_token`）；Agent 记录结构化日志（不自行写业务审计表）；敏感参数（密码、token、私钥）标记 `redacted`；操作日志持久化最小状态（§5.2、multi-host §7）。
 
 ### 4.2 能力发现与版本协商
 
-- `GET /health/v1` 返回 `{ protocol:"v1", agent_version, host_id, boot_id, capabilities: { "host": {...}, "pkg": {"manager":"apt"}, ... } }`。
-- server 启动和重连时拉取能力清单并缓存；能力不满足时前端禁用相关入口并提示（而不是运行时报错）。
-- 协议主版本不一致时拒绝调用并记录（server 与 agent 由同包安装，升级时应同步重启）。
+- `GET /health/v1`（本地）与 Gateway `HELLO`（远程）返回：`protocol:"v1"`、`protocol_version`（semver）、`agent_version`、`build`、`host_id`、`boot_id`、`os`、`arch`、`min_server_version`、`max_server_version`、`capabilities`（宿主能力 + 方法级 `methods` 清单/版本）。完整结构见 [protocols.md](protocols.md) §4.3。
+- `AgentRegistry` 按 `host_id` 缓存能力清单并在启动/重连/升级后刷新；`CapabilityCatalog`（`rspanel-proto`）定义方法 → 最低协议/Agent 版本/宿主能力；前端按能力禁用/引导入口，而不是运行时报错。
+- 协议主版本不匹配返回 `protocol_mismatch` 并拒绝调用；方法缺失区分 `dependency_missing`（宿主未安装组件）与 `agent_out_of_date`（Agent 版本过旧）；Server 支持跨一个 minor 的 Agent 兼容窗口；滚动升级与 Agent-only 包见 [multi-host.md](multi-host.md) §10。
 
 ## 5. 长任务（Job）设计
 
@@ -133,28 +135,32 @@ stateDiagram-v2
     queued --> running: 调度器领取
     queued --> cancelled: 用户取消/超时
     running --> succeeded: 全部步骤完成
-    running --> failed: 步骤失败/超时/Agent错误
+    running --> failed: 明确失败（校验/执行错误）
+    running --> reconciling: 超时/断连/Server 重启无法确认
+    reconciling --> succeeded: Agent 操作日志确认成功
+    reconciling --> failed: 确认失败/未执行/对账超时
     running --> cancelling: 请求取消
     cancelling --> cancelled: 确认停止
     cancelling --> failed: 取消失败
-    failed --> queued: 人工重试（生成新 attempt）
+    failed --> queued: 人工重试（生成新 attempt/operation）
     succeeded --> [*]
     cancelled --> [*]
     failed --> [*]
 ```
 
-- 字段：`id`（UUIDv7）、`kind`（如 `sites.apply`、`apps.install`、`databases.install`、`pkg.install`）、`target_type/target_id`、`params_json`（脱敏后的展示参数；敏感参数仅存 secret 引用）、`status`、`attempt`、`progress`（0–100 或 `null`）、`message`、`created_by`、`created_at`、`started_at`、`finished_at`、`error_json`、`idempotency_key`。
-- **并发限制**：按 `kind`/能力类别设置并发（如包安装/数据库安装全局 1；容器拉取 2；站点 apply 按站点串行）；同一目标（`target_type+target_id`）存在未完成冲突 Job 时，新请求返回 `409 operation_conflict` 或按模块约定返回现有 Job。
-- **取消**：取消写入取消标志并通知 Agent（若支持）；不可中断的步骤等待完成或标记 `cancelling`；最终状态以 Agent 确认/超时为准。取消也写审计。
-- **崩溃恢复**：server 启动时将 `running/cancelling` 且超过租约时间（`lease_expires_at`）的 Job 标记为 `failed`（`reason=interrupted`），并记录审计；未开始的 `queued` 可按策略重新入队（幂等 kind）。Agent 侧无状态 Job 执行记录，只保留短期运行上下文。
-- **进度与日志**：Agent 通过流式事件发送 `progress` 与 `log` 行；server 对日志按批次写库（如每 200ms 或 64KB flush）并广播 SSE；单 Job 日志上限（默认 2 MiB / 5000 行，可配置，超出截断并标注），保留 14 天后清理。
+- 字段：`id`（UUIDv7）、`host_id`（必填）、`kind`（如 `sites.apply`、`apps.install`、`databases.install`、`pkg.install`、`hosts.agent_upgrade`）、`target_type/target_id`、`params_json`（脱敏；敏感参数仅存 secret 引用）、`status`、`attempt`、`operation_id`、`fencing_token`、`progress`（0–100 或 `null`）、`message`、`created_by`、`created_at`、`started_at`、`finished_at`、`lease_expires_at`、`cancel_requested_at`、`error_json`、`idempotency_key`（按 `(host_id,user,scope,key)` 幂等）。
+- **并发限制**：按主机维度 + 全局维度分层：同主机同目标串行（`host_id + target_type + target_id`）；同主机按 kind 限额（如包安装/数据库安装 1、容器拉取 2、站点 apply 按站点串行）；全局独占操作（如某类全局包锁）仍全局 1。目标主机存在未完成冲突 Job 时，新请求返回 `409 operation_conflict` 或按模块约定返回现有 Job；主机离线时其队列暂停（可配置快速失败），不影响其他主机。
+- **围栏与操作日志**：每次执行生成新的 `operation_id` 与高熵/单调 `fencing_token`；Agent 在 `/var/lib/rspanel/agent/operations/<operation_id>.json`（root 0600，有限保留）持久化 `operation_id/job_id/host_id/method/params_hash/state(started|succeeded|failed)/started_at/deadline/result_summary`。Agent 对重复 `operation_id` 幂等处理、对旧 `fencing_token` 返回 `stale_operation`；操作完成写入最终状态。该日志仅是最小恢复状态，不是业务数据。
+- **取消**：取消写入取消标志并通知 Agent（本地 RPC 取消/远程 `CANCEL` 帧映射到取消令牌）；不可中断步骤等待完成或标记 `cancelling`；最终以 Agent 确认/超时为准；取消也写审计。
+- **崩溃/断连恢复**：Server 启动时将 `running/cancelling` 且租约过期（`lease_expires_at`）的 Job 转入 `reconciling`（**不直接判失败**，避免与仍在执行的 Agent 分裂）；重连 Agent 后经 `operations.status(operation_id)` / `operations.list` 对账：确认成功→`succeeded`，确认失败→`failed`，不存在→按是否幂等决定重试（仅幂等操作可自动重试）或标记 `failed(not_executed)`；超过对账截止仍无结果→`failed(reconcile_timeout)` 并保留人工重新对账入口。未开始的 `queued` 可按策略重新入队（仅幂等/编排可重入 kind）。非幂等操作禁止自动重放。
+- **进度与日志**：Agent 通过流式事件发送 `progress` 与 `log` 行；server 按批次写库（如每 200ms 或 64KB flush）并广播 SSE（带 `host_id`/`job_id`）；单 Job 日志上限（默认 2 MiB / 5000 行，可配置，超出截断并标注），保留 14 天后清理。
 - **事务与副作用**：创建 Job 与审计同事务；Job 执行器在事务外调用 Agent；终态更新与完成审计同事务。失败时保存结构化 `error_json`，前端可展示摘要与日志尾部。
 
 ### 5.2 调度与执行
 
-- 进程内调度器（tokio）从数据库拉取 `queued`（单实例部署；SQLite 单写者；未来多实例需引入 DB 锁/主备，当前不支持多 server 实例并写，启动时以文件锁/数据库锁阻止多实例）。
-- 每个 Job 一个异步任务执行 `kind` 对应的编排函数（在 `rspanel-server` 的应用服务/Job 处理器中），调用 Agent RPC；步骤函数记录 step 名称、日志与结果，任何步骤返回错误即失败并执行必要的补偿（如回滚配置由 Agent 的原子应用接口内部完成）。
-- 通用步骤结果结构：`{ step, status, message, output? }`，可作为 `job_steps` 或合并进日志/事件以简化表结构（M1 实现决定，文档约定对外事件包含 step 信息）。
+- 进程内调度器（tokio）从数据库按主机拉取 `queued`（单 server 实例；SQLite 单写者；多实例需 DB 锁/分布式机制，当前不支持多 server 并写，启动时以文件锁/数据库锁阻止多实例）。
+- 每个 Job 一个异步任务执行 `kind` 对应编排函数（server 应用服务/Job 处理器），调用 Agent RPC/Gateway；步骤函数记录 step 名称、日志与结果；步骤信息通过 `stream=system` 结构化日志或 SSE payload 的 `step` 字段对外暴露，不单设 `job_steps` 表。
+- 执行前：生成 `operation_id`/`fencing_token` 并条件更新 Job 为 `running`（`WHERE status='queued'`）；Agent 开始操作时写操作日志；任何步骤返回明确错误→按模块补偿（配置类由 Agent 原子回滚）→`failed`；断连/超时→`reconciling`，由重连任务对账。
 
 ## 6. 配置变更安全模式（Apply / Validate / Rollback）
 
@@ -186,7 +192,7 @@ sequenceDiagram
 ```
 
 - **Nginx/OpenResty**：受管站点配置写入专用目录（如 `/etc/nginx/conf.d/rspanel/<site_id>.conf` 或 OpenResty 对应目录，由 capability 探测确定前缀）；不直接编辑用户手写主配置（仅校验包含 `include`）。apply 前 `nginx -t`，reload 后探测 master 进程与站点端口/HTTP 自检；失败恢复备份并 reload。保留最近 N 个版本备份用于手动回滚。
-- **sshd**：修改端口/认证选项时写入 `/etc/ssh/sshd_config.d/`（或受控 include 片段前先检测支持情况）；`sshd -t` 校验；应用后延迟确认窗口（默认 60 秒）内要求管理员确认“连接正常”，否则自动恢复旧配置并 reload；Web 界面明确提示新端口与防火墙放行要求，并避免在未放行新端口时关闭旧端口（或自动提示先加规则）。
+- **sshd**：修改端口/认证选项时写入 `/etc/ssh/sshd_config.d/`（或受控 include 片段前先检测支持情况）；`sshd -t` 校验；应用后启动确认窗口（默认 60 秒）要求管理员确认“连接正常”，否则自动恢复旧配置并 reload；Web 界面明确提示新端口与防火墙放行要求，避免未放行新端口就关闭旧端口。**待确认事务必须原子持久化**到 `/var/lib/rspanel/agent/pending/<operation_id>.json`（root 0600：旧配置备份、新配置哈希、截止时间、确认 token 哈希、host_id/operation_id）；Agent 启动时扫描：已过期→立即回滚并记录，未过期→恢复定时器；确认接口须校验一次性 token + 当前配置哈希。控制面/Server 崩溃或重启不影响 Agent 本地自动回滚。
 - **防火墙**：修改前保存规则快照；批量规则变更以一次事务性 apply 执行；启用/重载失败自动恢复；对可能断开当前管理连接的操作提示风险并要求确认。
 - **期望状态与观察状态**：模块保存 `desired_hash` 与最近 `observed_hash`/`observed_at`；server 元数据记录配置版本，Agent 返回实际状态；不一致时 UI 显示“配置漂移”，允许一键重新应用（重新走校验与回滚）。
 
@@ -196,17 +202,17 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     participant B as 浏览器（xterm.js）
-    participant S as rspanel-server
-    participant A as rspanel-agent
+    participant S as RsPanel-server
+    participant A as 目标主机 Agent（host_id）
     participant P as PTY / Shell
-    B->>S: POST /api/v1/terminal/sessions {shell?, cols, rows, cwd?}
-    S->>S: 鉴权 terminal:use + 限流 + 创建 session 记录 + 审计
-    S->>A: terminal.open {cols, rows, shell, env_policy}
+    B->>S: POST /api/v1/terminal/sessions {host_id, shell?, cols, rows, cwd?}
+    S->>S: 鉴权 terminal:use + 主机范围 + 限流 + 创建 session（绑定 host_id/user）+ 审计
+    S->>A: terminal.open {host_id, cols, rows, shell, env_policy}
     A->>P: forkpty(shell, 受控 env, 默认 cwd)
     A-->>S: {stream_id}
-    S-->>B: {id, ws_url}
+    S-->>B: {id, host_id, ws_url}
     B->>S: WebSocket /api/v1/ws/terminal/{id}（Cookie + Origin 校验）
-    S->>A: WebSocket /ws/v1/terminal/{id}
+    S->>A: 本地 UDS WS 或 Gateway STREAM_* 帧（绑定同一 host_id）
     B->>S: 二进制帧（stdin）、文本帧 {type:"resize",cols,rows}
     S->>A: 转发（不解释 stdin 内容）
     P-->>A: stdout/stderr → 输出缓冲 + 流
@@ -216,11 +222,11 @@ sequenceDiagram
     S->>A: terminal.close；A 终止进程组并回收 PTY
 ```
 
-- **权限**：需要 `terminal:use`；每次创建/关闭写审计（记录用户、会话 ID、来源 IP、shell、调整尺寸与持续时长，不记录按键内容）。默认空闲超时 30 分钟、最长 8 小时（可配置）。
-- **隔离与限制**：每个会话独立 PTY；输出环形缓冲上限（如 256 KiB/会话，用于重连回放/初始画面）；单用户并发会话上限（默认 5）；写回压超过阈值时暂缓读取 PTY，避免内存膨胀。
+- **权限与主机绑定**：需要 `terminal:use` 且对目标 `host_id` 有权限；会话在创建时绑定 `host_id` 与用户，后续 WS/流不可切换主机；每次创建/关闭写审计（记录用户、`host_id`、会话 ID、来源 IP、shell、尺寸、持续时长，不记录按键内容）。默认空闲 30 分钟、最长 8 小时（可配置）。
+- **隔离与限制**：每会话独立 PTY；输出环形缓冲上限（256 KiB/会话）；单用户并发上限默认 5；写回压超过阈值时暂停读取 PTY；远程会话经 Gateway 流控与帧大小限制。
 - **认证**：WS 握手校验会话 Cookie、`Origin` 同源与终端 session 所属用户；不接受 URL query 中的长期 token。
-- **终端尺寸/编码**：xterm.js 负责显示与键盘编码；Agent 只透传字节与 `TIOCSWINSZ`。终端 UTF-8 编码按环境配置。
-- **审计与合规**：默认不开启按键录制；如后续增加会话录制，需显式开启、加密存储并受独立权限控制。
+- **终端尺寸/编码**：xterm.js 负责显示与键盘编码；Agent 只透传字节与 `TIOCSWINSZ`；UTF-8 编码按环境配置。
+- **审计与合规**：默认不开启按键录制；如后续增加会话录制，需显式开启、加密存储并受独立权限控制并新增 ADR。
 
 ## 8. 文件操作与传输
 
@@ -233,81 +239,91 @@ sequenceDiagram
 
 ## 9. 监控采样与历史数据
 
-- **Agent 采集**：1 秒高频采样 CPU/内存/交换/网络/磁盘/负载/进程数/磁盘 I/O，维护内存环形缓冲（默认 60 秒 1s 粒度 + 5 分钟 1m 粒度）；通过 `/proc`、`/sys`、`/proc/diskstats`、`/proc/net/dev` 读取；无依赖外部采集器。
-- **推送/拉取**：server 维持 Agent 事件 SSE 订阅（`host.metrics` 主题，1s 推送或 2s 批量）；Agent 暂时断连后 server 可调用 `host.metrics.range` 回补最近窗口（若可用）。
-- **持久化**：server 将 1 分钟聚合（avg/max/min）写入 `metric_rollups`（保留 7 天）；5 分钟聚合保留 30 天；更高层 1 小时聚合可选。保留任务由 server 后台定时清理（分批删除，避免长事务锁库）。
-- **降采样**：查询 1 小时用 1s/10s 实时缓冲或 1m；24 小时用 1m；7 天用 5m/1h。接口限制返回点数（如 ≤ 2000），超出自动降采样。
-- **告警评估**：server 以滑动窗口评估阈值规则；数据断档超过阈值窗口时跳过触发并记录原因，恢复后重新评估。
-- **开销控制**：采样在 Agent 的阻塞线程池/专用阻塞任务中执行，不在异步运行时主线程做重 I/O；单进程磁盘扫描/目录大小统计按需触发并限速。
+- **Agent 采集**：1 秒高频采样 CPU/内存/交换/网络/磁盘/负载/进程数/磁盘 I/O，维护内存环形缓冲（默认 60 秒 1s 粒度 + 5 分钟 1m 粒度）；读取 `/proc`、`/sys`、`/proc/diskstats`、`/proc/net/dev`；无外部采集器依赖。
+- **主机维度与语义**：所有指标以 `host_id` 分区（v0.1 为 `local`）；指标按 [data-model.md](data-model.md) §3.5 语义分类处理——gauge（usage/bytes/load）与 rate（吞吐/IO 速率，由累计计数器差分得出）入库 `metric_rollups`，原始 counter 只保留在实时快照/总量中，不直接做 avg/sum 聚合；跨主机/跨维度聚合按指标语义定义（容量/吞吐/进程数 sum，使用率/负载加权 avg 或 avg，峰值 max）。
+- **推送/拉取**：server 维持每个主机的事件订阅（`host` topic，事件类型 `host.metrics`，1s 推送或 2s 批量）；Agent 断连后 server 可调用 `host.metrics.range` 回补最近窗口（若可用）；目标主机离线只影响该主机指标并触发 `agent_offline` 评估，不影响 `/readyz` 与其他主机。
+- **持久化**：server 将 1 分钟聚合（avg/max/min/last）写入 `metric_rollups`（按 host_id；保留 7 天）；5 分钟聚合保留 30 天；保留任务分批清理。
+- **降采样与查询**：查询 1 小时用 1s/10s 实时缓冲或 1m；24 小时用 1m；7 天用 5m/1h；接口限制返回点数（≤ 2000），超出自动降采样；跨主机总览按当前用户主机范围聚合。
+- **告警评估**：server 以滑动窗口评估阈值规则（主机选择器见 §12）；数据断档超过阈值窗口时跳过触发并记录原因，恢复后重新评估。
+- **开销控制**：采样在 Agent 阻塞线程池/专用阻塞任务执行；磁盘扫描/目录大小统计按需限速；多机指标批量写入并受每主机配额约束。
 
 ## 10. 容器、Compose 与应用模板
 
-- **Docker 适配**：优先通过 Docker Engine Unix Socket `/var/run/docker.sock`（`bollard`）执行容器/镜像/网络/卷管理；Compose 操作通过 `docker compose` CLI（或 compose-go 解析校验后调用 CLI）执行，解析 JSON 输出；所有外部命令不经过 shell 字符串拼接。
+- **主机作用域**：Docker/Compose 操作以 `host_id` 为目标（Agent 侧执行）；`app_stacks` 记录 `host_id`；Stack 工作目录由 Agent 按自身配置与 stack ID 解析（不存绝对路径到控制面元数据），状态回传 `observed_json`。
+- **Docker 适配**：优先通过 Docker Engine Unix Socket `/var/run/docker.sock`（`bollard`）执行容器/镜像/网络/卷管理；Compose 操作通过 `docker compose` CLI（或 compose-go 解析校验后调用 CLI）执行并解析 JSON 输出；所有外部命令不经过 shell 字符串拼接。
 - **容器日志**：`container.logs` 支持 tail（默认 200 行）、since、follow（SSE/WS 流 → server 转发）；限制单连接速率与最大持续时间。
-- **Compose stack**：每个 stack 对应受管目录 `/opt/rspanel/stacks/<stack_id>/`（或配置的根），保存 `compose.yaml`（由模板渲染或用户导入）与 `.env`（敏感值权限 0600，来自密钥存储或以文件引用）；项目名 `rp_<stack_id>`；操作：validate → pull → up -d → 健康检查/状态；down 默认不删数据卷。
+- **Compose stack**：每个 stack 对应主机上的受管目录 `/opt/rspanel/stacks/<stack_id>/`（或 Agent 配置的根），保存 `compose.yaml`（模板渲染或用户导入）与 `.env`（敏感值权限 0600，来自密钥引用）；项目名 `rp_<stack_id>`；操作：validate → pull → up -d → 健康检查/状态；down 默认不删数据卷。
 - **应用模板**：
-  - 模板版本目录包含 `manifest.yaml`（id、name、version、description、categories、min_rspanel_version、variables schema、ports、volumes、healthcheck、permissions/notes、changelog）与 `compose.yaml.tmpl`；可选 `README.md`、图标与 `actions/` 声明式操作（不执行任意宿主脚本；v0.1 仅支持内置动作如 `restart`、`backup` 预留）。
+  - 模板版本目录包含 `manifest.yaml`（id、name、version、description、categories、min_rspanel_version、variables schema、ports、volumes、healthcheck、permissions/notes、changelog）与 `compose.yaml.tmpl`；可选 `README.md`、图标；v0.1 仅支持内置声明式动作 `restart`（不执行任意宿主脚本）。
   - 渲染使用严格模板引擎（不允许任意代码执行），变量按 schema 校验（类型/范围/正则/枚举/必填/默认值/脱敏），端口冲突与路径冲突在安装前检测。
-  - 应用源：v0.1 内置随包模板 + 管理员可添加外部仓库索引（HTTPS + 签名校验 + 版本固定）；安装记录保存模板 ID/版本、变量快照（敏感变量只存引用）、stack 映射。
-  - 升级：保留数据卷，按模板版本迁移说明执行 compose 变更；失败保留旧容器/日志并提示人工处理；卸载默认 `docker compose down`（保留卷），删除数据需显式确认与二次校验名称。
-- **镜像拉取**：超时与取消走 Job；默认不配置第三方镜像加速，管理员可在设置中配置 registry mirrors（写入 Docker daemon 配置属于高风险变更，需确认与校验）。
+  - 应用源：**v0.1 仅支持随包内置的只读模板**；管理员添加外部 HTTPS 应用源、同步 Job、签名/哈希校验与 `app_catalog_cache` 属于 **v0.2** 规划（见 [roadmap.md](roadmap.md) §3），当前不实现、不提供 `POST /app-store/sync`。
+  - 升级：保留数据卷，按模板版本说明执行 compose 变更；失败保留旧容器/日志并提示人工处理；卸载默认 `docker compose down`（保留卷），删除数据需显式确认与二次校验名称。
+- **镜像拉取**：超时与取消走 Job；默认不配置第三方镜像加速，管理员在设置中配置 registry mirrors 属于高风险变更（写入 Docker daemon 配置需确认与校验）。
 
 ## 11. 插件调用链（WASM）
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant B as 浏览器
-    participant S as rspanel-server
+    participant B as 浏览器（主页面）
+    participant IF as iframe（sandbox allow-scripts，opaque origin）
+    participant S as RsPanel-server
     participant P as 插件（WASM 组件）
     participant DB as 元数据库 / KV
-    participant A as rspanel-agent
-    B->>S: 加载插件页面（iframe 沙箱）
-    B->>S: 插件 API 请求 /api/v1/plugins/{id}/rpc
-    S->>S: 校验用户权限 + 插件已启用 + 插件权限授权
-    S->>P: 调用导出函数（输入 JSON/CBOR，燃料/时间/内存限额）
-    P->>S: host call（KV 读写 / HTTP / 通知 / 能力请求）
-    alt 需要宿主能力（如读取主机状态）
-        S->>A: 以插件身份代理调用（校验授权 scope）
+    participant A as 目标主机 Agent（host_id）
+    B->>S: POST /api/v1/plugins/{id}/ui-ticket（当前用户有权限、插件启用）
+    S-->>B: 短期 ui_ticket（HMAC，绑定 user+plugin+version+host_id 上下文）
+    B->>IF: 加载 /plugin-ui/{id}/{version}/index.html?ticket=...
+    IF->>B: postMessage(rpc, host_id, method, payload, requestId)
+    B->>S: POST /api/v1/plugins/{id}/rpc（Cookie+CSRF，携带 host_id）
+    S->>S: 校验用户权限 + 插件启用 + 插件权限/主机范围（交集）
+    S->>P: 调用 handle（fuel/内存/超时限额）
+    P->>S: host call（kv/http/notify/capability）
+    alt capability 请求
+        S->>S: 解析 capability-id 与 scope（all/host/group），校验用户主机权限
+        S->>A: 以插件身份代理调用（审计记录 plugin/host_id）
         A-->>S: 结果
     end
-    S->>DB: 记录插件调用/能力审计（按策略）
+    S->>DB: 记录插件调用/能力审计
     S-->>B: 响应
+    B->>IF: postMessage(response, requestId)（校验 event.source）
 ```
 
-- 运行时：`wasmtime` Component Model（WIT 定义 `rspanel:plugin/host@1.0.0` 等接口）；禁用 WASI 文件系统与网络能力，仅暴露受控 host imports；每次调用新建/复用受限 store，设置 fuel/epoch 超时、内存上限（默认 64 MiB）、表/实例/栈上限。
-- 生命周期：安装校验（包格式、manifest schema、签名、ABI 版本、哈希）→ 授权权限 → 启用；升级需重新确认新增权限；卸载可保留或删除 KV/数据。
-- 权限模型：manifest 声明 `permissions: [ ... ]`（如 `kv`, `http:outbound:api.example.com`, `notify`, `host:metrics:read`, `capability:container.read`）；管理员安装/升级时显式授予；运行时逐次校验，拒绝记录审计。默认不授予任何能力，不开放 `terminal`、`files:write` 等高风险能力给普通插件。
-- UI 扩展：插件提供静态 `ui/` 资源，经 server 在独立路由下提供并置于 sandbox iframe（`sandbox="allow-scripts"` 且独立 origin 规划，不使用 `allow-same-origin`）；通过 `postMessage` 桥接受限 API（获取当前用户/语言、调用插件 RPC、订阅插件事件）；所有 RPC 仍经 server 权限与插件授权双重校验。
-- 资源隔离：插件循环/panic/内存超限只影响该插件调用，不导致 server 崩溃；如需更强隔离，后续可将插件宿主移入独立进程（当前设计保留进程内 `rspanel-plugin` 边界）。
+- 运行时：`wasmtime` Component Model（WIT 定义 `rspanel:plugin/host@1.0.0` 等接口）；禁用 WASI 文件系统与环境/网络能力，仅暴露受控 host imports；每次调用受限 store，fuel/epoch 超时（默认 5s）、内存上限（默认 64 MiB）、表/实例/栈上限；trap/超限返回 `plugin_error`/`plugin_resource_limit`，不导致 server 崩溃。
+- 生命周期：安装校验（包格式、manifest schema、签名策略、ABI 版本、哈希）→ 管理员授权权限（含主机范围）→ 启用；升级需重新确认新增权限；卸载可保留或删除 KV/数据（默认保留）。**签名策略**：未配置信任根时允许未签名包但标记 `unsigned` 并要求管理员显式确认；配置信任根后必须验签，签名无效/未知直接拒绝。
+- 权限模型：权限字符串为 `kv`、`log`、`notify`、`http:<origin>`/`http:*`、`capability:<capability-id>@<scope>`（`scope` = `all` / `host:<host_id>` / `group:<host_group_id>`；规范能力 ID 如 `host.metrics.read`、`containers.read`、`sites.read`、`databases.read`，见 [protocols.md](protocols.md) §5 与 [plugin-system.md](modules/plugin-system.md)）。禁止历史写法 `http:outbound:...`、`host:metrics:read`、`capability:container.read`、`capability:containers.list.read`。默认无权限，不开放终端、文件读写、包管理、主机服务变更等高风险能力。
+- UI 扩展：唯一静态路由 `GET /plugin-ui/<plugin_id>/<version>/<path>`，不依赖会话 Cookie，通过短时 `ui_ticket` 校验；iframe `sandbox="allow-scripts"`（无 `allow-same-origin`、默认无 `allow-top-navigation`/`allow-forms`），opaque origin；父页面校验 `event.source === iframe.contentWindow`、`pluginId`、`requestId` 与权限（不依赖 `event.origin`）；桥消息携带当前 `host_id`；RPC 仍经 server 权限/插件授权/主机范围校验；不暴露 Cookie/父页面 DOM/本地存储。
+- 资源隔离：插件循环/panic/超限只影响该插件调用；连续失败可自动禁用并告警；如需更强隔离，后续评估将插件宿主移入独立进程（当前保留进程内 `rspanel-plugin` 边界）。
 
 ## 12. 告警评估与通知
 
-- 评估器周期（默认 15 秒）加载启用规则；规则类型：指标阈值（持续窗口、比较符）、事件型（登录失败次数、服务异常、证书到期天数）、主机离线（心跳超时，未来多节点）。同一规则维护运行态窗口（内存）；重启后从最近数据重建或等待窗口满足。
-- 触发：生成 `alert_events`（fingerprint 去重、severity、status=active），写入事件并广播 SSE；冷却期内同 fingerprint 不重复通知（可更新计数）；恢复条件满足时标记 resolved 并可选发送恢复通知。
-- 通知通道：SMTP（TLS/STARTTLS、认证凭据加密存储）与通用 Webhook（HMAC 签名可选、自签、超时/重试/退避、响应状态记录）；模板变量白名单渲染，防止注入敏感信息。
-- 投递：`notifications`/`deliveries` 表记录尝试次数、状态、响应摘要（截断脱敏）；失败按指数退避重试（最多 N 次），不可达不阻塞评估器；测试发送提供独立接口。
+- 评估器周期（默认 15 秒）加载启用规则；规则类型：指标阈值（主机选择器 + 持续窗口 + 比较符）、事件型（登录失败次数、服务异常）、证书到期天数、主机离线（`agent_offline`，按每台主机心跳与宽限期）。规则 `host_selector_json` 支持 `all`/`host:<id>`/`group:<id>`；同一规则维护运行态窗口（内存），重启后从最近数据重建或等待窗口满足。
+- 触发：生成 `alert_events`（`host_id` 记录目标主机或空表示全局；`fingerprint = hash(rule_id + host_id + target)` 去重；severity、status=active），写入事件并广播 SSE（带 `host_id`）；冷却期内同 fingerprint 不重复通知（可更新计数）；恢复条件满足时标记 resolved 并可发送恢复通知。
+- 通知通道：SMTP（TLS/STARTTLS、认证凭据加密存储）与通用 Webhook（HTTPS 默认、HMAC 签名可选、超时/重试/退避、禁止元数据/环回目标、响应大小与重定向限制）；模板变量白名单渲染，防注入敏感信息；通知正文包含主机名/`host_id`。
+- 投递：`alert_events` 与 `alert_deliveries` 记录尝试次数、状态、响应摘要（截断脱敏）；失败按指数退避重试（最多 N 次），不可达不阻塞评估器；测试发送提供独立接口。
 
 ## 13. 错误处理与降级策略
 
 | 场景 | 行为 |
 |------|------|
-| Agent 未启动/断开 | `/readyz` 503；依赖 Agent 的 API 返回 `503 agent_unavailable` + `Retry-After`；已认证页面仍可浏览元数据（站点登记、用户、审计、设置），操作按钮禁用并提示；后台指数退避重连（≤30s） |
+| 单个主机 Agent 未启动/断开 | `/readyz` **仍为 200**（控制面就绪）；该主机的依赖 API 返回 `503 host_offline`（Problem Details 带 `host_id`）+ `Retry-After`；其他主机与元数据页面正常；离线主机的 Job 队列暂停/按策略快速失败；后台指数退避重连（≤30s） |
 | 元数据库不可用 | server 启动失败退出（由 systemd 重启）；运行中查询失败返回 `503 database_unavailable`（不泄露 SQL）；SQLite 磁盘满/损坏记录明确错误并拒绝写操作，保留只读处理 |
-| Agent 调用超时 | 不自动重试非幂等操作；返回 `504 agent_timeout`；Job 标记失败并保留日志；幂等只读可重试一次 |
-| 配置校验失败 | 不修改现行配置；返回 `422 config_validation_failed`，`errors[]` 含行号/片段；Job 失败 |
+| Agent 调用超时 | 不自动重试非幂等操作；本地/远程 Job 转入 `reconciling`，重连后 `operations.status/list` 对账；只读幂等查询可重试一次；对账超时后 `504 agent_timeout`/`failed(reconcile_timeout)` 并保留日志 |
+| 配置校验失败 | 不修改现行配置；返回 `422 config_validation_failed`（Agent 错误 `config_validation_failed`），`errors[]` 含行号/片段；Job 失败 |
 | 应用后健康检查失败 | 自动回滚并返回 `apply_failed_rolled_back`；审计记录失败与回滚结果 |
+| SSH 变更未确认 | 确认窗口超时/Agent 重启恢复后自动回滚旧配置并 reload；结果记录审计/事件；Server 不可用不影响 Agent 本地回滚 |
+| 主机离线/禁用/退役 | 目标主机操作返回 `503 host_offline` / `409 host_disabled` / `409 host_retired`（带 `host_id`）；不影响其他主机与 `/readyz` |
 | 磁盘空间/配额不足 | 上传/备份/日志写入前预检；返回 `507 insufficient_storage` 或对应业务错误；清理临时文件 |
-| 权限/状态冲突 | `403 forbidden`、`409 conflict`/`operation_conflict`；不做隐式重试 |
-| 插件超时/超限/崩溃 | 终止本次调用返回 `plugin_error`/`plugin_timeout`，必要时禁用问题插件并告警；server 保持运行 |
+| 权限/状态冲突 | `403 forbidden`、`409 conflict`/`operation_conflict`/`stale_operation`；不做隐式重试 |
+| 插件超时/超限/崩溃 | 终止本次调用返回 `plugin_error`/`plugin_timeout`/`plugin_resource_limit`，必要时禁用问题插件并告警；server 保持运行 |
 | 通知通道失败 | 记录投递失败并重试；告警事件保持 active；不影响 Web 请求 |
 
-**请求追踪**：`request_id` 从入口贯穿到 Agent `meta` 与审计；日志查询/审计详情展示 request_id，便于排障。**日志脱敏**：日志字段白名单；对 `password/token/secret/private_key/authorization/cookie` 等键自动替换为 `[REDACTED]`。
+**请求追踪**：`request_id` 从入口贯穿到 Agent `meta`、操作日志与审计；`host_id` 贯穿日志/事件/响应；日志查询/审计详情展示两者。**日志脱敏**：字段白名单；`password/token/secret/private_key/authorization/cookie` 等键自动替换为 `[REDACTED]`。
 
 ## 14. 并发与一致性
 
-- **server 单实例**：v0.1 只允许一个 `rspanel-server` 实例访问元数据库（SQLite 文件锁或数据库锁表）；SQLite 开启 WAL、`busy_timeout`、单写连接池（写池 1）+ 多读连接池；长查询/重任务不占用写事务。
-- **事务**：元数据写操作在单个短事务完成；Agent 调用不持事务；Job 状态更新使用条件更新（`WHERE status = ?`）防止并发覆盖；审计与业务写同事务（失败回滚一并回滚或按约定 best-effort，关键写操作强一致）。
-- **Job 锁**：同一目标串行、按 kind 并发上限；调度器领取任务使用条件 UPDATE 或进程内队列（单进程）；重启恢复按租约处理。
-- **内存状态**：会话、限速计数、SSE 订阅、Agent 能力缓存为进程内状态；重启丢失可接受（限速重置、SSE 重连、能力重新探测）。插件 KV 持久化在数据库。
-- **背压**：SSE/WS 每连接缓冲上限，慢消费者丢弃可丢弃事件（指标/日志行）或断开（终端）；Job 日志写入批量合并；上传/下载流式背压。
+- **server 单实例**：v0.1 及多机基础阶段只允许一个 `rspanel-server` 实例访问元数据库（SQLite 文件锁或数据库锁表）；SQLite 开启 WAL、`busy_timeout`、单写连接池（写池 1）+ 多读连接池；长查询/重任务不占用写事务。
+- **事务**：元数据写操作在单个短事务完成；Agent 调用不持事务；Job 状态更新使用条件更新（`WHERE status = ?`）防止并发覆盖；审计与业务写同事务（关键写操作强一致，失败回滚）。
+- **Job 锁与围栏**：按 `host_id + target` 串行、按主机/全局 kind 并发上限；调度器领取使用条件 UPDATE + 进程内队列（单进程）；`operation_id`/`fencing_token` 防止 Server 重试/分区后旧操作覆盖新操作；Agent 操作日志支持重连对账。
+- **内存状态**：会话、限速计数、SSE 订阅、按主机能力缓存为进程内状态；重启丢失可接受（SSE 重连、能力重新探测）。插件 KV 持久化在数据库；Agent 关键恢复状态（操作日志、SSH 待确认事务）持久化在 root 0600 文件。
+- **背压**：SSE/WS 每连接缓冲上限，慢消费者丢弃可丢弃事件（指标/日志行）或断开（终端）；Job 日志写入批量合并；上传/下载流式背压；Gateway 每主机/每连接流控。

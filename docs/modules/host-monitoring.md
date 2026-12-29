@@ -3,7 +3,7 @@
 ## 1. 职责与边界
 
 - **Agent（`rspanel-host`）**：采集主机静态信息与运行指标；提供指标快照/范围查询；进程列表与结束进程；systemd 服务列表、状态、日志与启停重启操作。
-- **Server**：接收/拉取指标并聚合持久化；提供概览/历史曲线 API；任务化服务/进程操作（或同步轻操作）；权限与审计；SSE 实时推送。
+- **Server**：接收/拉取指标并按 `host_id` 聚合持久化；提供 `/hosts/{host_id}/...` 概览/历史曲线 API；任务化服务/进程操作；主机范围权限与审计；SSE 实时推送（含 `host_id`）。v0.1 只有 `local`，API/表/事件从开始带主机维度。
 - **不负责**：容器级资源统计（由容器模块提供）、跨节点聚合（v0.1 单机）、告警规则评估（告警模块消费指标/事件）。
 
 ## 2. 数据来源与采样（Agent）
@@ -20,15 +20,15 @@
 | 进程 | `/proc/<pid>/stat`、`status`、`cmdline` | 列表分页/排序，CPU/内存/状态/用户/启动时间 |
 | 服务 | systemd（`systemctl show/list-units` 或 D-Bus） | 活跃状态、子状态、启用状态、描述、主 PID |
 
-- 采样周期默认 1s（配置）；Agent 内环形缓冲保存 1s×60 与 1m×5m（用于断连回补/范围查询）；采样在阻塞线程池执行，读取失败（如容器环境 `/proc` 缺失字段）降级为 `null`/0 并标记部分指标不可用，不 panic。
+- 采样周期默认 1s（配置）；Agent 内环形缓冲保存 1s×60 与 1m×5m（用于断连回补/范围查询）；采样在阻塞线程池执行，读取失败（如容器环境 `/proc` 缺失字段）降级为 `null`/0 并标记部分指标不可用，不 panic。原始累计计数器（网络/磁盘字节）在 Agent 侧差分转为速率（`*_rate_bps`）后推送/入库，快照中可保留总量；指标语义/聚合（gauge/rate/counter）见 [data-model.md](../data-model.md) §3.5。
 - 首采样：CPU 差分需要前一次样本，首次仅建立基线（返回 0 或从上一次启动缓存估算），避免虚假尖峰。
 
 ## 3. Agent RPC
 
 | 方法 | 参数要点 | 返回 |
 |------|----------|------|
-| `host.info` | `{}` | 主机名、OS、内核、架构、虚拟化（可选）、CPU 型号/核数、总内存、启动时间、主机 ID（`/etc/machine-id` 或生成持久化） |
-| `host.metrics.snapshot` | `{}` | 当前瞬时指标（CPU、内存、负载、磁盘列表、网络列表、运行时间） |
+| `host.info` | `{}` | 主机名、OS、内核、架构、虚拟化（可选）、CPU 型号/核数、总内存、启动时间、`host_id`（由 Agent 配置/注册确定）与 `machine_id`（/etc/machine-id，仅属性用于克隆/重装提示，不作为主键） |
+| `host.metrics.snapshot` | `{}` | 当前瞬时指标（CPU、内存、负载、磁盘列表、网络列表、运行时间；含 `host_id`） |
 | `host.metrics.range` | `{ from_ms, to_ms, interval_ms, metrics? }` | Agent 环形缓冲内可用范围点（`available_from_ms` 标注） |
 | `host.process.list` | `{ sort: "cpu"|"mem"|"pid", limit, cursor? , query? }` | 进程列表分页（pid、ppid、name、user、cpu_pct、mem_rss_bytes、state、started_at） |
 | `host.process.kill` | `{ pid, signal: "TERM"|"KILL" }` | 结束结果；校验 PID 存在与信号白名单 |
@@ -43,24 +43,25 @@
 
 | 方法与路径 | 权限 | 说明 |
 |------------|------|------|
-| `GET /api/v1/hosts/local/overview` | `host:read` | 概览卡片：静态信息 + 最新指标 + 系统负载 + 健康摘要 |
-| `GET /api/v1/hosts/local/metrics?from=&to=&metric=&step=` | `host:read` | 历史曲线（自动降采样；实时窗口可读内存/Agent 缓冲） |
-| `GET /api/v1/hosts/local/processes?sort=&limit=&cursor=&q=` | `host:read` | 进程列表 |
-| `POST /api/v1/hosts/local/processes/{pid}/kill` | `host:manage` | 结束进程（体 `{signal, confirm:true}`；审计） |
-| `GET /api/v1/hosts/local/services?state=&limit=&cursor=&q=` | `host:read` | systemd 服务列表 |
-| `POST /api/v1/hosts/local/services/{unit}/action` | `host:manage` | 启停/重载（`{action}`；返回 Job 202；审计） |
-| `GET /api/v1/hosts/local/services/{unit}/logs?lines=` | `host:read` | 服务日志尾部（脱敏/限长） |
-| `GET /api/v1/hosts` | 认证 | 主机列表（v0.1 仅 local；为多节点预留） |
+| `GET /api/v1/hosts/{host_id}/overview` | `host:read`（+主机范围） | 概览卡片：静态信息 + 最新指标 + 系统负载 + 健康摘要 |
+| `GET /api/v1/hosts/{host_id}/health` | `host:read` | 主机连接/心跳/能力/离线原因（不含敏感细节） |
+| `GET /api/v1/hosts/{host_id}/metrics?from=&to=&metric=&step=` | `host:read` | 历史曲线（按 `host_id`，自动降采样；实时窗口可读内存/Agent 缓冲） |
+| `GET /api/v1/hosts/{host_id}/processes?sort=&limit=&cursor=&q=` | `host:read` | 进程列表 |
+| `POST /api/v1/hosts/{host_id}/processes/{pid}/kill` | `host:manage` | 结束进程（体 `{signal, confirm:true}`；审计） |
+| `GET /api/v1/hosts/{host_id}/services?state=&limit=&cursor=&q=` | `host:read` | systemd 服务列表 |
+| `POST /api/v1/hosts/{host_id}/services/{unit}/action` | `host:manage` | 启停/重载（`{action}`；返回 Job 202；审计；离线返回 `503 host_offline` + `host_id`） |
+| `GET /api/v1/hosts/{host_id}/services/{unit}/logs?lines=` | `host:read` | 服务日志尾部（脱敏/限长） |
+| `GET /api/v1/hosts` | `hosts:read` | 主机列表/摘要（v0.1 仅 `local` 一行；多机返回可见主机及状态） |
 
-> 路径中的 `local` 为 v0.1 固定主机 ID；实现内部以 `host_id` 参数化，不将本机逻辑写死在业务层。
+> 路径中的 `{host_id}` 在 v0.1 唯一有效值为 `local`；服务层从第一天按 `host_id` 路由到 `AgentRegistry`，禁止写死本机逻辑。主机健康/离线状态通过 `/hosts` 与 `/hosts/{host_id}/health` 查询；`/readyz` 不反映单个主机状态。
 
 ## 5. 数据持久化与事件
 
 - 表：`metric_rollups`（见 [data-model.md](../data-model.md) §3.5）、`hosts`。
-- Agent 事件（SSE `host.metrics`）：批量/逐条 `host.metrics` 快照（1s）；`host.agent_status` 由 server 根据连接状态生成。
-- 浏览器 SSE `host` topic：`host.metrics`（约 1s 推送最新快照/摘要）、`host.agent_status`。
+- Agent 事件（SSE topic `host`）：批量/逐条 `host.metrics` 快照（1s，payload 含 `host_id`）；`host.agent_status` 在线/离线/心跳由 server 根据连接状态生成（心跳 10s，离线宽限 30s 默认）。
+- 浏览器 SSE `host` topic：`host.metrics`、`host.agent_status`；支持 `?host_id=` 过滤并按主机范围过滤。
 - 聚合：server Job/后台任务按分钟将 1s 样本归类到 `metric_rollups`（bucket_ms=60000），保留 7 天；每 5 分钟生成 5m 聚合保留 30 天；查询时优先使用合适粒度。
-- 指标命名规范：`cpu.usage_pct`、`cpu.core_usage_pct`（dimension=`coreN`）、`mem.total_bytes`、`mem.used_bytes`、`mem.available_bytes`、`swap.used_bytes`、`load.1m/5m/15m`、`disk.used_bytes`（dimension=mount）、`disk.read_bytes`/`disk.write_bytes`（dimension=device）、`net.rx_bytes`/`net.tx_bytes`（dimension=iface）、`net.rx_rate_bps`/`net.tx_rate_bps`。
+- 指标命名规范：`cpu.usage_pct`、`cpu.core_usage_pct`（dimension=`coreN`）、`mem.total_bytes`、`mem.used_bytes`、`mem.available_bytes`、`swap.used_bytes`、`load.1m/5m/15m`、`disk.used_bytes`（dimension=mount）、`disk.read_rate_bps`/`disk.write_rate_bps`（dimension=device）、`net.rx_rate_bps`/`net.tx_rate_bps`（dimension=iface）。累计计数（`net.rx_bytes_total` 等）只在实时快照/总量中提供，不直接进入 rollup；跨主机聚合：容量/吞吐与进程数 sum，使用率/负载按加权平均或约定 avg，峰值 max（见 [data-model.md](../data-model.md) §3.5）。
 
 ## 6. 权限与审计
 
@@ -72,7 +73,7 @@
 - `/proc` 字段缺失/权限失败：返回空/`null`，UI 显示不可用；不让整个概览失败。
 - 主机有大量进程：列表分页 + 限制扫描上限与排序（先全量采样有限字段再排序分页，或按 top 采样）；防止高 CPU 占用。
 - 服务名必须通过正则 `^[A-Za-z0-9_.@-]+(\.service)?$` 校验，拒绝路径/选项注入（systemctl 参数数组 + `--` 处理）。
-- Agent 不可用：概览/服务 API 返回 `503 agent_unavailable`，UI 展示断连和最后更新时间。
+- 目标主机 Agent 不可用：该主机相关 API 返回 `503 host_offline`（Problem Details 带 `host_id`），UI 按主机展示断连和最后更新时间；`/readyz` 仍为 200，其他主机正常。多机注册/心跳/离线/轮换见 [multi-host.md](../multi-host.md) §3。
 
 ## 8. v0.1 验收要点
 

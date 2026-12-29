@@ -6,8 +6,10 @@
 
 | File | Owner / mode (recommended) | Purpose |
 |------|----------------------------|---------|
-| `/etc/rspanel/server.toml` | `root:rspanel` 0640 (0600 if it contains a database URL with password) | Web server, metadata database, security/retention/plugin settings |
-| `/etc/rspanel/agent.toml` | `root:root` 0600 | Unix socket, sampling, terminal/file/SSH limits |
+| `/etc/rspanel/server.toml` | `root:rspanel` 0640 (0600 if it contains a database URL with password) | Web server, metadata database, security/retention/plugin settings, `[agent_gateway]` (multi-host, M7+) |
+| `/etc/rspanel/agent.toml` | `root:root` 0600 | Unix socket, host_id, sampling, terminal/file/SSH limits, `[remote]` (multi-host, M7+) |
+
+The snippets below are excerpts; the complete canonical templates live in [`config/server.toml.example`](../../config/server.toml.example) and [`config/agent.toml.example`](../../config/agent.toml.example) and are the source of truth for all fields (unknown keys are rejected at startup).
 
 Environment overrides use prefixes `RSPANEL_SERVER__` and `RSPANEL_AGENT__` with `__` for nesting (for example `RSPANEL_SERVER__SERVER__BIND=127.0.0.1:8080`). Sensitive environment values can be placed in an `EnvironmentFile` with mode 0600.
 
@@ -71,7 +73,8 @@ max_upload_bytes = 2147483648
 ssh_confirm_window_secs = 60
 ```
 
-- The agent only listens on the local Unix socket; it never opens a TCP port.
+- The agent only listens on the local Unix socket; it never opens any inbound TCP port. Multi-host (v0.2+, see [multi-host.md](../multi-host.md)) adds an optional outbound mTLS connection to the Agent Gateway (`[remote]`), disabled by default.
+- `host_id = "local"` identifies the local host; remote hosts receive a server-generated UUIDv7 during enrollment (M7+).
 - `allowed_uid` should resolve to the `rspanel` service user; the agent additionally verifies peer credentials with `SO_PEERCRED`.
 - File edit limits, upload limits and terminal timeouts are enforced by the agent; adjust them according to your operational needs and host capacity.
 
@@ -93,3 +96,4 @@ Some options are managed in **Settings** in the UI: site name, retention periods
 - Keep `master.key` in a separate secure location from database backups where possible.
 - For SQLite, use the online backup mechanism or stop the service before copying the database file together with `-wal`/`-shm`.
 - Automated panel/database/site backups are planned for v0.2; until then use your own backup tooling.
+- Multi-host configuration (M7+): `[agent_gateway]` in `server.toml` (disabled by default; mTLS 7443) and `[remote]` in `agent.toml` are documented in [multi-host.md](../multi-host.md) and [deployment.md](../deployment.md) §11; control-plane backups must also include the Gateway CA key/certificates.

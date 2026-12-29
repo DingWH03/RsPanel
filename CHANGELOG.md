@@ -2,13 +2,20 @@
 
 本项目的所有重要变更都记录在此文件。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。条目面向最终用户，保持简洁；过程细节归档在 `docs/archive/` 或 Git 历史中。
 
-## [Unreleased]
+## [0.1.0] - 未发布
 
 ### Added
 
-- 初始化 rspanel 文档基线：产品需求、用例、架构、详细设计、模块设计、协议、数据模型、安全模型、开发/测试/发布规范与 ADR。
-- 初始化中英文 README、用户手册骨架、MIT 许可证与项目治理文件。
+- 初始化 **RsPanel** 文档基线：产品需求、用例、架构、详细设计、模块设计（14 个模块）、协议、数据模型、安全模型、性能、术语、开发/测试/CI/发布/部署/UI 规范与路线图。
+- 新增多机扩展设计（`docs/multi-host.md`、ADR-0013）：出站 mTLS Agent Gateway、主机身份/注册/证书生命周期、`host_id` 全链路数据/API/Job/审计/告警/插件上下文、主机范围权限、Job 操作围栏与重连对账、SSH 回滚事务持久化、能力版本协商与滚动升级。
+- 建立 13 条架构决策记录（ADR-0001 至 ADR-0013）及模板/索引。
+- 初始化中英文 README、中英用户手册（安装、快速上手、配置、权限、排障）、MIT 许可证、变更记录与配置模板（`config/*.example`）。
+- 建立公开仓库治理与协作文件：`CONTRIBUTING.md`、`GOVERNANCE.md`、`SUPPORT.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`、Issue/PR 模板与 `.opencode/skills/rspanel-workflow/SKILL.md` 工作区 skill。
+- 建立三分支（`develop` → `RC` → `master`）与 CI 流水线（品质检查、多架构 Linux 打包、master gate、tag 发布、周度安全扫描、Dependabot、分支/标签 rulesets）及本地校验脚本（文档链接/锚点、版本一致性、变更日志提取、发布产物检查）。
 
-## [0.1.0] - 未发布
+### Changed
 
-- 当前版本仅包含文档基线，业务实现尚未开始；实现里程碑见 [docs/roadmap.md](docs/roadmap.md)。
+- 对外项目名称统一为 **RsPanel**；技术标识符（`rspanel-*`、`/etc/rspanel`、`rspanel.dev` 等）保持小写技术命名。
+- 统一文件能力命名空间为 `files.*`、API 应用路径为 `/app-stacks` 与 `/app-store/*`、指标名 `cpu.usage_pct`、插件能力格式 `capability:<id>@<scope>`、插件 UI 路由 `/plugin-ui/<plugin_id>/<version>/...`（短期 ticket，无 Cookie 依赖）。
+- 安装包默认启用并启动 `rspanel-agent`/`rspanel-server`；`/run/rspanel` 由 tmpfiles 创建为 `0750 root:rspanel`；`agent.toml` 为 `root:root 0600`、`server.toml` 为 `root:rspanel 0640`（含密码时 0600）。
+- `/readyz` 仅表示控制面就绪；单个主机离线返回带 `host_id` 的 `host_offline`/`agent_unavailable`，不影响其他主机操作。

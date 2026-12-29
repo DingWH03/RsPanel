@@ -11,10 +11,10 @@
 ## 决策
 
 - **Job 实体**：所有耗时/有外部副作用的修改操作创建 `jobs` 记录（UUID v7、kind、target、status、progress、message、params 脱敏、error、created_by、lease_expires_at、idempotency_key 等）；终态保留 30 天、日志 14 天（可配置，单 Job 2 MiB/5000 行截断）。
-- **状态机**：`queued → running → succeeded|failed|cancelled`，支持 `cancelling`；取消请求与 lease 恢复（server 崩溃后将租约过期 running 标记 failed(interrupted)）；重试生成新 attempt/新 Job（由模块定义）。
+- **状态机**：`queued → running → succeeded|failed|cancelled`，支持 `cancelling` 与 `reconciling`（Server 超时/断连/重启无法确认时进入对账，而非直接失败）；每次执行生成唯一 `operation_id` + 高熵/单调 `fencing_token`；Agent 持久化最小操作日志（`/var/lib/rspanel/agent/operations/<id>.json`，root 0600）支持重连 `operations.status/list` 对账，拒绝旧 token（`stale_operation`）；非幂等操作禁止自动重放，重试生成新 attempt/新 Job（由模块定义）。
 - **接口语义**：创建类变更同步完成则 200/201/204；耗时操作返回 `202 Accepted` + Job 对象与 `Location`；统一 `GET /jobs`、`GET /jobs/{id}`、`POST /jobs/{id}/cancel`、`GET /jobs/{id}/logs`；支持 `Idempotency-Key`（24h，同键同响应/Job）。
-- **调度**：server 进程内 `JobScheduler`（tokio）按 kind 并发限额与目标串行锁从 DB 领取 queued 任务；执行器按 kind 注册，调用 Agent RPC/流；进度/日志批量写库 + 发布 EventBus；v0.1 单 server 实例（DB/文件锁防止多实例）。
-- **EventBus 与 SSE**：领域事件经 tokio broadcast 分发；浏览器通过 `GET /api/v1/events?topics=...` 订阅（统一信封 `{topic,type,ts,payload}`），网关按权限/资源归属过滤，有界队列、心跳、`Last-Event-ID` 短时重放；慢消费者丢弃可合并事件或断开。
+- **调度**：server 进程内 `JobScheduler`（tokio）按 `host_id` 队列/目标串行锁与全局/主机 kind 并发限额从 DB 领取 queued 任务（单主机离线暂停或快速失败，不影响其他主机）；Job 含 `host_id`；执行器按 kind 注册，调用目标 Agent RPC/流（本地 UDS 或 Gateway）；进度/日志批量写库 + 发布带 `host_id` 的 EventBus；v0.1 单 server 实例（DB/文件锁防止多实例）。
+- **EventBus 与 SSE**：领域事件经 tokio broadcast 分发；浏览器通过 `GET /api/v1/events?topics=...&host_id=...` 订阅（统一信封 `{topic,type,ts,payload}`；主题 `host`、类型 `host.metrics` 等，宿主 payload 含 `host_id`），网关按权限/主机范围/资源归属过滤，有界队列、心跳、`Last-Event-ID` 短时重放；慢消费者丢弃可合并事件或断开。`/readyz` 只表示控制面就绪，单主机离线返回带 `host_id` 的 `503 host_offline` 不影响其他主机。
 - **终端**：不使用 SSE，采用 WebSocket 双向原始字节 + JSON 控制帧；Agent 事件通过 `/events/v1` SSE 推送 server；文件内容通过 UDS HTTP 流式接口。
 - **可靠边界**：Job 终态/关键业务状态以数据库为准；SSE/事件仅低延迟通知，断线后客户端重新查询 REST；Agent 侧不持久化业务 Job 状态。
 

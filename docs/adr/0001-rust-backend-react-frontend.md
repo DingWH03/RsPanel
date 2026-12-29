@@ -6,7 +6,7 @@
 
 ## 背景
 
-rspanel 需要对标 1Panel 的服务器管理能力，同时强调安全、资源占用与可维护性。维护者已有 Rust 项目（uchat、rsTerminal、relayfetch）与 React/Vue 管理面板经验；用户确认前后端采用 **Rust + React + TypeScript**。需要明确后端框架、前端工程化与契约方式，避免实现期反复摇摆。
+RsPanel 需要对标 1Panel 的服务器管理能力，同时强调安全、资源占用与可维护性。维护者已有 Rust 项目（uchat、rsTerminal、relayfetch）与 React/Vue 管理面板经验；用户确认前后端采用 **Rust + React + TypeScript**。需要明确后端框架、前端工程化与契约方式，避免实现期反复摇摆。
 
 ## 决策
 

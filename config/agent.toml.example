@@ -1,0 +1,47 @@
+# RsPanel privileged agent configuration template.
+# Copy to config/agent.toml for development (never commit real credentials).
+# Production path: /etc/rspanel/agent.toml (root:root 0600).
+
+[socket]
+path = "/run/rspanel/agent.sock"
+# 0 = auto-detect the rspanel service user UID; or set an explicit UID/username.
+allowed_uid = 0
+mode = "0660"
+
+[host]
+# Logical host id is assigned by the server (seeded "local" for the local host).
+host_id = "local"
+metric_sample_interval_ms = 1000
+ring_buffer_seconds = 60
+heartbeat_interval_secs = 10
+
+[remote]
+# Optional outbound mTLS connection to an RsPanel control-plane gateway
+# (multi-host extension; disabled by default, agent still never listens on TCP).
+enabled = false
+gateway_url = "wss://panel.example.com:7443/agent/v1/connect"
+# Certificate/key issued by the server during enrollment; root-only 0600.
+cert_file = "/etc/rspanel/agent/host.crt"
+key_file = "/etc/rspanel/agent/host.key"
+ca_file = "/etc/rspanel/agent/ca.crt"
+
+[terminal]
+default_shell = "" # empty = use root's default shell
+idle_timeout_minutes = 30
+max_session_hours = 8
+max_sessions_per_user = 5
+
+[files]
+managed_root_mode = "host" # host: permission-checked host paths (v0.1)
+max_edit_bytes = 2097152
+max_upload_bytes = 2147483648
+
+[sites]
+managed_include_dir = "" # empty = derived from detected web server config
+cert_dir = "/etc/rspanel/certs"
+
+[security]
+ssh_confirm_window_secs = 60
+
+[log]
+level = "info"

@@ -7,6 +7,7 @@
 - fail2ban：安装/服务状态、jail 列表与状态、启用/禁用/参数查看（v0.1 基础）。
 - 安全基线检查：只读检查项（防火墙启用、SSH 配置风险、root 登录、密码认证、自动更新状态、监听端口等）并给出建议。
 - **不负责**：WAF、入侵检测（除 fail2ban）、系统漏洞扫描、SELinux/AppArmor 策略管理（后续）、用户账号管理（宿主系统用户不在 v0.1 面板范围，面板用户归 users-rbac）。
+- **主机作用域**：防火墙/SSH/fail2ban/基线检查均以目标 `host_id` 执行（v0.1 `local`）；API 通过 `host_id` 参数/路径指定（安全状态类接口使用 `/hosts/{host_id}/security/...` 或 query `host_id` 统一约定），权限需覆盖目标主机范围；审计/事件携带 `host_id`。
 
 ## 2. 防火墙抽象与能力探测
 
@@ -32,10 +33,10 @@
   2. Agent 先确保 `/etc/ssh/sshd_config.d/` 存在并在主配置中包含 `Include /etc/ssh/sshd_config.d/*.conf`（若未包含，先按安全模式添加 Include：备份主配置 → 校验 `sshd -t` → reload；Ubuntu/Debian/Arch 默认已包含；RHEL 系路径可能为 `/etc/ssh/sshd_config.d/` 且已包含，按探测处理）；
   3. 写入受管片段 `/etc/ssh/sshd_config.d/99-rspanel.conf`（临时文件 + 原子替换；权限 0644/0600 按 sshd 要求）；
   4. `sshd -t` 校验；失败回滚片段并返回 `config_validation_failed`；
-  5. Reload/重启 sshd（按发行版使用 `sshd`/`ssh` 服务单元，优先 `reload` 或 `systemctl try-reload-or-restart`，校验服务支持）；
-  6. **确认窗口**：服务端记录变更（返回 `confirm_token`/截止时间，默认 60 秒），Agent 启动回滚定时器；窗口内用户通过 Web 点击“我已确认连接正常”（`security.ssh.confirm`）取消回滚；若超时未确认或 reload 后连接探测失败，则自动恢复旧片段、reload、记录回滚结果并告警/事件。
+  5. `sshd -t` 校验通过后，**先持久化待确认事务**（旧配置备份/新配置哈希/截止时间/确认 token 哈希/operation_id）再 Reload/重启 sshd（按发行版使用 `sshd`/`ssh` 服务单元，优先 `reload` 或 `systemctl try-reload-or-restart`，校验服务支持）；
+  6. **确认窗口**：服务端记录变更（返回 `confirm_token`/截止时间，默认 60 秒）；Agent 在应用前将待确认事务原子写入 `/var/lib/rspanel/agent/pending/<operation_id>.json`（root 0600：旧配置备份、新配置哈希、截止时间、确认 token 哈希、host_id/operation_id），随后启动本地回滚定时器。窗口内用户通过 Web 点击“我已确认连接正常”（`security.ssh.confirm`，校验一次性 token 哈希 + 当前配置哈希）取消回滚；若超时未确认或 reload 后连接探测失败，则自动恢复旧片段、reload、记录回滚结果并告警/事件。
   7. 变更端口时：UI 必须提示先在防火墙放行新端口（可一键加入待应用规则），避免锁死；顺序建议为“先放行新端口，再改 sshd，再确认”。
-- **安全注意**：SSH 是管理生命线，任何失败都不能留下无法连接的状态；确认窗口机制必须在 Agent 即使与 server 断连时也能触发回滚（Agent 本地定时器持有旧配置备份）；server 重启不影响回滚执行。
+- **安全注意**：SSH 是管理生命线，任何失败都不能留下无法连接的状态；确认窗口机制必须在 Agent 即使与 server 断连、崩溃或被 systemd 重启时也能触发回滚：Agent 启动时扫描 `pending/`，已过期→立即回滚，未过期→恢复定时器；确认接口校验当前配置哈希与一次性 token；server 重启/断连不影响本地回滚。
 - 密钥管理（authorized_keys 编辑）不在 v0.1 范围（v0.2 评估），避免暴露高风险管理功能。
 
 ## 4. fail2ban 与安全基线
@@ -56,13 +57,13 @@
 
 | 方法 | 参数要点 | 返回/说明 |
 |------|----------|-----------|
-| `security.firewall.capabilities` | `{}` | 后端类型、可用性、状态 |
-| `security.firewall.status` | `{}` | 后端、启用状态、默认策略、统一规则列表、原始摘要 |
+| `security.firewall.capabilities` | `{ host_id? }` | 后端类型、可用性、状态 |
+| `security.firewall.status` | `{ host_id? }` | 后端、启用状态、默认策略、统一规则列表、原始摘要 |
 | `security.firewall.apply` | `{ desired: FirewallSpec, expected_version? }` | 快照/应用/读回验证；失败回滚；返回新状态 |
 | `security.firewall.set_enabled` | `{ enabled: bool, confirm?: ... }` | 启用/禁用（快照+回滚） |
 | `security.ssh.status` | `{}` | 生效配置摘要、受管片段内容/存在性、当前端口 |
-| `security.ssh.apply` | `{ options: SshOptions }` | 启动确认窗口并返回 `{ confirm_token, expires_at }`；校验失败不改动 |
-| `security.ssh.confirm` | `{ confirm_token }` | 确认变更成功并取消回滚 |
+| `security.ssh.apply` | `{ host_id, options: SshOptions }` | 持久化待确认事务并启动确认窗口，返回 `{ confirm_token, expires_at, operation_id }`；校验失败不改动 |
+| `security.ssh.confirm` | `{ host_id, confirm_token }` | 校验一次性 token + 当前配置哈希，确认成功并取消回滚 |
 | `security.fail2ban.status` | `{}` | 安装/服务/jail/封禁摘要 |
 | `security.fail2ban.install` | `{}` | 安装引导（Job） |
 | `security.fail2ban.jail_set` | `{ jail, enabled?, params? }` | 写入受管 jail 配置并 reload（备份/回滚） |
@@ -73,19 +74,19 @@
 
 | 方法与路径 | 权限 | 说明 |
 |------------|------|------|
-| `GET /api/v1/security/firewall` | `security:read` | 后端/状态/规则 |
-| `POST /api/v1/security/firewall/apply` | `security:manage` | 应用期望规则（202 Job；确认字段视风险） |
-| `POST /api/v1/security/firewall/enable` / `disable` | `security:manage` | 启用/禁用（确认 + Job） |
-| `GET /api/v1/security/ssh` | `security:read` | 当前 SSH 配置摘要与受管片段状态 |
-| `POST /api/v1/security/ssh/apply` | `security:manage` | 提交 SSH 变更（202 Job/同步返回确认窗口；审计） |
-| `POST /api/v1/security/ssh/confirm` | `security:manage` | 确认变更（取消自动回滚） |
-| `GET /api/v1/security/fail2ban` | `security:read` | fail2ban 状态 |
-| `POST /api/v1/security/fail2ban/install` | `security:manage` | 安装 fail2ban（202 Job） |
-| `PATCH /api/v1/security/fail2ban/jails/{jail}` | `security:manage` | 启用/禁用/参数 |
-| `POST /api/v1/security/fail2ban/jails/{jail}/unban` | `security:manage` | 解封 IP |
-| `GET /api/v1/security/baseline` | `security:read` | 安全基线检查结果（可带缓存时间） |
+| `GET /api/v1/hosts/{host_id}/security/firewall` | `security:read` | 后端/状态/规则 |
+| `POST /api/v1/hosts/{host_id}/security/firewall/apply` | `security:manage` | 应用期望规则（202 Job；风险确认字段） |
+| `POST /api/v1/hosts/{host_id}/security/firewall/enable` / `disable` | `security:manage` | 启用/禁用（确认 + Job） |
+| `GET /api/v1/hosts/{host_id}/security/ssh` | `security:read` | 当前 SSH 配置摘要、受管片段与待确认窗口状态 |
+| `POST /api/v1/hosts/{host_id}/security/ssh/apply` | `security:manage` | 提交 SSH 变更（202 Job；返回确认窗口 token/expires_at；审计） |
+| `POST /api/v1/hosts/{host_id}/security/ssh/confirm` | `security:manage` | 确认变更（取消自动回滚） |
+| `GET /api/v1/hosts/{host_id}/security/fail2ban` | `security:read` | fail2ban 状态 |
+| `POST /api/v1/hosts/{host_id}/security/fail2ban/install` | `security:manage` | 安装 fail2ban（202 Job） |
+| `PATCH /api/v1/hosts/{host_id}/security/fail2ban/jails/{jail}` | `security:manage` | 启用/禁用/参数 |
+| `POST /api/v1/hosts/{host_id}/security/fail2ban/jails/{jail}/unban` | `security:manage` | 解封 IP |
+| `GET /api/v1/hosts/{host_id}/security/baseline` | `security:read` | 安全基线检查结果（可带缓存时间） |
 
-- 事件：`resources` 或专用 `security` SSE：`ssh.pending_confirm`（含截止时间/确认令牌不通过 SSE 传输，需前端用接口确认）、`security.baseline_changed`（可选）。
+- 事件：`resources` topic（payload 含 `host_id`）：`ssh.pending_confirm`（含截止时间，不通过 SSE 传输确认令牌，需前端用接口确认）、`security.baseline_changed`（可选）。
 - 审计：`security.firewall.apply/enable/disable`、`security.ssh.apply/confirm/rollback`（回滚由 Agent 触发后 server/Agent 审计记录）、`security.fail2ban.*`、`security.baseline.check`（可选）。
 
 ## 7. 安全约束
@@ -94,7 +95,7 @@
 - 防火墙快照与回滚必须可用；变更失败不留下半应用状态。
 - SSH 回滚定时器由 Agent 本地执行（不依赖 server 存活）；确认令牌一次性、有 TTL、绑定变更请求（上下文哈希）。
 - 不自动安装/启用会改变网络可达性的组件，需显式用户动作；操作前提示可能断连。
-- 端口/IP/接口名校验严格；输出日志脱敏（不记录密钥/不必要 IP 全量？规则 IP 属配置，可记录）。
+- 端口/IP/接口名校验严格；输出日志脱敏（规则 IP 属配置可记录，不记录密钥/凭据）。
 
 ## 8. 异常与边界
 

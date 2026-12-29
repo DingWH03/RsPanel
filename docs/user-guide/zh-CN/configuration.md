@@ -6,8 +6,10 @@
 
 | 文件 | 属主/权限（建议） | 用途 |
 |------|-------------------|------|
-| `/etc/rspanel/server.toml` | `root:rspanel` 0640（含数据库密码时 0600） | Web 服务、元数据库、安全/保留策略、插件限制 |
-| `/etc/rspanel/agent.toml` | `root:root` 0600 | Unix Socket、采样、终端/文件/SSH 限制 |
+| `/etc/rspanel/server.toml` | `root:rspanel` 0640（含数据库密码时 0600） | Web 服务、元数据库、安全/保留策略、插件限制、`[agent_gateway]`（多机 M7+） |
+| `/etc/rspanel/agent.toml` | `root:root` 0600 | Unix Socket、host_id、采样、终端/文件/SSH 限制、`[remote]`（多机 M7+） |
+
+下方配置为节选；完整字段模板以 [`config/server.toml.example`](../../../config/server.toml.example) 与 [`config/agent.toml.example`](../../../config/agent.toml.example) 为准（未知字段启动时拒绝）。
 
 环境变量覆盖前缀为 `RSPANEL_SERVER__` 与 `RSPANEL_AGENT__`，双下划线表示层级（如 `RSPANEL_SERVER__SERVER__BIND=127.0.0.1:8080`）。敏感环境变量可放入权限为 0600 的 `EnvironmentFile`。
 
@@ -71,7 +73,8 @@ max_upload_bytes = 2147483648
 ssh_confirm_window_secs = 60
 ```
 
-- Agent 只监听本地 Unix Socket，不开放任何 TCP 端口。
+- Agent 只监听本地 Unix Socket，不监听任何入站 TCP 端口。多机（v0.2+，见 [multi-host.md](../../multi-host.md)）增加可选出站 mTLS 连接 Agent Gateway（`[remote]`），默认关闭。
+- `host_id = "local"` 表示本机；远程主机在注册时由控制面分配 UUIDv7（M7+）。
 - `allowed_uid` 应解析为 `rspanel` 服务用户；Agent 还会通过 `SO_PEERCRED` 校验对端身份。
 - 文件编辑/上传限制与终端超时由 Agent 强制执行，可按运维需要与主机容量调整。
 
@@ -93,3 +96,4 @@ ssh_confirm_window_secs = 60
 - 建议将 `master.key` 与数据库备份分开存放在安全位置。
 - SQLite 请使用在线备份机制，或停服务后连同 `-wal`/`-shm` 一起复制。
 - 面板/数据库/站点自动备份计划在 v0.2 提供；此前请使用你自己的备份工具。
+- 多机配置（M7+）：`server.toml` 的 `[agent_gateway]`（默认 `enabled=false`，mTLS 7443）与 `agent.toml` 的 `[remote]` 字段见 [multi-host.md](../../multi-host.md) 与 [deployment.md](../../deployment.md) §11；控制面备份还需包含 Gateway CA 密钥/证书。
