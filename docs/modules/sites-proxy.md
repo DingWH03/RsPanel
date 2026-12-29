@@ -1,5 +1,7 @@
 # 网站与反向代理模块（sites-proxy）
 
+> 实现状态（v0.1.0 未发布）：已实现 Nginx/OpenResty 探测、静态/反向代理（`static`/`proxy`，兼容 `reverse_proxy` 别名）配置生成/校验/写入/重载与站点 CRUD 页面；默认写入发行版 `conf.d` 下 `rspanel-<name>.conf`（可由 `agent.toml` 的 `managed_include_dir` 覆盖）；ACME、证书上传/续期、漂移检测与备份回滚待完成。
+
 ## 1. 职责与边界
 
 - 管理宿主 Web 服务器（OpenResty 或 Nginx）的安装/状态/受管配置；创建与维护静态站点、反向代理站点；证书上传与 ACME（HTTP-01）签发/续期；查看站点日志。

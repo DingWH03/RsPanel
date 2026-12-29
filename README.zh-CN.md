@@ -6,7 +6,7 @@ RsPanel 是一个面向 Linux 服务器的开源运维管理面板，目标是�
 
 > **命名约定**：对外项目名为 **RsPanel**；仓库、crate、二进制、系统用户/路径及协议等技术标识符保持既有小写形式（`rspanel`、`rspanel-server`、`rspanel-agent`、`rspanel-ctl`、`/etc/rspanel`、`rspanel_*` 安装包、`rspanel.dev` 等）。
 
-> **当前状态：文档基线（v0.1.0，尚未开始业务实现）。**
+> **当前状态：v0.1.0 实现基线（未发布）。** M1–M5 核心垂直切片已实现并在 Debian 12 arm64 本地验证；未完成项与已知限制见 [docs/roadmap.md](docs/roadmap.md) 与 [docs/features.md](docs/features.md)。
 > 本仓库当前包含产品、架构、详细设计、模块设计、多机扩展设计、ADR、路线图、CI/发布配置与用户文档。实现将按 [docs/roadmap.md](docs/roadmap.md) 的里程碑推进，并在每轮验收后更新 [docs/features.md](docs/features.md) 与 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 设计要点

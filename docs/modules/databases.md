@@ -1,5 +1,7 @@
 # 数据库管理模块（databases）
 
+> 实现状态（v0.1.0 未发布）：已实现 MySQL/PostgreSQL/Redis 能力探测与 TCP 连通性测试接口/页面；实例纳管、启停、库/用户/授权管理待完成。
+
 ## 1. 职责与边界
 
 - Agent 侧 `rspanel-database`：在宿主机上安装/纳管 MySQL（MariaDB）、PostgreSQL、Redis 实例；控制服务启停/重启；创建/删除数据库与账号、授权；测试连通性；读取实例状态/版本。

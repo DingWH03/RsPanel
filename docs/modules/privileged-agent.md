@@ -1,5 +1,7 @@
 # 特权 Agent 模块（rspanel-agent / rspanel-agent-client）
 
+> 实现状态（v0.1.0 未发布）：已实现 UDS 服务、SO_PEERCRED 校验、JSON-RPC 能力分发、操作记录、指标采样历史与终端流式帧桥接；pkg 安装/移除与 plugin 宿主未启用，多机出站 mTLS 网关待 M7。
+
 ## 1. 职责与边界
 
 - **rspanel-agent（root）**：本地模式通过 Unix Domain Socket、远程模式（M7+）通过主动出站 mTLS WSS 连接 Agent Gateway 提供受控能力服务；组合系统领域模块（host/fs/terminal/pkg/sites/database/container/security）执行宿主读写；采集并推送指标/事件；确保每个操作有参数校验、路径/目标约束、操作围栏（`operation_id`/`fencing_token`）、超时与日志脱敏；维护最小操作日志与 SSH 待确认事务。

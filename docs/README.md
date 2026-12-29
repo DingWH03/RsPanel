@@ -2,7 +2,7 @@
 
 本目录是 RsPanel 的工程与用户文档入口。项目采用**文档驱动开发**：需求、架构、详细设计、模块契约与安全边界先形成可评审文档，再进入实现；实现验收完成后更新功能清单与变更记录。开发/协作执行指南同时维护在工作区 skill：[../.opencode/skills/rspanel-workflow/SKILL.md](../.opencode/skills/rspanel-workflow/SKILL.md)。
 
-> 当前状态：**文档基线（v0.1.0）**，业务实现尚未开始。已建立公开仓库、三分支（`develop`/`RC`/`master`）、CI 流水线与多机扩展设计基线。所有“已实现”能力以 [features.md](features.md) 为准。
+> 当前状态：**v0.1.0 实现基线（未发布）**。M1–M5 核心垂直切片已实现并在 Debian 12 arm64 本地验证；未完成项见 [roadmap.md](roadmap.md)，所有“已实现”能力以 [features.md](features.md) 为准。
 
 ## 推荐阅读路径
 

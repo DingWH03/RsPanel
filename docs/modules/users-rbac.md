@@ -1,5 +1,7 @@
 # 用户、RBAC 与会话模块（users-rbac）
 
+> 实现状态（v0.1.0 未发布）：已实现 setup token、登录/登出/会话/CSRF、Argon2id、内置/自定义角色权限、用户管理与 reset-admin；TOTP、API Token、登录限流与恢复码待完成。
+
 ## 1. 职责与边界
 
 - 首次初始化（setup token 校验、创建 SuperAdmin）、登录/登出、TOTP 二次验证、密码管理、会话列表与撤销。

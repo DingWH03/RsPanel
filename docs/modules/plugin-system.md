@@ -1,5 +1,7 @@
 # 插件系统模块（plugin-system）
 
+> 实现状态（v0.1.0 未发布）：已实现插件 manifest/权限/签名策略校验库、UI ticket HMAC、列表/UI ticket 接口与页面；WASM 运行时、安装/启停/卸载与 iframe 桥待完成。
+
 ## 1. 职责与边界
 
 - 在 `rspanel-server`（非特权进程）内提供 **WASM Component Model** 插件运行时（`wasmtime`），管理插件包生命周期：上传安装、manifest 校验、签名/哈希校验、权限（含主机范围）声明与管理员授权、启用/禁用/升级/卸载、KV 存储、调用与资源限额。

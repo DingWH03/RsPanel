@@ -1,5 +1,7 @@
 # 防火墙与安全模块（security-firewall）
 
+> 实现状态（v0.1.0 未发布）：已实现防火墙/SSH/fail2ban 状态与基线只读概览及页面；规则修改、SSH 确认窗口自动回滚与 fail2ban 管理待完成。
+
 ## 1. 职责与边界
 
 - 管理宿主防火墙：支持 UFW（Debian/Ubuntu 常见）与 firewalld（Fedora/RHEL 系常见），并规划 nftables 后端；查看规则、增删改规则、启用/禁用防火墙、应用变更（带快照与失败回滚）。

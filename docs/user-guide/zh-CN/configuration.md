@@ -1,6 +1,6 @@
 # 配置参考
 
-> 状态：v0.1 规划基线。具体选项以 `/etc/rspanel/server.toml` 与 `/etc/rspanel/agent.toml` 的实现为准；启动时拒绝未知字段，避免拼写错误导致不安全默认。
+> 状态：v0.1.0 实现基线（未发布）。M1–M5 核心垂直切片已实现并在 Debian 12 arm64 本地验证；文中标注为规划或后续的能力（TOTP、API Token、ACME、数据库纳管、Compose Stack、告警发送、WASM 插件、多机）当前尚未启用，详见 [roadmap.md](../../roadmap.md)。
 
 ## 1. 配置文件
 

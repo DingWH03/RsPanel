@@ -6,7 +6,7 @@ RsPanel is an open-source Linux server operations panel modeled on 1Panel's core
 
 > **Naming**: **RsPanel** is the public product name. Repository, crate, binary, system user/path and protocol identifiers keep their lowercase technical names (`rspanel`, `rspanel-server`, `rspanel-agent`, `rspanel-ctl`, `/etc/rspanel`, `rspanel_*` packages, `rspanel.dev`, etc.).
 
-> **Status: documentation baseline (v0.1.0, implementation not started).**
+> **Status: v0.1.0 implementation baseline (unreleased).** Core M1–M5 vertical slices are implemented and verified locally on Debian 12 arm64; remaining work and known gaps are tracked in [docs/roadmap.md](docs/roadmap.md) and [docs/features.md](docs/features.md).
 > This repository currently contains product, architecture, detailed design, module design, multi-host extension design, ADRs, roadmap, CI/release configuration and user documentation. Implementation follows the milestones in [docs/roadmap.md](docs/roadmap.md); after each acceptance round [docs/features.md](docs/features.md) and [CHANGELOG.md](CHANGELOG.md) are updated.
 
 ## Design highlights

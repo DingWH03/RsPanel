@@ -12,6 +12,13 @@
 - 初始化中英文 README、中英用户手册（安装、快速上手、配置、权限、排障）、MIT 许可证、变更记录与配置模板（`config/*.example`）。
 - 建立公开仓库治理与协作文件：`CONTRIBUTING.md`、`GOVERNANCE.md`、`SUPPORT.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`、Issue/PR 模板与 `.opencode/skills/rspanel-workflow/SKILL.md` 工作区 skill。
 - 建立三分支（`develop` → `RC` → `master`）与 CI 流水线（品质检查、多架构 Linux 打包、master gate、tag 发布、周度安全扫描、Dependabot、分支/标签 rulesets）及本地校验脚本（文档链接/锚点、版本一致性、变更日志提取、发布产物检查）。
+- 实现 Rust workspace 全部 19 个 crate 与 React/TypeScript/Vite 前端工程（中英切换、浅/深色主题、全部导航页面）。
+- 实现 `rspanel-server`：认证初始化/登录/会话/CSRF/RBAC/用户与角色、主机概览与指标、进程与 systemd 服务、Job 与日志、SSE 事件、文件管理、Web 终端 WebSocket 桥接、站点配置同步、数据库能力探测与连通性测试、容器/镜像、应用目录预览、安全概览、审计、告警规则/通道存储、插件列表/UI ticket、系统设置与内嵌 SPA/OpenAPI。
+- 实现 `rspanel-agent`：本地 UDS JSON-RPC 服务、宿主能力分发（`host.*`/`files.*`/`terminal.*`/`pkg.*`/`sites.*`/`databases.*`/`containers.*`/`security.*`/`operations.*`）、指标采样历史、终端 UDS 流式帧与操作记录。
+- 实现 `rspanel-ctl`：`setup-token`、`reset-admin`、`export-openapi`、`doctor`、`version`。
+- 实现告警规则评估辅助库、插件 manifest/权限/签名策略/UI ticket HMAC 库与 5 段 cron 解析基础库。
+- 实现 deb/rpm/pacman 打包脚本、systemd 单元、sysusers、tmpfiles 与 `/etc/rspanel` 默认配置模板，并在本机 Debian 12 arm64 完成 `.deb` 安装与 systemd 启动验证。
+- 生成 `docs/api/openapi.json` 与前端 API 生成物；同步已实现功能清单、路线图状态与打包说明。
 
 ### Changed
 

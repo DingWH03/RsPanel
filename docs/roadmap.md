@@ -5,18 +5,18 @@
 - 编号规则：新增任务使用下一个 `ISSUE-NNN`，历史编号不复用。
 - 状态：`todo` / `in-progress` / `blocked` / `review`（验收中）。
 - 优先级：`P0`（安全/基础阻塞）、`P1`（v0.1 必需）、`P2`（增强/后续）。
-- 当前基线：v0.1.0 文档基线（M0），尚无业务代码。
+- 当前基线：v0.1.0 未发布；M1–M5 垂直切片基础实现已落地并通过本地 Debian arm64 验证，剩余硬化/矩阵/E2E/发布项见下表。已实现能力清单见 [features.md](features.md)。
 
 ## 1. 里程碑
 
 | 里程碑 | 目标 | 状态 |
 |--------|------|------|
-| M0 文档基线 | 产品/架构/详细设计/模块/协议/数据模型/安全/ADR/路线/用户文档基线，仓库初始化 | review（本文档提交后待维护者确认） |
-| M1 基础骨架 | Cargo workspace、核心契约、三后端存储与迁移、server/agent UDS 握手、认证/RBAC/setup、审计基础设施、前端壳与 OpenAPI 生成、CI 门禁 | todo |
-| M2 主机与终端/文件 | 主机监控与历史、进程/systemd 服务、Web 终端（PTY+WS）、文件管理/上传下载/归档、前端页面 | todo |
-| M3 容器与应用商店 | Docker 管理、Compose stack、应用模板与目录、内置模板、前端页面 | todo |
-| M4 网站/数据库/安全 | Nginx/OpenResty 站点与 ACME、数据库引擎管理、防火墙/SSH 加固/fail2ban/基线、前端页面 | todo |
-| M5 告警/插件/打包 | 告警规则与 SMTP/Webhook、审计导出/保留、WASM 插件宿主 MVP、deb/rpm/pacman 与 systemd 打包、release 草稿流程 | todo |
+| M0 文档基线 | 产品/架构/详细设计/模块/协议/数据模型/安全/ADR/路线/用户文档基线，仓库初始化 | 已完成 |
+| M1 基础骨架 | Cargo workspace、核心契约、三后端存储与迁移、server/agent UDS 握手、认证/RBAC/setup、审计基础设施、前端壳与 OpenAPI 生成、CI 门禁 | review（主体已实现；TOTP/API Token/限流/Job 取消与恢复待完成） |
+| M2 主机与终端/文件 | 主机监控与历史、进程/systemd 服务、Web 终端（PTY+WS）、文件管理/上传下载/归档、前端页面 | review（核心闭环已实现；持久化历史/降采样/流式大文件/终端超时待完成） |
+| M3 容器与应用商店 | Docker 管理、Compose stack、应用模板与目录、内置模板、前端页面 | in-progress（Docker 探测/列表/启停与模板预览已实现；Compose/Stack 部署与镜像管理动作待完成） |
+| M4 网站/数据库/安全 | Nginx/OpenResty 站点与 ACME、数据库引擎管理、防火墙/SSH 加固/fail2ban/基线、前端页面 | in-progress（站点 apply、引擎探测/连通性测试、安全只读概览已实现；ACME、数据库纳管、安全变更与 SSH 确认回滚待完成） |
+| M5 告警/插件/打包 | 告警规则与 SMTP/Webhook、审计导出/保留、WASM 插件宿主 MVP、deb/rpm/pacman 与 systemd 打包、release 草稿流程 | in-progress（告警 CRUD、插件清单/权限/UI ticket、三格式打包脚本与 systemd 已实现；告警评估发送、WASM 运行时、审计导出/清理、rpm/pacman 实测待完成） |
 | M6 v0.1 硬化与发布 | 安全审查、跨发行版/架构矩阵验证、性能基准、文档收口、CHANGELOG/发布 | todo |
 | M7 多机基础（v0.2） | 出站 mTLS Agent Gateway、主机注册/审批/证书生命周期、`host_id` 全链路与远程传输、Job 围栏对账、Agent-only 包与滚动升级、多机前端主机选择器 | todo |
 | M8 多机运营（v0.3） | 主机组与批量操作、主机范围 RBAC/Token/插件授权、多机监控聚合与告警主机选择器、容量/安全硬化 | todo |
@@ -29,48 +29,48 @@
 
 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
 |----|------|--------|------|------|----------|
-| ISSUE-001 | 初始化 Cargo workspace、前端工程与 CI 门禁 | P1 | todo | 工程 | 按架构 §3 建立 crate 骨架、依赖方向检查；web/ Vite+React+TS 可构建；fmt/clippy/test/lint/typecheck/build/文档链接/deny 门禁运行 |
-| ISSUE-002 | 实现核心契约与配置加载 | P1 | todo | core-contracts | ID/时间/权限/错误/ProblemDetails/配置结构 + 未知字段拒绝；黄金样例测试通过；OpenAPI 导出链路可运行 |
-| ISSUE-003 | 三后端存储层与迁移基线 | P1 | todo | storage | 仓储 trait + SQLite/PostgreSQL/MySQL 迁移与核心表（用户/角色/会话/settings/secrets/audit/jobs）；空库与升级迁移测试通过 |
-| ISSUE-004 | Server↔Agent UDS 通信与能力框架 | P1 | todo | server/agent | UDS 权限与 SO_PEERCRED 校验；JSON-RPC/SSE/文件流/WS 通道骨架；健康检查与能力发现；错误映射；契约测试 |
-| ISSUE-005 | 初始化、认证、会话、TOTP、RBAC、API Token | P1 | todo | users-rbac | setup token 全流程；登录/登出/限速/CSRF/会话；TOTP+恢复码；内置角色与权限矩阵；Token scope/撤销；审计与测试 |
-| ISSUE-006 | 前端壳、OpenAPI 生成与认证页面 | P1 | todo | frontend/server | 路由/布局/主题/i18n；生成类型客户端；setup/login/个人设置/用户角色页面；SSE/Job hooks 基础；门禁通过 |
-| ISSUE-007 | 审计服务与通用 Job 调度器 | P1 | todo | server/audit | 审计记录/查询/脱敏；Job 状态机/并发限额/取消/恢复/日志截断；SSE 网关（主题权限过滤/心跳/重放/溢出）与测试 |
+| ISSUE-001 | 初始化 Cargo workspace、前端工程与 CI 门禁 | P1 | review | 工程 | 按架构 §3 建立 crate 骨架、依赖方向检查；web/ Vite+React+TS 可构建；fmt/clippy/test/lint/typecheck/build/文档链接/deny 门禁运行 |
+| ISSUE-002 | 实现核心契约与配置加载 | P1 | review | core-contracts | ID/时间/权限/错误/ProblemDetails/配置结构 + 未知字段拒绝；黄金样例测试通过；OpenAPI 导出链路可运行 |
+| ISSUE-003 | 三后端存储层与迁移基线 | P1 | review | storage | 仓储 trait + SQLite/PostgreSQL/MySQL 迁移与核心表（用户/角色/会话/settings/secrets/audit/jobs）；空库与升级迁移测试通过 |
+| ISSUE-004 | Server↔Agent UDS 通信与能力框架 | P1 | review | server/agent | UDS 权限与 SO_PEERCRED 校验；JSON-RPC/SSE/文件流/WS 通道骨架；健康检查与能力发现；错误映射；契约测试 |
+| ISSUE-005 | 初始化、认证、会话、TOTP、RBAC、API Token | P1 | in-progress | users-rbac | setup token 全流程；登录/登出/限速/CSRF/会话；TOTP+恢复码；内置角色与权限矩阵；Token scope/撤销；审计与测试 |
+| ISSUE-006 | 前端壳、OpenAPI 生成与认证页面 | P1 | review | frontend/server | 路由/布局/主题/i18n；生成类型客户端；setup/login/个人设置/用户角色页面；SSE/Job hooks 基础；门禁通过 |
+| ISSUE-007 | 审计服务与通用 Job 调度器 | P1 | in-progress | server/audit | 审计记录/查询/脱敏；Job 状态机/并发限额/取消/恢复/日志截断；SSE 网关（主题权限过滤/心跳/重放/溢出）与测试 |
 
 ### M2 主机、终端与文件
 
 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
 |----|------|--------|------|------|----------|
-| ISSUE-008 | 主机信息、指标采集与历史存储 | P1 | todo | host-monitoring | `/proc` 等采集、首采样处理、SSE 推送、rollup 持久化与清理、查询降采样；开销与准确度验证 |
-| ISSUE-009 | 进程与 systemd 服务管理 | P1 | todo | host-monitoring | 进程分页/排序/结束确认；服务列表/启停/日志；参数校验与命令注入测试；审计；前端页面 |
-| ISSUE-010 | Web 终端（PTY + WS） | P1 | todo | terminal-files | 终端会话创建/WS 双向/resize/关闭/超时/并发上限/清理；权限/Origin/审计；xterm.js 页面与端到端测试 |
-| ISSUE-011 | 文件管理与流式传输 | P1 | todo | terminal-files | 路径安全（openat2/cap-std 策略）、列表/读写/原子写冲突/上传下载/重命名删除/归档/权限；攻击用例测试；前端页面 |
+| ISSUE-008 | 主机信息、指标采集与历史存储 | P1 | in-progress | host-monitoring | `/proc` 等采集、首采样处理、SSE 推送、rollup 持久化与清理、查询降采样；开销与准确度验证 |
+| ISSUE-009 | 进程与 systemd 服务管理 | P1 | review | host-monitoring | 进程分页/排序/结束确认；服务列表/启停/日志；参数校验与命令注入测试；审计；前端页面 |
+| ISSUE-010 | Web 终端（PTY + WS） | P1 | review | terminal-files | 终端会话创建/WS 双向/resize/关闭/超时/并发上限/清理；权限/Origin/审计；xterm.js 页面与端到端测试 |
+| ISSUE-011 | 文件管理与流式传输 | P1 | in-progress | terminal-files | 路径安全（openat2/cap-std 策略）、列表/读写/原子写冲突/上传下载/重命名删除/归档/权限；攻击用例测试；前端页面 |
 
 ### M3 容器与应用商店
 
 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
 |----|------|--------|------|------|----------|
-| ISSUE-012 | Docker 引擎探测与安装引导、容器/镜像/网络/卷管理 | P1 | todo | containers-apps | 能力探测与引导安装 Job；容器列表/操作/日志/统计/exec；镜像/网络/卷；确认与审计；测试 |
-| ISSUE-013 | Compose Stack 与声明式应用商店 | P1 | todo | containers-apps | 受管 stack 目录、compose 校验/apply/up/down/logs；模板 manifest/变量 schema/渲染安全/升级/卸载数据保留；内置模板 2–3 个；前端页面 |
+| ISSUE-012 | Docker 引擎探测与安装引导、容器/镜像/网络/卷管理 | P1 | in-progress | containers-apps | 能力探测与引导安装 Job；容器列表/操作/日志/统计/exec；镜像/网络/卷；确认与审计；测试 |
+| ISSUE-013 | Compose Stack 与声明式应用商店 | P1 | in-progress | containers-apps | 受管 stack 目录、compose 校验/apply/up/down/logs；模板 manifest/变量 schema/渲染安全/升级/卸载数据保留；内置模板 2–3 个；前端页面 |
 
 ### M4 网站、数据库与安全
 
 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
 |----|------|--------|------|------|----------|
-| ISSUE-014 | 网站与反向代理（Nginx/OpenResty 配置生命周期） | P1 | todo | sites-proxy | 后端探测/安装引导；站点 CRUD + apply（校验/备份/替换/reload/健康检查/回滚）；漂移检测；日志尾部；前端页面 |
+| ISSUE-014 | 网站与反向代理（Nginx/OpenResty 配置生命周期） | P1 | in-progress | sites-proxy | 后端探测/安装引导；站点 CRUD + apply（校验/备份/替换/reload/健康检查/回滚）；漂移检测；日志尾部；前端页面 |
 | ISSUE-015 | 证书管理与 ACME HTTP-01 | P1 | todo | sites-proxy | 证书上传解析/匹配/存储；ACME 账户/签发/续期（含 staging 测试）；绑定站点与自动续期检查；测试 |
-| ISSUE-016 | 数据库引擎管理（MySQL/PostgreSQL/Redis） | P1 | todo | databases | 能力探测/安装 Job/纳管/启停；数据库/用户/授权/密码管理（无明文泄露路径）；连通性测试；前端页面；三发行版适配验证 |
-| ISSUE-017 | 防火墙、SSH 加固确认窗口、fail2ban 与安全基线 | P1 | todo | security-firewall | UFW/firewalld 规则抽象/apply/回滚；SSH 白名单配置+延迟确认自动回滚（Agent 本地定时器）；fail2ban；基线检查；前端页面 |
+| ISSUE-016 | 数据库引擎管理（MySQL/PostgreSQL/Redis） | P1 | in-progress | databases | 能力探测/安装 Job/纳管/启停；数据库/用户/授权/密码管理（无明文泄露路径）；连通性测试；前端页面；三发行版适配验证 |
+| ISSUE-017 | 防火墙、SSH 加固确认窗口、fail2ban 与安全基线 | P1 | in-progress | security-firewall | UFW/firewalld 规则抽象/apply/回滚；SSH 白名单配置+延迟确认自动回滚（Agent 本地定时器）；fail2ban；基线检查；前端页面 |
 
 ### M5 告警、插件、打包
 
 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
 |----|------|--------|------|------|----------|
-| ISSUE-018 | 告警规则评估与通知通道 | P1 | todo | audit-alerts | metric/event/cert_expiry/agent_offline 规则；冷却/恢复/去重；SMTP 与 Webhook（HMAC/重试/SSRF 防护）；测试发送；前端页面 |
+| ISSUE-018 | 告警规则评估与通知通道 | P1 | in-progress | audit-alerts | metric/event/cert_expiry/agent_offline 规则；冷却/恢复/去重；SMTP 与 Webhook（HMAC/重试/SSRF 防护）；测试发送；前端页面 |
 | ISSUE-019 | 审计导出与保留策略清理 | P1 | todo | audit-alerts | 筛选/导出（CSV/NDJSON）/大小限制；分批清理任务；保留配置；测试 |
-| ISSUE-020 | WASM 插件宿主 MVP 与示例插件 | P1 | todo | plugin-system | wasmtime Component 加载/manifest/权限/签名校验/KV/http/notify/capability 代理/限额；安装启停升级卸载；UI iframe 桥；示例插件端到端；前端页面 |
-| ISSUE-021 | 打包（deb/rpm/pacman）、systemd 与安装初始化 | P1 | todo | packaging | 三格式包构建（x86_64/arm64 矩阵）、sysusers/tmpfiles、服务单元、setup-token/初始化、升级/卸载冒烟；文档/用户手册安装章节 |
-| ISSUE-022 | 发布工具链与诊断命令 | P2 | todo | release/ctl | set-version/check-version、CHANGELOG/版本一致性检查、`rspanel-ctl doctor`、产物校验和与发布草稿流程 |
+| ISSUE-020 | WASM 插件宿主 MVP 与示例插件 | P1 | in-progress | plugin-system | wasmtime Component 加载/manifest/权限/签名校验/KV/http/notify/capability 代理/限额；安装启停升级卸载；UI iframe 桥；示例插件端到端；前端页面 |
+| ISSUE-021 | 打包（deb/rpm/pacman）、systemd 与安装初始化 | P1 | in-progress | packaging | 三格式包构建（x86_64/arm64 矩阵）、sysusers/tmpfiles、服务单元、setup-token/初始化、升级/卸载冒烟；文档/用户手册安装章节 |
+| ISSUE-022 | 发布工具链与诊断命令 | P2 | in-progress | release/ctl | set-version/check-version、CHANGELOG/版本一致性检查、`rspanel-ctl doctor`、产物校验和与发布草稿流程 |
 
 ### M6 硬化与发布
 

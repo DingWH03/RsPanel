@@ -1,5 +1,7 @@
 # Web 服务与业务编排模块（rspanel-server）
 
+> 实现状态（v0.1.0 未发布）：已实现认证/用户角色、主机/服务/进程、Job 与 SSE、文件、终端桥接、站点、数据库能力、容器/镜像、应用预览、安全概览、审计、告警 CRUD、插件列表/ticket、设置、OpenAPI 与 SPA 内嵌。限流、TOTP、API Token、Job 取消/恢复、告警评估发送、WASM 宿主、审计导出/保留清理仍待实现。
+
 ## 1. 职责与边界
 
 - 提供 `/api/v1` REST API、OpenAPI 文档、SPA 静态资源（默认内嵌构建产物，可 `--web-root` 覆盖）、SSE `/api/v1/events`、WS `/api/v1/ws/terminal/{id}` 入口。
