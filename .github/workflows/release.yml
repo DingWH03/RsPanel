@@ -124,3 +124,5 @@ jobs:
           body_path: release-notes.md
           draft: true
           prerelease: false
+
+# RsPanel workflow
