@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Shared helpers for RsPanel package build scripts.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION")"
+DIST="$ROOT/dist"
+
+normalize_arch() {
+  local raw="${1:-$(uname -m)}"
+  case "$raw" in
+    x86_64|amd64) echo "x86_64" ;;
+    aarch64|arm64) echo "aarch64" ;;
+    *) echo "error: unsupported architecture: $raw" >&2; exit 1 ;;
+  esac
+}
+
+deb_arch() { case "$1" in x86_64) echo amd64 ;; aarch64) echo arm64 ;; esac; }
+rpm_arch() { echo "$1"; }
+
+prepare_binaries() {
+  local arch="$1"
+  local host_arch
+  host_arch="$(normalize_arch)"
+  if [[ "$arch" != "$host_arch" ]]; then
+    echo "error: cross packaging is not supported (host=$host_arch requested=$arch)" >&2
+    exit 1
+  fi
+  export PATH="$HOME/.local/bin:$PATH"
+  if [[ -f "$ROOT/web/package.json" ]]; then
+    local needs_web=0
+    if [[ ! -f "$ROOT/web/dist/index.html" ]]; then
+      needs_web=1
+    elif find "$ROOT/web/src" "$ROOT/web/index.html" "$ROOT/web/package.json" "$ROOT/web/vite.config.ts" \
+      -newer "$ROOT/web/dist/index.html" -print -quit 2>/dev/null | grep -q .; then
+      needs_web=1
+    fi
+    if [[ "$needs_web" -eq 1 ]]; then
+      if ! command -v pnpm >/dev/null 2>&1; then
+        echo "error: pnpm is required to build the web frontend" >&2
+        exit 1
+      fi
+      (cd "$ROOT/web" && pnpm install --frozen-lockfile --silent && pnpm build >/dev/null)
+    else
+      echo "web/dist is up to date; skipping frontend build"
+    fi
+  fi
+  (cd "$ROOT" && cargo build --release --locked --bin rspanel-agent --bin rspanel-server --bin rspanel-ctl)
+}
+
+stage_common() {
+  local stage="$1"
+  mkdir -p "$stage/usr/bin" \
+    "$stage/usr/lib/systemd/system" \
+    "$stage/usr/lib/sysusers.d" \
+    "$stage/usr/lib/tmpfiles.d" \
+    "$stage/etc/rspanel/certs" \
+    "$stage/var/lib/rspanel/server" \
+    "$stage/var/lib/rspanel/plugins" \
+    "$stage/opt/rspanel/stacks"
+  install -m 0755 "$ROOT/target/release/rspanel-agent" "$stage/usr/bin/rspanel-agent"
+  install -m 0755 "$ROOT/target/release/rspanel-server" "$stage/usr/bin/rspanel-server"
+  install -m 0755 "$ROOT/target/release/rspanel-ctl" "$stage/usr/bin/rspanel-ctl"
+  install -m 0644 "$ROOT/packaging/systemd/rspanel-agent.service" "$stage/usr/lib/systemd/system/rspanel-agent.service"
+  install -m 0644 "$ROOT/packaging/systemd/rspanel-server.service" "$stage/usr/lib/systemd/system/rspanel-server.service"
+  install -m 0644 "$ROOT/packaging/sysusers/rspanel.conf" "$stage/usr/lib/sysusers.d/rspanel.conf"
+  install -m 0644 "$ROOT/packaging/tmpfiles/rspanel.conf" "$stage/usr/lib/tmpfiles.d/rspanel.conf"
+  install -m 0640 "$ROOT/config/server.toml.example" "$stage/etc/rspanel/server.toml"
+  install -m 0600 "$ROOT/config/agent.toml.example" "$stage/etc/rspanel/agent.toml"
+}
+
+POSTINST_BODY='set -e
+if command -v systemd-sysusers >/dev/null 2>&1; then
+  systemd-sysusers rspanel.conf >/dev/null 2>&1 || true
+fi
+if ! getent group rspanel >/dev/null 2>&1; then
+  groupadd --system rspanel || true
+fi
+if ! id rspanel >/dev/null 2>&1; then
+  useradd --system --gid rspanel --home-dir /var/lib/rspanel --shell /usr/sbin/nologin rspanel || true
+fi
+if command -v systemd-tmpfiles >/dev/null 2>&1; then
+  systemd-tmpfiles --create rspanel.conf >/dev/null 2>&1 || true
+fi
+for d in /run/rspanel /var/lib/rspanel /var/lib/rspanel/server /var/lib/rspanel/plugins /etc/rspanel /etc/rspanel/certs /opt/rspanel /opt/rspanel/stacks; do
+  install -d "$d"
+done
+chown root:rspanel /run/rspanel /etc/rspanel
+chmod 0750 /run/rspanel /etc/rspanel
+chown -R rspanel:rspanel /var/lib/rspanel/server /var/lib/rspanel/plugins
+chmod 0750 /var/lib/rspanel /var/lib/rspanel/server /var/lib/rspanel/plugins
+chown root:rspanel /etc/rspanel/server.toml || true
+chmod 0640 /etc/rspanel/server.toml || true
+chown root:root /etc/rspanel/agent.toml || true
+chmod 0600 /etc/rspanel/agent.toml || true
+if [ -d /run/systemd/system ]; then
+  systemctl daemon-reload >/dev/null 2>&1 || true
+  systemctl enable rspanel-agent.service rspanel-server.service >/dev/null 2>&1 || true
+  systemctl restart rspanel-agent.service >/dev/null 2>&1 || systemctl start rspanel-agent.service >/dev/null 2>&1 || true
+  systemctl restart rspanel-server.service >/dev/null 2>&1 || systemctl start rspanel-server.service >/dev/null 2>&1 || true
+fi'

@@ -1,0 +1,28 @@
+[Unit]
+Description=RsPanel Control Plane Server
+Documentation=https://github.com/DingWH03/RsPanel
+After=network-online.target rspanel-agent.service
+Wants=network-online.target rspanel-agent.service
+ConditionPathExists=/etc/rspanel/server.toml
+
+[Service]
+Type=simple
+User=rspanel
+Group=rspanel
+ExecStart=/usr/bin/rspanel-server --config /etc/rspanel/server.toml
+Restart=on-failure
+RestartSec=2
+LimitNOFILE=65536
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ReadWritePaths=/var/lib/rspanel
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

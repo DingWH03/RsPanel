@@ -49,17 +49,6 @@ jobs:
           arguments: --all-features
           rust-version: stable
 
-      - name: Rust format, clippy, check, test, doc
-        if: hashFiles('Cargo.toml') != ''
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo fmt --all -- --check
-          cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-          cargo check --locked --workspace --all-targets
-          cargo test --locked --workspace
-          RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps
-
       - name: Setup pnpm
         if: hashFiles('web/package.json') != ''
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
@@ -85,6 +74,17 @@ jobs:
           pnpm typecheck
           pnpm test
           pnpm build
+
+      - name: Rust format, clippy, check, test, doc
+        if: hashFiles('Cargo.toml') != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fmt --all -- --check
+          cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+          cargo check --locked --workspace --all-targets
+          cargo test --locked --workspace
+          RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps
 
       - name: Web OpenAPI generation drift check
         if: hashFiles('web/scripts/generate-api.mjs') != '' && hashFiles('web/package.json') != ''
