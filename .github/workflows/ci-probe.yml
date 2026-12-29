@@ -1,0 +1,10 @@
+name: CI Probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [develop]
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo probe-ok
