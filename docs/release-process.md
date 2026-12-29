@@ -12,6 +12,7 @@
   - `RC`：发布候选分支，由 `develop` 的 promotion PR 同步；在 RC 上完成发布验证与修复（修复需同时回合 develop）。
   - `master`：稳定发布分支，由 `RC` 的 promotion PR 同步；仅接受经发布验证的提交。
   - 发布时在 `master` 上打 tag `vX.Y.Z` 并触发/执行发布；三分支发布后 tree 应一致（可用 `git rev-parse <ref>^{tree}` 校验）。
+- **合并策略（强制）**：所有 PR（含功能/修复/文档与 promotion PR）一律使用 **merge commit** 合并（`gh pr merge --merge`）；禁止 squash/rebase。仓库已关闭 squash/rebase merge，rulesets 仅允许 merge commit；`master` 不强制线性历史，确保 `develop → RC → master` 共同祖先连续，避免下次 promotion 重放差异/冲突。
 - **禁止**：未经维护者明确指令不打 tag、不推送、不创建 Release；不在已发布 tag 上重写历史。
 
 ## 2. 发布产物

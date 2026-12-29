@@ -44,6 +44,7 @@
 ## 3. 分支与提交
 
 - **分支模型**：`develop`（日常集成，默认开发分支）→ `RC`（发布候选）→ `master`（稳定发布）；功能/修复/文档分支从 `develop` 拉出，经 PR 合并回 `develop`；发布时 promotion PR 同步分支并打 tag（详见 [release-process.md](release-process.md)、[ci.md](ci.md) 与 rulesets 说明）。`RC`/`master`/tag 受保护，管理员例外需记录。
+- **合并策略（强制）**：所有 PR（含功能/修复/文档与 promotion PR）必须使用 **merge commit** 合并（`gh pr merge --merge`），禁止 squash 与 rebase；仓库 `allow_squash_merge=false`、`allow_rebase_merge=false`，rulesets 仅允许 merge commit，且 `master` 不启用线性历史。禁止用 squash/rebase 造成 `RC`/`master` 丢失共同祖先。
 - **分支命名**：`feat/<scope>-<描述>`、`fix/<scope>-<描述>`、`docs/<描述>`、`refactor/...`、`chore/...`。
 - **提交规范**：Conventional Commits，例如 `feat(sites): 支持配置校验失败自动回滚`、`fix(agent): 拒绝越界符号链接`、`docs(adr): 记录 WASM 插件沙箱边界`；一个提交只做一类事，不混入无关格式化；使用 DCO 签署 `git commit -s`（`Signed-off-by`）。
 - **提交前检查**：`git diff --check`、`git status --short`/`git status --ignored --short`（确认本地 `config/*.toml`、`.env*` 未被暂存）；不提交真实凭据、token、私钥、数据库连接串、个人绝对路径、生成物（除约定的 OpenAPI/生成类型外）。

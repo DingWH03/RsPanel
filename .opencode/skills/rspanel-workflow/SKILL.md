@@ -109,6 +109,7 @@ pnpm run generate-api -- --check
 
 - 远端预期：`DingWH03/RsPanel`（public），`origin` 指向该仓库；本地默认开发分支 `develop`。
 - 三分支：`develop`（日常集成）→ `RC`（发布候选）→ `master`（稳定发布）。功能/修复/文档 PR 到 `develop`；promotion PR `develop → RC`、`RC → master`；tag `vX.Y.Z` 只在 `master`。分支/标签由 rulesets 保护（见 `docs/ci.md` §2）；管理员可在明确记录的情况下 bypass。
+- **合并策略（强制）**：所有 PR（包括功能/修复/文档与 promotion PR）一律使用 **merge commit** 合并（`gh pr merge --merge`），禁止 squash 与 rebase；仓库已关闭 squash/rebase merge，rulesets 仅允许 merge commit，`master` 不启用 required linear history。不要在文档/PR/发布流程中使用 squash/rebase。
 - 提交：Conventional Commits + DCO (`git commit -s`)；提交前 `git diff --check`、`git status --short`；不提交真实凭据/个人路径/构建产物/本地配置。
 - 版本：`VERSION` 为唯一来源；发布版本与 `Cargo.toml [workspace.package].version`、`web/package.json`、`CHANGELOG.md` 同步；当前未发布 `0.1.0`。`scripts/check-version.sh [tag]` 校验，`scripts/extract-changelog.sh` 生成 release notes；发布前按 `docs/release-process.md` 清单执行。
 - 发布：仅用户明确指令时创建 tag/发布；release workflow 产物为 draft，GPG 签名为可选 secret；未配置时在发布说明/步骤摘要中如实标注。

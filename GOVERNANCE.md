@@ -23,7 +23,8 @@ Maintainer contact: [dingvero@outlook.com](mailto:dingvero@outlook.com) (also us
 ## Branches, review and merge
 
 - **Branch model**: `develop` (integration) → `RC` (release candidate) → `master` (releasable). Feature/fix/docs PRs target `develop`; promotions use PRs `develop → RC` and `RC → master`; releases are tagged from `master`.
-- Branch and tag rulesets protect `develop`, `RC`, `master` and release tags (no deletion/force-push; PR + review requirements on `RC`/`master`; linear history on `master`/tags); admins can bypass only for documented emergencies.
+- **Merge policy (mandatory)**: every PR — including feature/fix/docs PRs and promotion PRs — is merged with a **merge commit**; squash merges and rebase merges are disabled and must not be used. `master` does not require linear history so merge commits keep the shared ancestry across `develop → RC → master` and prevent repeated promotion conflicts.
+- Branch and tag rulesets protect `develop`, `RC`, `master` and release tags (no deletion/force-push; PR + review requirements on `RC`/`master` with merge-commit-only merge methods); admins can bypass only for documented emergencies.
 - At least one maintainer review is expected; the maintainer may self-merge their own changes after CI passes. All code contributions require DCO sign-off (`Signed-off-by`), no CLA.
 - CI checks (`.github/workflows/`) should be green before merge. Exceptions (e.g. unavailable external runner) must be documented in the PR with explicit verification notes.
 - Generated files (OpenAPI exported spec, generated frontend types, etc.) must be regenerated, never hand-edited.

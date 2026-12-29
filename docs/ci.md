@@ -21,10 +21,11 @@
 ## 2. 分支与保护规则（同 rsTerminal）
 
 - **分支**：`develop`（日常集成/默认开发分支）、`RC`（发布候选）、`master`（可发布稳定分支）。功能/修复/文档 PR → `develop`；promotion PR：`develop → RC`、`RC → master`；发布 tag 仅在 `master` 上创建。
+- **合并策略（强制）**：所有 PR（包括功能/修复/文档 PR 与 promotion PR）一律使用 **merge commit** 合并，禁止 squash 与 rebase。仓库设置已关闭 squash/rebase merge，rulesets 的 `allowed_merge_methods` 仅保留 `merge`；`master` 不启用 `required_linear_history`，以保证 `develop → RC → master` 始终保留共同祖先，避免下次 promotion 重放差异/冲突。
 - **Rulesets**（仓库设置，与 rsTerminal 对齐）：
   - `Develop Protection`（`refs/heads/develop`）：禁止删除、禁止非快进、限制创建/更新；管理员可按规则绕过（紧急情况需在 PR/记录中说明）。
-  - `RC Protection`（`refs/heads/RC`）：禁止删除/非快进；PR 必需（1 个 approve、解决 review thread、允许 merge/squash/rebase）；管理员规则绕过。
-  - `Master Protection`（`refs/heads/master`）：禁止删除/非快进；必须线性历史；PR 必需（1 个 approve、code owner review、解决 review thread、允许 merge/squash/rebase）；管理员规则绕过。
+  - `RC Protection`（`refs/heads/RC`）：禁止删除/非快进；PR 必需（1 个 approve、解决 review thread，仅允许 merge commit）；管理员规则绕过。
+  - `Master Protection`（`refs/heads/master`）：禁止删除/非快进；PR 必需（1 个 approve、code owner review、解决 review thread，仅允许 merge commit）；不启用线性历史（合并必须保留 merge commit 祖先关系）；管理员规则绕过。
   - `Release Tag Protection`（`refs/tags/*`）：禁止删除/更新/非快进；要求线性历史；仅管理员可创建/更新/删除。
 - **Required status checks（建议配置）**：在分支保护/ruleset 中为 `master` 配置 `Master CI / gate`，为 `RC`/`develop` 配置 `Reusable Quality / quality`；实际 check 名称以首次运行显示的上下文为准。单人维护仓库可通过管理员 bypass 合并，但合并前仍需本地/CI 门禁通过并记录例外。
 
