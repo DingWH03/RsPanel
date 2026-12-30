@@ -53,7 +53,36 @@ fn parse_event_ts(raw: &str) -> Option<i64> {
         .map(|dt| dt.timestamp_millis())
 }
 
-/// Parse one journalctl short-iso sshd line for accepted/failed authentication events.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct SshActiveSession {
+    pub username: String,
+    pub tty: String,
+    pub source_ip: Option<String>,
+    pub login_time: String,
+    pub idle: String,
+    pub pid: Option<i64>,
+}
+
+pub fn parse_who_u_line(line: &str) -> Option<SshActiveSession> {
+    let tokens: Vec<&str> = line.split_whitespace().collect();
+    if tokens.len() < 4 {
+        return None;
+    }
+    let source_ip = tokens
+        .last()
+        .filter(|t| t.starts_with('(') && t.ends_with(')'))
+        .map(|t| t.trim_matches(|c| c == '(' || c == ')').to_string());
+    Some(SshActiveSession {
+        username: tokens[0].to_string(),
+        tty: tokens[1].to_string(),
+        login_time: format!("{} {}", tokens[2], tokens[3]),
+        source_ip,
+        idle: tokens.get(4).copied().unwrap_or("").to_string(),
+        pid: tokens.get(5).and_then(|s| s.parse::<i64>().ok()),
+    })
+}
+
+/// Parse one journalctl short-iso sshd line for accepted/failed/disconnect events.
 pub fn parse_ssh_line(line: &str) -> Option<SshConnectionEvent> {
     let (ts_raw, rest) = line.trim().split_once(' ')?;
     let ts_ms = parse_event_ts(ts_raw)?;
@@ -67,6 +96,21 @@ pub fn parse_ssh_line(line: &str) -> Option<SshConnectionEvent> {
         // Some journal formats may not include the tag; only accept known prefixes.
         rest.rsplit(": ").next()?
     };
+    let tokens: Vec<&str> = after_tag.split_whitespace().collect();
+    if after_tag.starts_with("Disconnected from user ") {
+        if tokens.len() >= 7 && tokens.get(5) == Some(&"port") {
+            return Some(SshConnectionEvent {
+                ts_ms,
+                kind: "ssh_logout".into(),
+                username: tokens.get(3).copied()?.to_string(),
+                source_ip: tokens.get(4).copied()?.to_string(),
+                source_port: tokens.get(6).and_then(|s| s.parse::<i64>().ok()),
+                result: "success".into(),
+                method: Some("disconnect".into()),
+            });
+        }
+        return None;
+    }
     let (kind, result) = if after_tag.starts_with("Accepted ") {
         ("ssh_login", "success")
     } else if after_tag.starts_with("Failed ") {
@@ -74,7 +118,6 @@ pub fn parse_ssh_line(line: &str) -> Option<SshConnectionEvent> {
     } else {
         return None;
     };
-    let tokens: Vec<&str> = after_tag.split_whitespace().collect();
     let method = tokens.get(1).map(|s| s.to_string());
     let (username, from_idx) = if tokens.get(2) == Some(&"for") {
         if tokens.get(3) == Some(&"invalid") && tokens.get(4) == Some(&"user") {
@@ -103,6 +146,18 @@ pub fn parse_ssh_line(line: &str) -> Option<SshConnectionEvent> {
         result: result.into(),
         method,
     })
+}
+
+pub fn ssh_active_sessions() -> Result<Vec<SshActiveSession>> {
+    if !command_exists("who") {
+        return Ok(Vec::new());
+    }
+    let out = Command::new("who").arg("-u").output()?;
+    if !out.status.success() {
+        return Ok(Vec::new());
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    Ok(text.lines().filter_map(parse_who_u_line).collect())
 }
 
 /// Collect recent SSH authentication events from systemd journal (root/Agent only in production).
@@ -324,6 +379,26 @@ mod tests {
             parse_ssh_line("2026-12-30T08:26:00+0800 host sshd[99]: Connection closed by 1.2.3.4")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn parses_disconnect_and_active_sessions() {
+        let line =
+            "2026-12-30T08:25:54+0800 host sshd[1]: Disconnected from user dwh 10.8.0.1 port 43084";
+        let ev = parse_ssh_line(line).unwrap();
+        assert_eq!(ev.kind, "ssh_logout");
+        assert_eq!(ev.username, "dwh");
+        assert_eq!(ev.source_ip, "10.8.0.1");
+        assert_eq!(ev.source_port, Some(43084));
+        let who = parse_who_u_line(
+            "dwh      pts/0        2026-12-29 23:55 14:04     3001736 (192.168.4.118)",
+        )
+        .unwrap();
+        assert_eq!(who.username, "dwh");
+        assert_eq!(who.tty, "pts/0");
+        assert_eq!(who.source_ip.as_deref(), Some("192.168.4.118"));
+        assert_eq!(who.pid, Some(3001736));
+        assert_eq!(who.login_time, "2026-12-29 23:55");
     }
 
     #[test]

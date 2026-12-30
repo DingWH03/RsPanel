@@ -35,22 +35,46 @@ interface ServiceItem { unit: string; description: string; active_state: string 
 interface SiteItem { id: string; name: string }
 interface ContainerItem { id: string; name: string; image: string }
 
-function LogView({ result }: { result: LogResult | null }) {
+function LogView({ result, filename }: { result: LogResult | null; filename: string }) {
   const { t } = useApp();
   if (!result) return <div className="muted">{t('common.empty')}</div>;
+  function download() {
+    if (!result) return;
+    const blob = new Blob([result.lines.join('\n') + '\n'], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
   return (
     <>
       {result.message && <div className="alert alert-warn">{result.message}</div>}
-      {result.path && <div className="muted mono">{result.path}</div>}
+      <div className="inline-form">
+        {result.path && <span className="muted mono">{result.path}</span>}
+        <button className="btn btn-sm" onClick={download} disabled={result.lines.length === 0}>{t('logs.downloadCurrent')}</button>
+      </div>
       <pre className="log-view">{result.lines.length > 0 ? result.lines.join('\n') : '(empty)'}</pre>
       {result.truncated && <div className="muted">{t('logs.truncated')}</div>}
     </>
   );
 }
 
+interface SshSession {
+  username: string;
+  tty: string;
+  source_ip?: string | null;
+  login_time: string;
+  idle: string;
+  pid?: number | null;
+}
+
 export function LogsPage() {
   const { t } = useApp();
   const [tab, setTab] = useState<TabKey>('panel');
+  const [follow, setFollow] = useState(false);
+  const [sshSessions, setSshSessions] = useState<SshSession[]>([]);
   const [error, setError] = useState<unknown>(null);
 
   // panel logs
@@ -163,6 +187,12 @@ export function LogsPage() {
         `/hosts/local/access-events${qs({ kind: accessKind, username: accessUser, limit: 200 })}`,
       );
       setAccessEvents(data.items);
+      try {
+        const sessions = await api<{ items: SshSession[] }>('/hosts/local/ssh-sessions');
+        setSshSessions(sessions.items || []);
+      } catch {
+        setSshSessions([]);
+      }
     } catch (err) {
       setError(err);
     }
@@ -213,6 +243,18 @@ export function LogsPage() {
     if (tab === 'access') void loadAccess();
   }, [tab, loadAccess]);
 
+  useEffect(() => {
+    if (!follow) return;
+    const timer = window.setInterval(() => {
+      if (tab === 'panel') { void loadPanel(); void loadArchives(); }
+      else if (tab === 'services') void loadUnit();
+      else if (tab === 'sites') void loadSite();
+      else if (tab === 'containers') void loadContainer();
+      else void loadAccess();
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [follow, tab, loadPanel, loadArchives, loadUnit, loadSite, loadContainer, loadAccess]);
+
   const tabs: Array<{ key: TabKey; label: string }> = [
     { key: 'panel', label: t('logs.tabPanel') },
     { key: 'services', label: t('logs.tabServices') },
@@ -223,7 +265,12 @@ export function LogsPage() {
 
   return (
     <>
-      <PageHeader title={t('logs.title')} />
+      <PageHeader title={t('logs.title')} actions={
+        <label className="checkbox">
+          <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
+          {t('logs.follow')}
+        </label>
+      } />
       <div className="tab-bar">
         {tabs.map((item) => (
           <button
@@ -274,7 +321,7 @@ export function LogsPage() {
             </div>
           </Card>
           <Card>
-            <LogView result={panelResult} />
+            <LogView result={panelResult} filename={`rspanel-${source}.log`} />
           </Card>
           {archives.length > 0 && (
             <Card title={t('logs.archives')}>
@@ -319,7 +366,7 @@ export function LogsPage() {
             </div>
           </Card>
           <Card>
-            <LogView result={unitResult} />
+            <LogView result={unitResult} filename={`${unit || "unit"}.log`} />
           </Card>
         </>
       )}
@@ -347,7 +394,7 @@ export function LogsPage() {
             )}
           </Card>
           <Card>
-            <LogView result={siteResult} />
+            <LogView result={siteResult} filename={`site-${siteKind}.log`} />
           </Card>
         </>
       )}
@@ -376,7 +423,7 @@ export function LogsPage() {
             )}
           </Card>
           <Card>
-            <LogView result={containerResult} />
+            <LogView result={containerResult} filename={`container.log`} />
           </Card>
         </>
       )}
@@ -399,6 +446,21 @@ export function LogsPage() {
                 {t('common.refresh')}
               </button>
             </div>
+          </Card>
+          <Card title={t('logs.sshSessions')}>
+            <Table head={[t('logs.username'), 'TTY', 'From', t('logs.loginTime'), t('logs.idle'), 'PID']}>
+              {sshSessions.length === 0 && <tr><td colSpan={6}><Empty /></td></tr>}
+              {sshSessions.map((s) => (
+                <tr key={`${s.tty}-${s.pid}`}>
+                  <td>{s.username}</td>
+                  <td className="mono">{s.tty}</td>
+                  <td>{s.source_ip || '-'}</td>
+                  <td>{s.login_time}</td>
+                  <td>{s.idle}</td>
+                  <td className="mono">{s.pid ?? '-'}</td>
+                </tr>
+              ))}
+            </Table>
           </Card>
           <Card>
             <Table head={[t('common.time'), t('logs.kind'), t('logs.username'), 'IP', 'Port', 'Target', t('audit.result')]}>

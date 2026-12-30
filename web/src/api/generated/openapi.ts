@@ -55,6 +55,7 @@ export const API_PATHS = [
   "/api/v1/hosts/{host_id}/services",
   "/api/v1/hosts/{host_id}/services/{unit}/action",
   "/api/v1/hosts/{host_id}/services/{unit}/logs",
+  "/api/v1/hosts/{host_id}/ssh-sessions",
   "/api/v1/images",
   "/api/v1/jobs",
   "/api/v1/jobs/{id}",

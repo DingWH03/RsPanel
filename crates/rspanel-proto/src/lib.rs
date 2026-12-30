@@ -881,6 +881,7 @@ pub fn openapi_document() -> Value {
             "/api/v1/hosts/{host_id}/logs/units/{unit}": {"get": op("Query systemd unit logs via journalctl", "logs:read")},
             "/api/v1/hosts/{host_id}/logs/cleanup": {"post": post("Prune log archives or SQL logs (confirm required)", "logs:manage")},
             "/api/v1/hosts/{host_id}/access-events": {"get": op("List panel login and SSH connection monitoring events", "logs:read")},
+            "/api/v1/hosts/{host_id}/ssh-sessions": {"get": op("List active SSH sessions (who -u)", "logs:read")},
             "/api/v1/sites": {"get": op("List sites", "sites:read"), "post": post("Create/apply site", "sites:manage")},
             "/api/v1/sites/{id}": {"delete": post("Delete site and rendered config", "sites:manage")},
             "/api/v1/sites/{id}/logs": {"get": op("Query fixed-path site access/error logs", "logs:read")},

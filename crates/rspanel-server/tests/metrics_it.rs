@@ -1,7 +1,7 @@
 use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
 use rand::RngCore;
-use rspanel_storage::Store;
+use rspanel_storage::{AccessEventRow, Store};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
@@ -137,6 +137,32 @@ fn metrics_rollup_query_it() {
                 .await
                 .unwrap();
         }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        for (id, kind, user, ip) in [
+            ("ev-panel", "panel_login", "madmin", None),
+            ("ev-ssh", "ssh_login", "dwh", Some("10.0.0.9")),
+        ] {
+            store
+                .insert_access_event(&AccessEventRow {
+                    id: id.into(),
+                    ts: now,
+                    host_id: "local".into(),
+                    kind: kind.into(),
+                    username: Some(user.into()),
+                    source_ip: ip.map(str::to_string),
+                    source_port: Some(22),
+                    target: Some("test".into()),
+                    result: "success".into(),
+                    session_ref: None,
+                    request_id: None,
+                    detail: Some(serde_json::json!({"method": "password"})),
+                })
+                .await
+                .unwrap();
+        }
     });
     drop(rt);
 
@@ -187,6 +213,7 @@ fn metrics_rollup_query_it() {
         .find(|(k, _)| k == "set-cookie")
         .map(|(_, v)| v.split(';').next().unwrap().to_string())
         .unwrap();
+    let csrf = json(&login)["csrf_token"].as_str().unwrap().to_string();
     let from = base_ts - 60_000;
     let to = base_ts + 5 * 60_000;
     let single = http(
@@ -224,4 +251,30 @@ fn metrics_rollup_query_it() {
     assert!(metrics.contains(&"cpu.usage_pct"));
     assert!(metrics.contains(&"mem.used_bytes"));
     assert!(metrics.contains(&"load.1m"));
+
+    // Access-event monitoring API filter
+    let events = http(
+        port,
+        "GET",
+        "/api/v1/hosts/local/access-events?kind=ssh_login&limit=10",
+        &[("Cookie", cookie.clone())],
+        None,
+    );
+    assert_eq!(events.status, 200);
+    let ev_body = json(&events);
+    let items = ev_body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["username"], "dwh");
+    assert_eq!(items[0]["source_ip"], "10.0.0.9");
+
+    // SQL retention cleanup API
+    let cleanup = http(
+        port,
+        "POST",
+        "/api/v1/hosts/local/logs/cleanup",
+        &[("Cookie", cookie.clone()), ("X-Rspanel-CSRF", csrf)],
+        Some("{\"target\":\"sql_retention\",\"confirm\":true}"),
+    );
+    assert_eq!(cleanup.status, 200, "cleanup failed: {}", cleanup.body);
+    assert_eq!(json(&cleanup)["ok"], true);
 }

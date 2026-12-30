@@ -266,6 +266,10 @@ async fn main() {
             get(handlers::access_events_list),
         )
         .route(
+            "/api/v1/hosts/{host_id}/ssh-sessions",
+            get(handlers::ssh_sessions),
+        )
+        .route(
             "/api/v1/hosts/{host_id}/metrics",
             get(handlers::host_metrics),
         )

@@ -500,3 +500,15 @@ pub async fn run_ssh_event_collector(state: Arc<AppState>) {
 fn _status() -> StatusCode {
     StatusCode::OK
 }
+
+pub async fn ssh_sessions(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(host_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "logs:read")?;
+    ensure_local(&host_id)?;
+    let value = agent_call(&state, "security.ssh.sessions", json!({})).await?;
+    Ok(Json(value))
+}

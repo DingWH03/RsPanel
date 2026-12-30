@@ -77,7 +77,8 @@
 | `logs.unit.query` | `{ unit, lines?, q? }` | journalctl 参数化查询（`-u <unit> -n <lines> --no-pager -o short-iso`；unit 白名单；输出上限） |
 | `logs.site.query` | `{ site_name, kind: "access"\|"error", lines?, q? }` | 读 `/var/log/nginx/rspanel-<site>-*.log`（OpenResty 对应目录）固定路径尾部；路径由 Agent 解析，不接受任意路径 |
 | `logs.container.query` | `{ id, tail?, timestamps?, q? }` | `docker logs` 参数化调用（容器 ID/名称白名单，输出上限） |
-| `security.ssh.events` | `{ since_ms? }` | 解析 journald `sshd` 认证成功/失败事件，供 Server 批量写入 `access_events`；仅 root Agent 可调用 |
+| `security.ssh.events` | `{ since_ms? }` | 解析 journald `sshd` 认证成功/失败/断开（`ssh_logout`）事件，供 Server 批量写入 `access_events`；仅 root Agent 可调用 |
+| `security.ssh.sessions` | `{}` | 解析 `who -u` 返回当前活跃 SSH 会话（用户/tty/来源 IP/登录时间/空闲/PID） |
 
 - 后续增量（未在 N1 实现）：`logs.stack.query`（Compose logs）、`logs.stream.open` 实时跟随；N1 采用一次性尾部查询 + 手动刷新。
 

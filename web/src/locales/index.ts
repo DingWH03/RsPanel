@@ -207,6 +207,11 @@ const zh: Dict = {
   'logs.username': '用户名',
   'logs.kind': '类型',
   'logs.truncated': '输出已截断，请缩小范围或减少行数。',
+  'logs.follow': '实时跟随（3 秒）',
+  'logs.downloadCurrent': '下载当前日志',
+  'logs.sshSessions': '当前 SSH 会话',
+  'logs.loginTime': '登录时间',
+  'logs.idle': '空闲',
 
   'error.notFound': '资源不存在',
 };
@@ -416,6 +421,11 @@ const en: Dict = {
   'logs.username': 'Username',
   'logs.kind': 'Kind',
   'logs.truncated': 'Output truncated; narrow the filter or reduce lines.',
+  'logs.follow': 'Live follow (3s)',
+  'logs.downloadCurrent': 'Download current log',
+  'logs.sshSessions': 'Active SSH Sessions',
+  'logs.loginTime': 'Login time',
+  'logs.idle': 'Idle',
 
   'error.notFound': 'Resource not found',
 };

@@ -848,6 +848,13 @@ async fn dispatch_inner(state: &SharedState, method: &str, params: Value) -> Rpc
                 .map_err(|e| (-32000, "operation_failed".into(), e.to_string()))?;
             Ok(json!({ "image": image, "output": out }))
         }
+        "security.ssh.sessions" => {
+            let items = tokio::task::spawn_blocking(rspanel_security::ssh_active_sessions)
+                .await
+                .map_err(|e| internal(format!("ssh session scan failed: {e}")))?
+                .map_err(|e| (-32000, "operation_failed".into(), e.to_string()))?;
+            Ok(json!({ "items": items }))
+        }
         "security.ssh.events" => {
             let since_ms = params.get("since_ms").and_then(Value::as_i64).unwrap_or(0);
             let events =

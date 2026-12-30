@@ -1330,6 +1330,28 @@
         "x-required-permission": "host:read"
       }
     },
+    "/api/v1/hosts/{host_id}/ssh-sessions": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List active SSH sessions (who -u)",
+        "x-required-permission": "logs:read"
+      }
+    },
     "/api/v1/images": {
       "get": {
         "responses": {
