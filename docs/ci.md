@@ -37,7 +37,7 @@
 - PR 模板检查：文档/ADR/roadmap/CHANGELOG、DCO、生成物与测试说明。
 
 ### 3.2 Rust（`Cargo.toml` 存在时）
-- `cargo deny check --all-features`（`deny.toml`）
+- `cargo deny check --all-features`（`deny.toml`；临时忽略项及理由见 `deny.toml` 与 [roadmap.md](roadmap.md) §5 A9）
 - `cargo fmt --all -- --check`
 - `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings`
 - `cargo check --locked --workspace --all-targets`

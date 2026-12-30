@@ -230,6 +230,7 @@
 | A6 | 服务端 `handlers/modules.rs` 过大（sites/certs、alerts、audit 等混杂） | 维护/评审成本高 | 拆分独立 handler 文件并保持路由兼容 |
 | A7 | 站点健康检查探测细化尚未完成 | 站点健康检查闭环待补 | ACME HTTP-01 签发/续期/到期告警已落地（✅ 2026-12-30，mock ACME 单测 + 服务端 IT；真实 staging/生产域名验收记录留待 ISSUE-024）；剩余站点健康检查探测细化 |
 | A8 | 迁移/旧数据未做升级兼容验证（新增表以外） | 老版本升级需确认 | 发布前升级/回滚 smoke 与矩阵验证（ISSUE-024） |
+| A9 | 依赖安全告警临时忽略：`rsa` Marvin（sqlx-mysql 传递）、`libsqlite3-sys 0.30.1` 捆绑 SQLite CVE-2026-119375（sqlx-sqlite 版本约束）、`chrono` 不再维护 | CI `cargo deny`/`cargo audit` 阻塞 | 已在 `deny.toml` 与 security workflow 明确记录并临时忽略；跟踪 sqlx 升级以替换 libsqlite3-sys、评估替换 rsa/chrono；本地 SQLite 文件为 root/rspanel 受信路径，降低 CVE 可利用面 |
 | G1 | GUI 偏工程后台风格，应用商店卡片缺图标/截图/风险高亮，窄屏侧栏未抽屉化 | 视觉层次与移动端体验待提升 | 统一按钮/徽标/间距体系、来源/签名风险高亮、移动端 drawer、可访问性检查 |
 | G2 | 前端 bundle 主 chunk >500 KiB 警告 | 首屏性能与缓存粒度一般 | 路由级 lazy load + manualChunks 分包 |
 

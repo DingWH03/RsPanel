@@ -8,7 +8,16 @@ all-features = true
 
 [advisories]
 unmaintained = "workspace"
-ignore = []
+# Temporary, reviewed advisories (tracked in docs/roadmap.md §5):
+# - RUSTSEC-2023-0071 rsa Marvin timing advisory via sqlx-mysql (no fixed release)
+# - RUSTSEC-2026-0459 bundled SQLite in libsqlite3-sys 0.30.1 via sqlx 0.8.6
+#   (upstream fix requires libsqlite3-sys 0.39 / newer sqlx; local DB files are trusted/root-owned)
+# - RUSTSEC-2026-0543 chrono unmaintained (no vulnerability; migration tracked separately)
+ignore = [
+    "RUSTSEC-2023-0071",
+    "RUSTSEC-2026-0459",
+    "RUSTSEC-2026-0543",
+]
 
 [licenses]
 confidence-threshold = 0.8
