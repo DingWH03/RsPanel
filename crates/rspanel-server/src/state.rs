@@ -11,9 +11,12 @@ use tokio::sync::{Mutex, broadcast};
 #[derive(Debug, Clone)]
 pub struct TerminalSession {
     pub session_id: String,
+    pub stream_id: String,
     pub user_id: String,
     pub host_id: String,
     pub socket_path: PathBuf,
+    pub created_at: i64,
+    pub last_activity: Arc<std::sync::atomic::AtomicI64>,
 }
 
 #[derive(Debug, Clone)]

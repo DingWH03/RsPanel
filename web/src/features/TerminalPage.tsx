@@ -18,6 +18,7 @@ export function TerminalPage() {
   const [error, setError] = useState<unknown>(null);
   const [active, setActive] = useState(false);
   const [status, setStatus] = useState('disconnected');
+  const [exitInfo, setExitInfo] = useState('');
 
   useEffect(() => {
     if (!containerRef.current || termRef.current) return;
@@ -59,6 +60,7 @@ export function TerminalPage() {
         method: 'POST',
         body: JSON.stringify({ host_id: 'local', cols: term.cols, rows: term.rows }),
       });
+      setExitInfo('');
       sessionRef.current = session.session_id;
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
       const ws = new WebSocket(`${proto}//${location.host}${basePath}${session.ws_url}`);
@@ -77,9 +79,13 @@ export function TerminalPage() {
           try {
             const msg = JSON.parse(ev.data);
             if (msg.type === 'exit') {
-              term.writeln('\r\n[process exited]');
+              const reason = msg.reason ? String(msg.reason) : 'closed';
+              term.writeln(`\r\n[process exited: ${reason}]`);
+              setExitInfo(`exit: ${reason}${msg.code !== undefined ? ` (code ${msg.code})` : ''}`);
               setStatus('disconnected');
               setActive(false);
+            } else if (msg.type === 'error') {
+              setExitInfo(`error: ${msg.code || msg.type}${msg.detail ? ` - ${msg.detail}` : ''}`);
             }
           } catch { /* ignore */ }
         }
@@ -127,6 +133,7 @@ export function TerminalPage() {
         }
       />
       <ErrorBox error={error} />
+      {exitInfo && <div className="muted mono">{exitInfo}</div>}
       <div className="terminal-wrap">
         <div ref={containerRef} className="terminal-box" />
       </div>

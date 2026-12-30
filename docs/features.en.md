@@ -18,13 +18,18 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Offline host error mapping (`503 host_offline` with `host_id`), `/healthz` and `/readyz`
 
 ## 2. Terminal & Files
-- [x] Web terminal: session create, Agent PTY, dedicated UDS framed stream, Server WebSocket binary bridge, resize/close
-- [x] xterm.js terminal page with zh-CN/en UI and connection status
+- [x] Web terminal: session create, Agent PTY, dedicated UDS framed stream, Server WebSocket binary bridge, resize/close; fixed session→Agent `stream_id` mapping and socket cleanup
+- [x] Terminal security: shell whitelist (plus explicit configured default shell) with existence check, normalized cwd rejecting `/proc`/`/sys`/`/dev` and requiring root-owned non-group/world-writable dir, cleared environment with only controlled `TERM/LANG/HOME/USER/LOGNAME/SHELL/PATH`
+- [x] Terminal limits: per-user concurrent session limit (`server.toml [terminal] max_sessions_per_user`), idle/max-duration timeouts enforced by both Server (1s check) and Agent local timer with exit reason, 64 KiB input frame cap, resize bounds, 60s orphan cleanup, audited Server reaper
+- [x] Terminal WebSocket same-origin check: requires `Origin` matching `Host` or `public_url`; session bound to user
+- [x] xterm.js terminal page with zh-CN/en UI, connection status and exit/error reason display
 - [x] File listing, hidden/sort/pagination, path normalization and protected path rejection
-- [x] File stat/ETag, text read/edit/save, optimistic conflict detection, atomic write
-- [x] Upload/download (baseline size limits), mkdir, rename, delete confirmation, chmod
-- [x] tar.gz archive/extract Agent capability (foundation)
-- [x] Frontend Files page: navigation, view/edit, upload, download, mkdir, delete
+- [x] File stat/ETag, text read/edit/save, optimistic conflict detection, atomic write preserving mode
+- [x] Streaming upload: Server forwards body chunks (≤1 MiB) through Agent `files.upload.begin/chunk/finish/abort`, temp-file atomic replace, ETag conflict check, cleanup on failure/cancel/oversize, no whole-file buffering
+- [x] Streaming download: Agent chunked reads, `Range` (closed/open/suffix), `206 Partial Content`, `Accept-Ranges`, `ETag`, `If-None-Match` → 304, invalid range 416 with `Content-Range`
+- [x] mkdir, rename, delete confirmation, chmod
+- [x] tar.gz archive/extract API (`/files/archive`, `/files/extract`, rejects traversal/symlinks/excess entries) and frontend archive/extract buttons
+- [x] Frontend Files page: navigation, view/edit, upload, download, archive/extract, mkdir, delete
 
 ## 3. Sites & Reverse Proxy
 - [x] Nginx/OpenResty detection/version, controlled component install (`components.install` nginx) with `nginx -t`
@@ -134,7 +139,7 @@ This file records **implemented and locally verified** user-facing capabilities.
 
 ## 14. Packaging, Installation & Engineering Foundation
 - [x] 19-crate Rust workspace and dependency boundaries; three-backend migration SQL (SQLite verified, PG/MySQL schema ready)
-- [x] OpenAPI 3.1 export (`docs/api/openapi.json`, 102 paths) and frontend generation drift check
+- [x] OpenAPI 3.1 export (`docs/api/openapi.json`, 104 paths) and frontend generation drift check
 - [x] React + TypeScript + Vite SPA embedded in `rspanel-server`, SPA fallback and static cache headers
 - [x] systemd units, `rspanel` system user/group (sysusers), tmpfiles (including `/var/log/rspanel`), config templates
 - [x] deb/rpm/pacman packaging scripts; local Debian arm64 `.deb` install/upgrade, systemd startup, component install, log center and API smoke verification

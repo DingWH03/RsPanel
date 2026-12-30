@@ -248,6 +248,144 @@ pub fn write_file(path: &str, bytes: &[u8], expected_etag: Option<&str>) -> Resu
     stat(&p.to_string_lossy())
 }
 
+#[derive(Debug, Clone)]
+pub struct UploadHandle {
+    pub id: String,
+    pub target: PathBuf,
+    pub temp: PathBuf,
+    pub expected_etag: Option<String>,
+    pub existing_mode: Option<u32>,
+    pub existing_uid: Option<u32>,
+    pub existing_gid: Option<u32>,
+    pub written: u64,
+}
+
+pub fn begin_upload(path: &str, expected_etag: Option<&str>) -> Result<UploadHandle> {
+    let p = normalize(path)?;
+    if is_protected_write(&p) {
+        return Err(FsError::PermissionDenied("protected system path".into()));
+    }
+    if p == Path::new("/") || p.file_name().is_none() {
+        return Err(FsError::Invalid("invalid file path".into()));
+    }
+    let parent = p
+        .parent()
+        .ok_or_else(|| FsError::Invalid("no parent directory".into()))?;
+    if !parent.is_dir() {
+        return Err(FsError::NotFound(format!(
+            "parent directory not found: {}",
+            parent.display()
+        )));
+    }
+    let existing = fs::symlink_metadata(&p)
+        .ok()
+        .filter(|m| !m.file_type().is_symlink());
+    if let Some(expected) = expected_etag
+        && !expected.is_empty()
+    {
+        let actual = existing.as_ref().map(etag_of).unwrap_or_default();
+        if expected != actual {
+            return Err(FsError::Conflict {
+                expected: expected.to_string(),
+                actual,
+            });
+        }
+    }
+    if existing.as_ref().is_some_and(|m| m.is_dir()) {
+        return Err(FsError::Invalid("target is a directory".into()));
+    }
+    let id = uuid::Uuid::now_v7().to_string();
+    let tmp = parent.join(format!(".rspanel-upload-{id}"));
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true).mode(0o600);
+    opts.open(&tmp)?;
+    Ok(UploadHandle {
+        id,
+        target: p,
+        temp: tmp,
+        expected_etag: expected_etag.filter(|s| !s.is_empty()).map(str::to_string),
+        existing_mode: existing.as_ref().map(|m| m.permissions().mode() & 0o7777),
+        existing_uid: existing.as_ref().map(|m| m.uid()),
+        existing_gid: existing.as_ref().map(|m| m.gid()),
+        written: 0,
+    })
+}
+
+pub fn upload_chunk(
+    handle: &mut UploadHandle,
+    offset: u64,
+    bytes: &[u8],
+    max_bytes: u64,
+) -> Result<u64> {
+    if offset != handle.written {
+        return Err(FsError::Invalid(format!(
+            "upload offset mismatch: expected {}, got {offset}",
+            handle.written
+        )));
+    }
+    let end = offset
+        .checked_add(bytes.len() as u64)
+        .ok_or_else(|| FsError::Invalid("upload size overflow".into()))?;
+    if end > max_bytes {
+        return Err(FsError::Invalid(format!(
+            "upload exceeds max size of {max_bytes} bytes"
+        )));
+    }
+    use std::io::{Seek, SeekFrom};
+    let mut f = OpenOptions::new().write(true).open(&handle.temp)?;
+    f.seek(SeekFrom::Start(offset))?;
+    f.write_all(bytes)?;
+    handle.written = end;
+    Ok(end)
+}
+
+pub fn finish_upload(handle: UploadHandle, max_bytes: u64) -> Result<FileStat> {
+    let result = (|| -> Result<FileStat> {
+        if handle.written > max_bytes {
+            return Err(FsError::Invalid(format!(
+                "upload exceeds max size of {max_bytes} bytes"
+            )));
+        }
+        if let Some(expected) = &handle.expected_etag {
+            let current = fs::symlink_metadata(&handle.target)
+                .ok()
+                .filter(|m| !m.file_type().is_symlink())
+                .map(|m| etag_of(&m))
+                .unwrap_or_default();
+            if &current != expected {
+                return Err(FsError::Conflict {
+                    expected: expected.clone(),
+                    actual: current,
+                });
+            }
+        }
+        {
+            let f = OpenOptions::new().write(true).open(&handle.temp)?;
+            f.sync_all()?;
+        }
+        let mode = handle.existing_mode.unwrap_or(0o644);
+        let _ = fs::set_permissions(&handle.temp, fs::Permissions::from_mode(mode));
+        if let (Some(uid), Some(gid)) = (handle.existing_uid, handle.existing_gid) {
+            #[cfg(unix)]
+            if let Some(c) = cstring(&handle.temp) {
+                unsafe {
+                    libc::chown(c.as_ptr(), uid, gid);
+                }
+            }
+        }
+        fs::rename(&handle.temp, &handle.target)?;
+        stat(&handle.target.to_string_lossy())
+    })();
+    if result.is_err() && handle.temp.exists() {
+        let _ = fs::remove_file(&handle.temp);
+    }
+    result
+}
+
+pub fn abort_upload(handle: &UploadHandle) {
+    let _ = fs::remove_file(&handle.temp);
+}
+
 pub fn mkdir(path: &str, parents: bool) -> Result<()> {
     let p = normalize(path)?;
     if is_protected_write(&p) {
@@ -438,6 +576,35 @@ mod tests {
         assert!(out.join("hello.txt").exists() || out.join(f.trim_start_matches('/')).exists());
         assert_eq!(st.size, 5);
         remove(&f, false, None).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn streaming_upload_chunks_conflict_and_abort() {
+        let dir = tmpdir();
+        let file = dir.join("stream.bin");
+        let f = file.to_string_lossy().into_owned();
+        let mut h = begin_upload(&f, None).unwrap();
+        assert_eq!(upload_chunk(&mut h, 0, b"hello ", 1024).unwrap(), 6);
+        assert!(upload_chunk(&mut h, 99, b"x", 1024).is_err());
+        assert_eq!(upload_chunk(&mut h, 6, b"world", 1024).unwrap(), 11);
+        let st = finish_upload(h, 1024).unwrap();
+        assert_eq!(st.size, 11);
+        assert_eq!(st.kind, "file");
+        let etag = st.etag.clone();
+
+        // Conflict detected at finish if target changed during upload.
+        let mut h2 = begin_upload(&f, Some(&etag)).unwrap();
+        upload_chunk(&mut h2, 0, b"new", 1024).unwrap();
+        write_file(&f, b"other", None).unwrap();
+        let err = finish_upload(h2, 1024).unwrap_err();
+        assert!(matches!(err, FsError::Conflict { .. }));
+        assert_eq!(fs::read_to_string(&f).unwrap(), "other");
+
+        // Oversize and abort clean up temp files.
+        let mut h3 = begin_upload(&f, None).unwrap();
+        assert!(upload_chunk(&mut h3, 0, b"12345", 3).is_err());
+        abort_upload(&h3);
+        assert!(!h3.temp.exists());
         let _ = fs::remove_dir_all(&dir);
     }
 }

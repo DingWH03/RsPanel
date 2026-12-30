@@ -190,6 +190,7 @@ pub mod config {
         pub plugin: PluginConfig,
         pub telemetry: TelemetryConfig,
         pub logging: LoggingConfig,
+        pub terminal: AgentTerminalConfig,
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]

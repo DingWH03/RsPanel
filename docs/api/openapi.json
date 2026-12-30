@@ -926,6 +926,31 @@
         "x-required-permission": "authenticated"
       }
     },
+    "/api/v1/files/archive": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create tar.gz archive",
+        "x-required-permission": "files:write"
+      }
+    },
     "/api/v1/files/chmod": {
       "post": {
         "responses": {
@@ -969,7 +994,7 @@
             "bearerAuth": []
           }
         ],
-        "summary": "Download file",
+        "summary": "Streaming download with Range/ETag",
         "x-required-permission": "files:read"
       },
       "put": {
@@ -992,7 +1017,32 @@
             "bearerAuth": []
           }
         ],
-        "summary": "Upload/write file",
+        "summary": "Streaming upload via agent chunk session",
+        "x-required-permission": "files:write"
+      }
+    },
+    "/api/v1/files/extract": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Safely extract tar.gz archive",
         "x-required-permission": "files:write"
       }
     },

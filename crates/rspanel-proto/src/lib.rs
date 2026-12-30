@@ -399,12 +399,16 @@ pub struct ChmodRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ArchiveRequest {
+    #[serde(default)]
+    pub host_id: String,
     pub paths: Vec<String>,
     pub destination: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ExtractRequest {
+    #[serde(default)]
+    pub host_id: String,
     pub archive: String,
     pub destination: String,
 }
@@ -912,11 +916,13 @@ pub fn openapi_document() -> Value {
             "/api/v1/files/list": {"get": op("List directory", "files:read")},
             "/api/v1/files/stat": {"get": op("Stat file", "files:read")},
             "/api/v1/files/read": {"get": op("Read file", "files:read")},
-            "/api/v1/files/content": {"get": op("Download file", "files:read"), "put": post("Upload/write file", "files:write")},
+            "/api/v1/files/content": {"get": op("Streaming download with Range/ETag", "files:read"), "put": post("Streaming upload via agent chunk session", "files:write")},
             "/api/v1/files/mkdir": {"post": post("Create directory", "files:write")},
             "/api/v1/files/rename": {"post": post("Rename/move path", "files:write")},
             "/api/v1/files/remove": {"post": post("Remove path", "files:write")},
             "/api/v1/files/chmod": {"post": post("Change mode", "files:write")},
+            "/api/v1/files/archive": {"post": post("Create tar.gz archive", "files:write")},
+            "/api/v1/files/extract": {"post": post("Safely extract tar.gz archive", "files:write")},
             "/api/v1/terminal/sessions": {"post": post("Create terminal session", "terminal:use")},
             "/api/v1/terminal/sessions/{id}": {"delete": post("Close terminal session", "terminal:use")},
             "/api/v1/ws/terminal/{session_id}": {"get": op("Terminal WebSocket", "terminal:use")},

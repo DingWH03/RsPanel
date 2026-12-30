@@ -110,6 +110,32 @@ export function FilesPage() {
     }
   }
 
+  async function archiveEntry(entry: FileEntry) {
+    setError(null);
+    try {
+      const destination = `${entry.path}.tar.gz`;
+      await api('/files/archive', {
+        method: 'POST',
+        body: JSON.stringify({ host_id: 'local', paths: [entry.path], destination }),
+      });
+      setMessage(`${t('files.archived')}: ${destination}`);
+      void load(path);
+    } catch (err) { setError(err); }
+  }
+
+  async function extractEntry(entry: FileEntry) {
+    setError(null);
+    try {
+      const destination = entry.path.replace(/\.tar\.gz$/, '') || `${entry.path}.extracted`;
+      await api('/files/extract', {
+        method: 'POST',
+        body: JSON.stringify({ host_id: 'local', archive: entry.path, destination }),
+      });
+      setMessage(`${t('files.extracted')}: ${destination}`);
+      void load(path);
+    } catch (err) { setError(err); }
+  }
+
   async function download(entry: FileEntry) {
     try {
       const resp = await fetch(apiUrl(`/files/content${qs({ path: entry.path, host_id: 'local' })}`), { credentials: 'include' });
@@ -174,6 +200,10 @@ export function FilesPage() {
                   <td>{formatTs(entry.mtime_ms)}</td>
                   <td className="row-actions">
                     {entry.kind === 'file' && <button className="btn btn-sm" onClick={() => void download(entry)}>{t('files.download')}</button>}
+                    <button className="btn btn-sm" onClick={() => void archiveEntry(entry)}>{t('files.archive')}</button>
+                    {entry.kind === 'file' && entry.name.endsWith('.tar.gz') && (
+                      <button className="btn btn-sm" onClick={() => void extractEntry(entry)}>{t('files.extract')}</button>
+                    )}
                     <button className="btn btn-sm btn-danger" onClick={() => void remove(entry)}>{t('files.remove')}</button>
                   </td>
                 </tr>

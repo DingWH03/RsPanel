@@ -31,6 +31,7 @@ struct AppState {
     host_collector: Mutex<host::HostCollector>,
     history: Mutex<VecDeque<HostOverview>>,
     terminals: tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<Terminal>>>>,
+    uploads: Mutex<HashMap<String, rspanel_fs::UploadHandle>>,
     runtime_dir: PathBuf,
     operations_dir: PathBuf,
     boot_id: String,
@@ -234,6 +235,7 @@ async fn main() {
         host_collector: Mutex::new(host::HostCollector::new()),
         history: Mutex::new(VecDeque::new()),
         terminals: tokio::sync::Mutex::new(HashMap::new()),
+        uploads: Mutex::new(HashMap::new()),
         runtime_dir: runtime_dir.clone(),
         operations_dir,
         boot_id,
@@ -402,6 +404,10 @@ fn mutating_method(m: &str) -> bool {
             | "files.chmod"
             | "files.archive"
             | "files.extract"
+            | "files.upload.begin"
+            | "files.upload.chunk"
+            | "files.upload.finish"
+            | "files.upload.abort"
             | "terminal.open"
             | "terminal.close"
             | "sites.apply"
@@ -657,6 +663,71 @@ async fn dispatch_inner(state: &SharedState, method: &str, params: Value) -> Rpc
             let res = rspanel_fs::write_file(path, &bytes, expected).map_err(fs_err)?;
             Ok(serde_json::to_value(res).map_err(|e| internal(e.to_string()))?)
         }
+        "files.upload.begin" => {
+            let path = str_param(&params, "path")?.to_string();
+            let expected = params
+                .get("expected_etag")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let handle = rspanel_fs::begin_upload(&path, expected.as_deref()).map_err(fs_err)?;
+            let id = handle.id.clone();
+            state.uploads.lock().unwrap().insert(id.clone(), handle);
+            Ok(json!({
+                "upload_id": id,
+                "max_bytes": state.config.files.max_upload_bytes
+            }))
+        }
+        "files.upload.chunk" => {
+            let upload_id = str_param(&params, "upload_id")?.to_string();
+            let offset = params.get("offset").and_then(Value::as_u64).unwrap_or(0);
+            let content = str_param(&params, "content_base64")?;
+            use base64::Engine;
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(content)
+                .map_err(|_| invalid("invalid base64 chunk"))?;
+            if bytes.len() > 1024 * 1024 {
+                return Err(invalid("upload chunk too large (max 1 MiB)"));
+            }
+            let max_bytes = state.config.files.max_upload_bytes;
+            let written = {
+                let mut map = state.uploads.lock().unwrap();
+                let handle = map.get_mut(&upload_id).ok_or_else(|| {
+                    (
+                        -32004,
+                        "not_found".into(),
+                        "upload session not found".into(),
+                    )
+                })?;
+                rspanel_fs::upload_chunk(handle, offset, &bytes, max_bytes).map_err(fs_err)?
+            };
+            Ok(json!({"upload_id": upload_id, "received": written}))
+        }
+        "files.upload.finish" => {
+            let upload_id = str_param(&params, "upload_id")?.to_string();
+            let handle = state
+                .uploads
+                .lock()
+                .unwrap()
+                .remove(&upload_id)
+                .ok_or_else(|| {
+                    (
+                        -32004,
+                        "not_found".into(),
+                        "upload session not found".into(),
+                    )
+                })?;
+            let stat = rspanel_fs::finish_upload(handle, state.config.files.max_upload_bytes)
+                .map_err(fs_err)?;
+            Ok(serde_json::to_value(stat).map_err(|e| internal(e.to_string()))?)
+        }
+        "files.upload.abort" => {
+            let upload_id = str_param(&params, "upload_id")?.to_string();
+            if let Some(handle) = state.uploads.lock().unwrap().remove(&upload_id) {
+                rspanel_fs::abort_upload(&handle);
+            }
+            Ok(json!({"upload_id": upload_id, "ok": true}))
+        }
         "files.mkdir" => {
             let path = str_param(&params, "path")?;
             let parents = params
@@ -710,22 +781,40 @@ async fn dispatch_inner(state: &SharedState, method: &str, params: Value) -> Rpc
             Ok(json!({ "destination": destination, "ok": true }))
         }
         "terminal.open" => {
-            let cols = params.get("cols").and_then(Value::as_u64).unwrap_or(80) as u16;
-            let rows = params.get("rows").and_then(Value::as_u64).unwrap_or(24) as u16;
+            let cols = params.get("cols").and_then(Value::as_u64).unwrap_or(80);
+            let rows = params.get("rows").and_then(Value::as_u64).unwrap_or(24);
+            if !(2..=500).contains(&cols) || !(2..=500).contains(&rows) {
+                return Err(invalid("terminal size out of range (2..=500)"));
+            }
+            let max_active = state.config.terminal.max_sessions_per_user.max(1) * 8;
+            if state.terminals.lock().await.len() >= max_active as usize {
+                return Err((
+                    -32009,
+                    "operation_conflict".into(),
+                    "maximum active terminal sessions reached".into(),
+                ));
+            }
             let shell = params
                 .get("shell")
                 .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .or_else(|| {
-                    if state.config.terminal.default_shell.is_empty() {
-                        None
-                    } else {
-                        Some(state.config.terminal.default_shell.as_str())
-                    }
-                });
+                .filter(|s| !s.is_empty());
+            let default_shell = if state.config.terminal.default_shell.is_empty() {
+                None
+            } else {
+                Some(state.config.terminal.default_shell.as_str())
+            };
             let cwd = params.get("cwd").and_then(Value::as_str);
-            let term = Terminal::spawn(shell, cwd, cols, rows)
-                .map_err(|e| (-32000, "operation_failed".into(), e.to_string()))?;
+            let term =
+                Terminal::spawn_with_config(shell, default_shell, cwd, cols as u16, rows as u16)
+                    .map_err(|e| match e {
+                        rspanel_terminal::TerminalError::Invalid(m) => {
+                            (-32602, "invalid_argument".into(), m)
+                        }
+                        rspanel_terminal::TerminalError::NotFound(m) => {
+                            (-32004, "not_found".into(), m)
+                        }
+                        other => (-32000, "operation_failed".into(), other.to_string()),
+                    })?;
             let stream_id = uuid::Uuid::now_v7().to_string();
             let sock_path = state.runtime_dir.join(format!("term-{stream_id}.sock"));
             let _ = std::fs::remove_file(&sock_path);
@@ -738,14 +827,19 @@ async fn dispatch_inner(state: &SharedState, method: &str, params: Value) -> Rpc
                 .lock()
                 .await
                 .insert(stream_id.clone(), term_arc.clone());
+            let idle_ms =
+                (state.config.terminal.idle_timeout_minutes as i64).saturating_mul(60_000);
+            let max_ms = (state.config.terminal.max_session_hours as i64).saturating_mul(3_600_000);
             // Accept exactly one bridge connection (server) in background.
             let st = state.clone();
             let sid = stream_id.clone();
             let sp = sock_path.clone();
             let tarc = term_arc.clone();
             tokio::spawn(async move {
-                if let Ok((stream, _)) = listener.accept().await {
-                    let _ = bridge_terminal(stream, tarc.clone()).await;
+                if let Ok(Ok((stream, _))) =
+                    tokio::time::timeout(Duration::from_secs(60), listener.accept()).await
+                {
+                    let _ = bridge_terminal(stream, tarc.clone(), idle_ms, max_ms).await;
                 }
                 let _ = std::fs::remove_file(&sp);
                 let mut t = tarc.lock().await;
@@ -757,10 +851,11 @@ async fn dispatch_inner(state: &SharedState, method: &str, params: Value) -> Rpc
             )
         }
         "terminal.close" => {
-            let stream_id = str_param(&params, "stream_id")?;
-            if let Some(t) = state.terminals.lock().await.remove(stream_id) {
+            let stream_id = str_param(&params, "stream_id")?.to_string();
+            if let Some(t) = state.terminals.lock().await.remove(&stream_id) {
                 t.lock().await.kill();
             }
+            let _ = std::fs::remove_file(state.runtime_dir.join(format!("term-{stream_id}.sock")));
             Ok(json!({ "stream_id": stream_id, "ok": true }))
         }
         "pkg.info" => {
@@ -1064,6 +1159,8 @@ async fn read_frame<R: AsyncReadExt + Unpin>(r: &mut R) -> std::io::Result<Optio
 async fn bridge_terminal(
     stream: UnixStream,
     term: Arc<tokio::sync::Mutex<Terminal>>,
+    idle_ms: i64,
+    max_ms: i64,
 ) -> std::io::Result<()> {
     let (mut rd, mut wr) = tokio::io::split(stream);
     let reader = term.lock().await.take_reader();
@@ -1083,8 +1180,19 @@ async fn bridge_terminal(
             }
         });
     }
+    let created_at = now_ms();
+    let mut last_activity = created_at;
+    let mut ticker = tokio::time::interval(Duration::from_secs(1));
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {
+            _ = ticker.tick() => {
+                if let Some(reason) = rspanel_terminal::timeout_reason(created_at, last_activity, now_ms(), idle_ms, max_ms) {
+                    let payload = json!({"reason": reason}).to_string();
+                    let _ = write_frame(&mut wr, 4, payload.as_bytes()).await;
+                    break;
+                }
+            }
             chunk = rx.recv() => {
                 match chunk {
                     Some(data) => { write_frame(&mut wr, 2, &data).await?; }
@@ -1093,11 +1201,18 @@ async fn bridge_terminal(
             }
             frame = read_frame(&mut rd) => {
                 match frame? {
-                    Some((1, data)) => { term.lock().await.write(&data).map_err(|e| std::io::Error::other(e.to_string()))?; }
+                    Some((1, data)) => {
+                        if data.len() > 64 * 1024 {
+                            let _ = write_frame(&mut wr, 4, br#"{"reason":"frame_too_large"}"#).await;
+                            break;
+                        }
+                        last_activity = now_ms();
+                        term.lock().await.write(&data).map_err(|e| std::io::Error::other(e.to_string()))?;
+                    }
                     Some((3, data)) => {
                         if let Ok(v) = serde_json::from_slice::<Value>(&data) {
-                            let cols = v.get("cols").and_then(Value::as_u64).unwrap_or(80) as u16;
-                            let rows = v.get("rows").and_then(Value::as_u64).unwrap_or(24) as u16;
+                            let cols = v.get("cols").and_then(Value::as_u64).unwrap_or(80).clamp(2, 500) as u16;
+                            let rows = v.get("rows").and_then(Value::as_u64).unwrap_or(24).clamp(2, 500) as u16;
                             let _ = term.lock().await.resize(cols, rows);
                         }
                     }

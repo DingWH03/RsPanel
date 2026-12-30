@@ -20,13 +20,18 @@
 
 ## 2. 终端与文件管理
 
-- [x] Web 终端：创建会话、Agent PTY、独立 UDS 帧流、Server WebSocket 二进制桥接、resize/close
-- [x] xterm.js 终端页面，支持中英文界面与连接状态
+- [x] Web 终端：创建会话、Agent PTY、独立 UDS 帧流、Server WebSocket 二进制桥接、resize/close；修复会话到 Agent `stream_id` 映射与 socket 清理
+- [x] 终端安全：shell 白名单（含显式配置默认 shell）与存在性校验、cwd 规范化/禁止 `/proc`/`/sys`/`/dev`/要求 root 所有且非组/全局可写、环境变量清空后仅注入受控 `TERM/LANG/HOME/USER/LOGNAME/SHELL/PATH`
+- [x] 终端限制：每用户并发会话上限（`server.toml [terminal] max_sessions_per_user`）、空闲超时与最大时长（Server 1 秒检查 + Agent 本地定时器双端生效并返回退出原因）、64 KiB 输入帧上限、resize 尺寸限制、未连接会话 60 秒回收、Server 后台清理任务写审计
+- [x] 终端 WebSocket 同源校验：必须携带 `Origin` 且与 `Host` 或 `public_url` 主机一致，会话绑定用户
+- [x] xterm.js 终端页面，支持中英文界面与连接状态、退出/错误原因显示
 - [x] 文件目录列表、隐藏/排序/分页、路径规范化与受保护路径拒绝
-- [x] 文件 stat/ETag、文本读取/编辑保存、乐观锁冲突检测、原子写
-- [x] 文件上传/下载（基线大小限制）、新建目录、重命名、删除确认、chmod
-- [x] tar.gz 归档/解压 Agent 能力（基础库）
-- [x] 前端文件管理页：路径导航、查看/编辑、上传、下载、新建目录、删除
+- [x] 文件 stat/ETag、文本读取/编辑保存、乐观锁冲突检测、原子写（保留原权限）
+- [x] 流式上传：Server 分块（≤1 MiB）转发 Agent `files.upload.begin/chunk/finish/abort` 会话，临时文件原子替换、ETag 冲突检测、超限/失败/取消自动清理，不使用整文件内存缓冲
+- [x] 流式下载：Agent 分块读取转发、`Range`（闭合/开放/后缀范围）、`206 Partial Content`、`Accept-Ranges`、`ETag`、`If-None-Match` → 304、无效范围 416 与 `Content-Range`
+- [x] 文件新建目录、重命名、删除确认、chmod
+- [x] tar.gz 归档/解压 API（`/files/archive`、`/files/extract`，拒绝路径穿越/符号链接/过多条目）与前端压缩/解压按钮
+- [x] 前端文件管理页：路径导航、查看/编辑、上传、下载、压缩/解压、新建目录、删除
 
 ## 3. 网站与反向代理
 
@@ -148,7 +153,7 @@
 ## 14. 打包、安装与工程基础（工程交付）
 
 - [x] 19 个 Rust workspace crate 与依赖边界；三后端迁移 SQL（SQLite 已实测，PG/MySQL schema 就绪）
-- [x] OpenAPI 3.1 导出（`docs/api/openapi.json`，当前 102 条路径）与前端生成物漂移检查
+- [x] OpenAPI 3.1 导出（`docs/api/openapi.json`，当前 104 条路径）与前端生成物漂移检查
 - [x] React + TypeScript + Vite SPA，内嵌于 `rspanel-server`，SPA fallback 与静态缓存头
 - [x] systemd 单元、`rspanel` 系统用户/组（sysusers）、tmpfiles（含 `/var/log/rspanel`）、配置模板
 - [x] deb/rpm/pacman 打包脚本；本机 Debian arm64 `.deb` 安装/升级、systemd 启动、组件安装、日志中心与接口冒烟验证

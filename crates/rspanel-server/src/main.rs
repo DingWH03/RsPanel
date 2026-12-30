@@ -170,6 +170,7 @@ async fn main() {
     jobs::spawn(state.clone());
     alerts::spawn(state.clone());
     tokio::spawn(handlers::run_metrics_collector(state.clone()));
+    tokio::spawn(handlers::run_terminal_reaper(state.clone()));
 
     // Background retention pruning (SQL minimal logs + panel log archives).
     {
@@ -366,6 +367,8 @@ async fn main() {
         .route("/api/v1/files/rename", post(handlers::files_rename))
         .route("/api/v1/files/remove", post(handlers::files_remove))
         .route("/api/v1/files/chmod", post(handlers::files_chmod))
+        .route("/api/v1/files/archive", post(handlers::files_archive))
+        .route("/api/v1/files/extract", post(handlers::files_extract))
         .route("/api/v1/terminal/sessions", post(handlers::terminal_create))
         .route(
             "/api/v1/terminal/sessions/{id}",

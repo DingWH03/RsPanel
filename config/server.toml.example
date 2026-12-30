@@ -69,3 +69,8 @@ dir = "/var/log/rspanel/server"
 max_size_mb = 20
 retention_days = 30
 archive_max_mb = 512
+
+[terminal]
+max_sessions_per_user = 5
+idle_timeout_minutes = 30
+max_session_hours = 8
