@@ -112,13 +112,17 @@
 - [x] 站点名称、语言、审计/Job/日志/指标保留天数设置读取/更新（白名单 + 审计）
 - [x] 系统信息接口（版本、构建、主机名、初始化状态、Agent 连通性）
 - [x] 组件状态/安装 API（nginx/docker）与页面安装按钮/Job 进度
-- [x] `rspanel-ctl doctor`、`export-openapi`、`version`、`setup-token`、`reset-admin`
+- [x] `rspanel-ctl doctor`、`export-openapi`、`version`、`setup-token`、`reset-admin`、`restore-backup`
+- [x] 面板运维信息 API/设置页：bind、public_url、trusted_proxies、数据库后端、日志目录、保留策略
+- [x] 面板备份下载：`POST /api/v1/system/backup/export` 生成 tar.gz（SQLite 一致性快照 `VACUUM INTO` + `manifest.json` + `config/server.toml`，明确排除 `master.key`，写审计）
+- [x] 面板备份恢复 CLI：`rspanel-ctl restore-backup --file <tar.gz> --yes [--restore-config] [--force]`（校验格式/路径/大小，替换前保留当前 DB 的 `.bak-<timestamp>` 副本，支持仅 SQLite）
+- [x] 升级信息 API：当前版本、发布页与升级步骤指引（离线提示，不自动联网升级）
 - [x] 个人资料页展示用户信息/角色/权限；中英文切换与浅/深色主题
 
 ## 14. 打包、安装与工程基础（工程交付）
 
 - [x] 19 个 Rust workspace crate 与依赖边界；三后端迁移 SQL（SQLite 已实测，PG/MySQL schema 就绪）
-- [x] OpenAPI 3.1 导出（`docs/api/openapi.json`，当前 67 条路径）与前端生成物漂移检查
+- [x] OpenAPI 3.1 导出（`docs/api/openapi.json`，当前 70 条路径）与前端生成物漂移检查
 - [x] React + TypeScript + Vite SPA，内嵌于 `rspanel-server`，SPA fallback 与静态缓存头
 - [x] systemd 单元、`rspanel` 系统用户/组（sysusers）、tmpfiles（含 `/var/log/rspanel`）、配置模板
 - [x] deb/rpm/pacman 打包脚本；本机 Debian arm64 `.deb` 安装/升级、systemd 启动、组件安装、日志中心与接口冒烟验证

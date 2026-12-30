@@ -1493,6 +1493,28 @@
         "x-required-permission": "logs:read"
       }
     },
+    "/api/v1/system/backup/export": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Download panel backup archive (SQLite DB + config; excludes master.key)",
+        "x-required-permission": "settings:manage"
+      }
+    },
     "/api/v1/system/info": {
       "get": {
         "responses": {
@@ -1513,6 +1535,50 @@
         ],
         "summary": "Server info",
         "x-required-permission": "authenticated"
+      }
+    },
+    "/api/v1/system/ops-info": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Effective panel operations info (bind/public_url/db/logging/retention)",
+        "x-required-permission": "settings:read"
+      }
+    },
+    "/api/v1/system/upgrade-info": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Current version and upgrade guidance",
+        "x-required-permission": "settings:read"
       }
     },
     "/api/v1/terminal/sessions": {

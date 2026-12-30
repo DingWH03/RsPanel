@@ -300,6 +300,20 @@ impl Store {
         Ok(())
     }
 
+    /// Write a consistent snapshot of a SQLite metadata database to `path`.
+    pub async fn vacuum_into(&self, path: &str) -> Result<()> {
+        if self.kind != DbKind::Sqlite {
+            return Err(StorageError::Unsupported(format!(
+                "panel backup export is only supported for sqlite (current: {:?})",
+                self.kind
+            )));
+        }
+        let escaped = path.replace('\'', "''");
+        let sql = format!("VACUUM INTO '{escaped}'");
+        sqlx::query(&sql).execute(&self.pool).await?;
+        Ok(())
+    }
+
     pub async fn migrate(&self) -> Result<()> {
         let sqls: [&str; 2] = match self.kind {
             DbKind::Sqlite => [

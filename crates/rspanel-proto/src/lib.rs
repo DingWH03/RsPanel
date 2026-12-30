@@ -891,6 +891,9 @@ pub fn openapi_document() -> Value {
             "/api/v1/plugins": {"get": op("List plugins", "plugins:read")},
             "/api/v1/plugins/{id}/ui-ticket": {"post": post("Issue plugin UI ticket", "plugins:read")},
             "/api/v1/system/info": {"get": op("Server info", "authenticated")},
+            "/api/v1/system/ops-info": {"get": op("Effective panel operations info (bind/public_url/db/logging/retention)", "settings:read")},
+            "/api/v1/system/upgrade-info": {"get": op("Current version and upgrade guidance", "settings:read")},
+            "/api/v1/system/backup/export": {"post": op("Download panel backup archive (SQLite DB + config; excludes master.key)", "settings:manage")},
             "/api/v1/settings": {"get": op("Get settings", "settings:read"), "patch": post("Update settings", "settings:manage")}
         },
         "components": {

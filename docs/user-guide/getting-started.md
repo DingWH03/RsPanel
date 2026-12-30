@@ -29,6 +29,10 @@ Go to **Host → Terminal**, open a new session and run commands interactively. 
 
 Go to **Host → Files**. You can browse directories, upload/download files, edit small text files, rename/copy/move/delete entries, change permissions, and compress/extract archives. Write operations require the `files:write` permission. Large uploads are streamed and never fully buffered in memory.
 
+### Back up and upgrade the panel
+
+Open **Settings** to view effective panel operations info and download a panel backup (`POST /api/v1/system/backup/export`). The tar.gz contains a consistent SQLite snapshot and `server.toml` (for SQLite backend); `master.key` is intentionally **not** included and must be backed up separately. Restore offline on the host with `sudo rspanel-ctl restore-backup --file <archive.tar.gz> --yes` (add `--restore-config` to restore `server.toml`); stop `rspanel-server` first or pass `--force`. Upgrade guidance is shown in Settings; install the matching deb/rpm/pacman package with the system package manager and run `sudo rspanel-ctl doctor` afterwards.
+
 ### View logs and login/connection monitoring
 
 Open **Log Center** (`/logs`) to inspect panel logs (`server`/`agent`/`ctl`), systemd service logs, managed site access/error logs, container logs, and a **Logins & Connections** view. Panel logs are written to fixed paths under `/var/log/rspanel/{server,agent,ctl}/` and rotated/compressed into `.log.gz` archives (downloadable from the panel). Panel login/logout/failures and SSH authentication events are stored as small records in the SQL metadata database (`access_events`, default 90-day retention); raw service/site/container logs stay on disk (journald, `/var/log/nginx/rspanel-*`, Docker `json-file`). Viewing/downloading/cleanup requires `logs:read`/`logs:manage` and is audited.

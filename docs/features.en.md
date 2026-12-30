@@ -99,12 +99,16 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Site name, language, audit/job/log/metric retention settings read/update (whitelist + audit)
 - [x] System info API (version, build, hostname, initialization state, Agent connectivity)
 - [x] Component status/install API (nginx/docker) and frontend install button/Job progress
-- [x] `rspanel-ctl doctor`, `export-openapi`, `version`, `setup-token`, `reset-admin`
+- [x] `rspanel-ctl doctor`, `export-openapi`, `version`, `setup-token`, `reset-admin`, `restore-backup`
+- [x] Panel operations info API/Settings page: bind, public_url, trusted_proxies, metadata backend, log dir, retention
+- [x] Panel backup download: `POST /api/v1/system/backup/export` produces tar.gz (SQLite consistent `VACUUM INTO` snapshot + `manifest.json` + `config/server.toml`; explicitly excludes `master.key`; audited)
+- [x] Panel restore CLI: `rspanel-ctl restore-backup --file <tar.gz> --yes [--restore-config] [--force]` (format/path/size validation, keeps `.bak-<timestamp>` of current DB before replacing; SQLite only)
+- [x] Upgrade info API: current version, release link and upgrade step guidance (offline, no auto-upgrade)
 - [x] Profile page with user info/roles/permissions; zh-CN/en switching and light/dark theme
 
 ## 14. Packaging, Installation & Engineering Foundation
 - [x] 19-crate Rust workspace and dependency boundaries; three-backend migration SQL (SQLite verified, PG/MySQL schema ready)
-- [x] OpenAPI 3.1 export (`docs/api/openapi.json`, 67 paths) and frontend generation drift check
+- [x] OpenAPI 3.1 export (`docs/api/openapi.json`, 70 paths) and frontend generation drift check
 - [x] React + TypeScript + Vite SPA embedded in `rspanel-server`, SPA fallback and static cache headers
 - [x] systemd units, `rspanel` system user/group (sysusers), tmpfiles (including `/var/log/rspanel`), config templates
 - [x] deb/rpm/pacman packaging scripts; local Debian arm64 `.deb` install/upgrade, systemd startup, component install, log center and API smoke verification

@@ -69,6 +69,7 @@ impl EventBus {
 
 pub struct AppState {
     pub config: Arc<ServerConfig>,
+    pub config_path: PathBuf,
     pub store: Store,
     pub agent: AgentClient,
     pub master_key: Arc<Vec<u8>>,

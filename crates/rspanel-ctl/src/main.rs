@@ -52,6 +52,8 @@ fn parse_args() -> Args {
         } else if let Some(rest) = a.strip_prefix("--") {
             if let Some((k, v)) = rest.split_once('=') {
                 options.insert(k.to_string(), v.to_string());
+            } else if matches!(rest, "yes" | "y" | "force" | "restore-config") {
+                options.insert(rest.to_string(), "true".to_string());
             } else if let Some(v) = it.next() {
                 options.insert(rest.to_string(), v);
             } else {
@@ -153,6 +155,111 @@ async fn open_store(args: &Args) -> Result<(rspanel_core::config::ServerConfig, 
     store.migrate().await.context("run database migrations")?;
     fix_sqlite_ownership(&config);
     Ok((config, store))
+}
+
+fn restore_backup_archive(
+    file: &Path,
+    config_path: &Path,
+    restore_config: bool,
+    force: bool,
+) -> Result<()> {
+    use flate2::read::GzDecoder;
+    use std::io::Read;
+    let config = load_server_config(config_path).context("load server config")?;
+    let Some(db_url) = config.database.url.strip_prefix("sqlite://") else {
+        bail!("restore-backup currently supports the SQLite metadata backend only");
+    };
+    let db_path = PathBuf::from(db_url.split('?').next().unwrap_or(db_url));
+    if !force {
+        let active = std::process::Command::new("systemctl")
+            .args(["is-active", "--quiet", "rspanel-server"])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if active {
+            bail!("rspanel-server is running; stop it first or pass --force");
+        }
+    }
+    let bytes = std::fs::read(file).with_context(|| format!("read archive {}", file.display()))?;
+    let decoder = GzDecoder::new(std::io::Cursor::new(bytes));
+    let mut archive = tar::Archive::new(decoder);
+    let mut manifest: Option<Vec<u8>> = None;
+    let mut db: Option<Vec<u8>> = None;
+    let mut cfg: Option<Vec<u8>> = None;
+    for entry in archive.entries().context("read backup archive")? {
+        let mut entry = entry.context("read backup entry")?;
+        let path = entry
+            .path()
+            .context("archive path")?
+            .to_string_lossy()
+            .to_string();
+        let limit = match path.as_str() {
+            "manifest.json" => 1024 * 1024u64,
+            "server/rspanel.db" => 1024 * 1024 * 1024u64,
+            "config/server.toml" => 512 * 1024u64,
+            other => bail!("unexpected file in backup archive: {other}"),
+        };
+        let mut buf = Vec::new();
+        entry.by_ref().take(limit + 1).read_to_end(&mut buf)?;
+        if buf.len() as u64 > limit {
+            bail!("backup entry exceeds size limit: {path}");
+        }
+        match path.as_str() {
+            "manifest.json" => manifest = Some(buf),
+            "server/rspanel.db" => db = Some(buf),
+            "config/server.toml" => cfg = Some(buf),
+            _ => {}
+        }
+    }
+    let manifest = manifest.ok_or_else(|| anyhow!("backup manifest.json missing"))?;
+    let manifest: serde_json::Value = serde_json::from_slice(&manifest)?;
+    if manifest.get("format").and_then(|v| v.as_str()) != Some("rspanel-panel-backup") {
+        bail!("unsupported backup format");
+    }
+    if manifest.get("format_version").and_then(|v| v.as_u64()) != Some(1) {
+        bail!("unsupported backup format_version");
+    }
+    let db = db.ok_or_else(|| anyhow!("backup server/rspanel.db missing"))?;
+    if let Some(parent) = db_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent)?;
+    }
+    if db_path.exists() {
+        let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");
+        let backup_path = db_path.with_extension(format!(
+            "{}.bak-{stamp}",
+            db_path.extension().and_then(|e| e.to_str()).unwrap_or("db")
+        ));
+        std::fs::copy(&db_path, &backup_path)
+            .with_context(|| format!("backup current database to {}", backup_path.display()))?;
+        println!("Previous database saved to {}", backup_path.display());
+    }
+    let tmp_db = db_path.with_extension("restore.tmp");
+    std::fs::write(&tmp_db, &db)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp_db, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::rename(&tmp_db, &db_path)?;
+    for suffix in ["-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", db_path.display()));
+    }
+    fix_sqlite_ownership(&config);
+    if restore_config {
+        let cfg = cfg.ok_or_else(|| anyhow!("backup config/server.toml missing"))?;
+        let tmp_cfg = config_path.with_extension("restore.tmp");
+        std::fs::write(&tmp_cfg, cfg)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&tmp_cfg, std::fs::Permissions::from_mode(0o640));
+        }
+        std::fs::rename(&tmp_cfg, config_path)?;
+        println!("Restored config to {}", config_path.display());
+    }
+    println!("Restored database to {}", db_path.display());
+    println!("Restart rspanel-server (and optionally rspanel-agent) to use the restored data.");
+    Ok(())
 }
 
 #[tokio::main]
@@ -280,6 +387,24 @@ async fn run() -> Result<()> {
             println!("{password}");
             Ok(())
         }
+        Some("restore-backup") => {
+            let file = args
+                .options
+                .get("file")
+                .ok_or_else(|| anyhow!("restore-backup requires --file <archive.tar.gz>"))?;
+            let restore_config = args.options.contains_key("restore-config");
+            let force = args.options.contains_key("force");
+            let yes = args.options.contains_key("yes") || args.options.contains_key("y");
+            if !yes {
+                bail!("restore-backup is destructive; pass --yes to confirm");
+            }
+            restore_backup_archive(Path::new(file), &args.config, restore_config, force)?;
+            log_ctl(
+                "restore-backup",
+                serde_json::json!({"file": file, "restore_config": restore_config}),
+            );
+            Ok(())
+        }
         Some("doctor") => {
             let config = load_server_config(&args.config).context("load server config")?;
             let mut ok = true;
@@ -342,13 +467,13 @@ async fn run() -> Result<()> {
         Some(other) => {
             eprintln!("unknown command: {other}");
             eprintln!(
-                "Usage: rspanel-ctl [--config PATH] <setup-token|reset-admin --username NAME|export-openapi --output PATH|doctor|version>"
+                "Usage: rspanel-ctl [--config PATH] <setup-token|reset-admin --username NAME|restore-backup --file PATH --yes [--restore-config] [--force]|export-openapi --output PATH|doctor|version>"
             );
             std::process::exit(2);
         }
         None => {
             eprintln!(
-                "Usage: rspanel-ctl [--config PATH] <setup-token|reset-admin --username NAME|export-openapi --output PATH|doctor|version>"
+                "Usage: rspanel-ctl [--config PATH] <setup-token|reset-admin --username NAME|restore-backup --file PATH --yes [--restore-config] [--force]|export-openapi --output PATH|doctor|version>"
             );
             std::process::exit(2);
         }

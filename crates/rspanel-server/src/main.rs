@@ -149,6 +149,7 @@ async fn main() {
     let bind = config.server.bind.clone();
     let state = Arc::new(AppState {
         config: Arc::new(config),
+        config_path,
         store,
         agent,
         master_key: Arc::new(master_key),
@@ -339,6 +340,15 @@ async fn main() {
             post(handlers::plugin_ui_ticket),
         )
         .route("/api/v1/system/info", get(handlers::system_info))
+        .route("/api/v1/system/ops-info", get(handlers::system_ops_info))
+        .route(
+            "/api/v1/system/upgrade-info",
+            get(handlers::system_upgrade_info),
+        )
+        .route(
+            "/api/v1/system/backup/export",
+            post(handlers::system_backup_export),
+        )
         .route(
             "/api/v1/settings",
             get(handlers::settings_get).patch(handlers::settings_update),

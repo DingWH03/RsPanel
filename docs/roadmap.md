@@ -17,7 +17,7 @@
 | M3 容器与应用商店 | Docker 管理、Compose stack、应用模板与目录、内置模板、前端页面 | in-progress（Docker 探测/列表/启停与模板预览已实现；Compose/Stack 部署与镜像管理动作待完成） |
 | M4 网站/数据库/安全 | Nginx/OpenResty 站点与 ACME、数据库引擎管理、防火墙/SSH 加固/fail2ban/基线、前端页面 | in-progress（站点 apply、引擎探测/连通性测试、安全只读概览已实现；ACME、数据库纳管、安全变更与 SSH 确认回滚待完成） |
 | M5 告警/插件/打包 | 告警规则与 SMTP/Webhook、审计导出/保留、WASM 插件宿主 MVP、deb/rpm/pacman 与 systemd 打包、release 草稿流程 | in-progress（告警 CRUD、插件清单/权限/UI ticket、三格式打包脚本与 systemd、后台 SQL 保留清理已实现；告警评估发送、WASM 运行时、审计导出/API、rpm/pacman 运行时实测待完成） |
-| N1 当前迭代（v0.1 功能补齐一） | Job 调度器收尾、审计导出、面板设置与运维、系统工具箱 | in-progress（ISSUE-033 日志/归档/access_events 已完成；ISSUE-019 导出/清理已实现待验收；ISSUE-007 核心完成待收尾；剩余 ISSUE-034/035） |
+| N1 当前迭代（v0.1 功能补齐一） | Job 调度器收尾、审计导出、面板设置与运维、系统工具箱 | in-progress（ISSUE-033 日志/归档/access_events 已完成；ISSUE-019 导出/清理已实现；ISSUE-007 核心完成；ISSUE-034 备份/升级/运维信息已实现，剩余安全入口/HTTPS；ISSUE-035 待完成） |
 | N2 安全与可观测性增强 | 认证安全收尾、日志/连接监视增强、指标历史、告警评估通知、防火墙/SSH/fail2ban | todo |
 | N3 业务模块完整化 | 终端/文件收尾、站点与 ACME 证书、数据库纳管、容器资源与 Compose/应用商店 | todo |
 | N4 插件、发布与硬化 | WASM 插件宿主、跨发行版/架构打包矩阵、发布工具链、安全审查/E2E/性能/发布 | todo |
@@ -46,7 +46,7 @@
 | 告警与通知 | 规则/通道 CRUD、告警事件列表、告警页面、评估辅助库 | 后台评估（指标/事件/证书/离线）、持续窗口、冷却/恢复/去重、SSE 告警事件、SMTP/Webhook（HMAC/重试/SSRF）、测试发送、事件/投递页面 → ISSUE-018（N2-4）；更多通道/静默/分组 → v0.2+ |
 | 插件系统 | manifest/权限/签名策略库、UI ticket HMAC、插件列表/UI ticket API 与页面 | wasmtime WASM 宿主、安装/启停/升级/卸载、权限授权、KV/http/notify/capability 代理、UI iframe 桥、示例插件、插件页面 → ISSUE-020（N4-1）；插件 SDK/仓库/签名信任根 → v0.2+ |
 | 任务中心与实时事件 | 持久化 Job 调度器、队列领取/并发限制、取消 API、启动恢复 reconciling+对账、Job 日志/页面、job SSE 事件、SSE 主题/主机过滤+Last-Event-ID 重放+overflow | 每类任务并发策略配置、Idempotency-Key、Agent fencing 强校验/恢复边界测试、Job SSE 前端实时 Hook（当前列表轮询） → ISSUE-007 收尾（N1） |
-| 系统设置与运维 | 站点名/语言/保留策略设置、系统信息、组件状态/安装 API/页面、`doctor`/OpenAPI/版本/个人资料 | 安全入口、面板 HTTPS/绑定域名、可信代理、面板元数据库+配置最小备份导出/恢复、版本检查/升级引导 → ISSUE-034（N1）；时区/系统信息/磁盘、journald vacuum/Docker prune/更新检查与重启提示 → ISSUE-035（N1，P2） |
+| 系统设置与运维 | 站点名/语言/保留策略设置、系统信息、组件状态/安装 API/页面、`doctor`/OpenAPI/版本/个人资料、运维信息、面板备份导出/恢复 CLI、升级指引 | 安全入口、面板 HTTPS/绑定域名、可信代理可写配置 → ISSUE-034 剩余（N1）；时区/系统信息/磁盘、journald vacuum/Docker prune/更新检查与重启提示 → ISSUE-035（N1，P2） |
 | 打包、安装与升级 | deb/rpm/pacman 脚本、systemd/sysusers/tmpfiles、配置模板、日志目录、本机 Debian arm64 `.deb` 安装/升级与接口验收 | x86_64/arm64 打包矩阵、rpm/pacman 安装/升级/卸载冒烟、Agent-only 包 → ISSUE-021（N4-2）；校验和/签名/发布草稿/诊断 → ISSUE-022（N4-2）；安全审查/E2E 矩阵/性能/文档发布 → ISSUE-023–026（N4-3/4） |
 | 计划任务与备份（v0.2） | 5 段 cron 解析基础库（无用户页面） | Cron 调度器、备份策略/本地/S3/WebDAV、恢复/保留、面板定期备份 → [scheduler-backup.md](modules/scheduler-backup.md) / v0.2；面板最小备份导出由 ISSUE-034 先覆盖 |
 | 多机管理（v0.2/v0.3） | 无（单机 `local`） | Agent Gateway mTLS/PKI/主机注册审批、`host_id` 全链路、远程 Job 围栏对账/滚动升级、多机前端主机选择器 → ISSUE-027–030（M7）；主机组/批量/主机范围 RBAC/容量安全 → ISSUE-031–032（M8） |
@@ -126,7 +126,7 @@
 
 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
 |----|------|--------|------|------|----------|
-| ISSUE-034 | 面板设置与运维（安全入口、HTTPS/绑定域名、面板备份与升级引导） | P1 | todo | server/frontend/users-rbac | 安全入口路径、绑定域名/HTTPS、可信代理配置；面板元数据库+配置的最小备份导出与恢复（主密钥不默认打包并显式提示；完整计划备份仍归 v0.2 scheduler-backup）；版本检查与升级引导/维护提示；权限/审计/测试 |
+| ISSUE-034 | 面板设置与运维（安全入口、HTTPS/绑定域名、面板备份与升级引导） | P1 | in-progress | server/frontend/users-rbac | 已实现：运维信息、SQLite+config tar.gz 备份导出（排除 master.key）、`restore-backup` CLI、升级指引；剩余：安全入口路径、HTTPS/绑定域名/可信代理可写配置与面板设置页面收尾 |
 | ISSUE-035 | 系统工具箱与受控清理 | P2 | todo | host-monitoring/frontend | 时区/系统信息/磁盘用量展示；受控清理：面板归档/站点日志、journald vacuum（需确认）、Docker prune（容器/镜像/卷分类确认）；发行版更新检查与重启提示；不提供任意命令执行；审计/确认/测试 |
 
 - N1 必选范围为收尾 ISSUE-007/ISSUE-019 + ISSUE-034；ISSUE-035 视进度作为可选项。

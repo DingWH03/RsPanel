@@ -99,3 +99,5 @@ crates/rspanel-server/src/
 - OpenAPI 导出与前端类型生成脚本可运行且 CI 校验无漂移。
 
 > 补充（v0.1.0）：新增 `GET /api/v1/hosts/{host_id}/components`（`host:read`）与 `POST /api/v1/hosts/{host_id}/components/install`（`sites:manage` / `containers:manage`，202 + Job、审计与 SSE `job.finished`）。
+
+> 补充（N1）：新增 `/api/v1/system/ops-info`、`/api/v1/system/upgrade-info`、`/api/v1/system/backup/export`（SQLite 备份导出）；`rspanel-ctl restore-backup` 提供离线恢复；安全入口/HTTPS/绑定域名可写配置仍待完成。

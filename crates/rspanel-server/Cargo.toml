@@ -38,3 +38,5 @@ mime_guess.workspace = true
 http.workspace = true
 bytes.workspace = true
 libc.workspace = true
+flate2.workspace = true
+tar.workspace = true

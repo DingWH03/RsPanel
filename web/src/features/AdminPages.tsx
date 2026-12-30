@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { api } from '../api/client';
+import { api, refreshCsrf } from '../api/client';
 import { useApp } from '../app/context';
 import { Card, Empty, ErrorBox, PageHeader, Table } from '../components/ui';
 import { formatTs } from '../lib/format';
@@ -103,16 +103,79 @@ export function UsersPage() {
 
 interface Settings { site_name: string; language: string; audit_days: number; job_days: number; job_log_days: number; metric_1m_days: number; metric_5m_days: number }
 
+interface OpsInfo {
+  version: string;
+  bind: string;
+  public_url: string;
+  trusted_proxies: string[];
+  database_backend: string;
+  logging_dir: string;
+  log_retention_days: number;
+  backup: { format: string; endpoint: string; sqlite_supported: boolean; includes_master_key: boolean };
+}
+
+interface UpgradeInfo {
+  current_version: string;
+  latest_version: string | null;
+  update_available: boolean | null;
+  online_check: boolean;
+  release_url: string;
+  backup_recommended: boolean;
+  upgrade_steps: string[];
+}
+
 export function SettingsPage() {
   const { t } = useApp();
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [opsInfo, setOpsInfo] = useState<OpsInfo | null>(null);
+  const [upgradeInfo, setUpgradeInfo] = useState<UpgradeInfo | null>(null);
+  const [backupBusy, setBackupBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [message, setMessage] = useState('');
 
   const load = useCallback(async () => {
-    try { setSettings(await api<Settings>('/settings')); setError(null); } catch (err) { setError(err); }
+    try {
+      const [s, ops, up] = await Promise.all([
+        api<Settings>('/settings'),
+        api<OpsInfo>('/system/ops-info').catch(() => null),
+        api<UpgradeInfo>('/system/upgrade-info').catch(() => null),
+      ]);
+      setSettings(s);
+      setOpsInfo(ops);
+      setUpgradeInfo(up);
+      setError(null);
+    } catch (err) { setError(err); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+
+  async function downloadBackup() {
+    setError(null);
+    setMessage('');
+    setBackupBusy(true);
+    try {
+      const csrf = await refreshCsrf();
+      const resp = await fetch('/api/v1/system/backup/export', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'X-Rspanel-CSRF': csrf },
+      });
+      if (!resp.ok) throw new Error(`${resp.status} ${resp.statusText}`);
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const cd = resp.headers.get('content-disposition') || '';
+      const match = cd.match(/filename="([^"]+)"/);
+      a.href = url;
+      a.download = match?.[1] || 'rspanel-backup.tar.gz';
+      a.click();
+      URL.revokeObjectURL(url);
+      setMessage(t('settings.backupDone'));
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBackupBusy(false);
+    }
+  }
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -147,6 +210,37 @@ export function SettingsPage() {
           </form>
         </Card>
       )}
+      <Card title={t('settings.opsTitle')}>
+        {opsInfo ? (
+          <div className="kv">
+            <span>{t('settings.version')}</span><strong>{opsInfo.version}</strong>
+            <span>Bind</span><strong>{opsInfo.bind}</strong>
+            <span>Public URL</span><strong>{opsInfo.public_url}</strong>
+            <span>Trusted proxies</span><strong>{opsInfo.trusted_proxies.length ? opsInfo.trusted_proxies.join(', ') : '-'}</strong>
+            <span>{t('settings.databaseBackend')}</span><strong>{opsInfo.database_backend}</strong>
+            <span>{t('settings.loggingDir')}</span><strong className="mono">{opsInfo.logging_dir}</strong>
+            <span>{t('settings.logRetention')}</span><strong>{opsInfo.log_retention_days} {t('settings.days')}</strong>
+          </div>
+        ) : <div className="muted">{t('common.empty')}</div>}
+      </Card>
+      <Card title={t('settings.backupTitle')}>
+        <p className="muted">{t('settings.backupDesc')}</p>
+        <div className="inline-form">
+          <button className="btn btn-primary" onClick={() => void downloadBackup()} disabled={backupBusy || !opsInfo?.backup.sqlite_supported}>
+            {backupBusy ? t('settings.downloading') : t('settings.downloadBackup')}
+          </button>
+          {upgradeInfo && <span className="muted">{t('settings.currentVersion')}: {upgradeInfo.current_version}</span>}
+        </div>
+        {upgradeInfo && (
+          <>
+            <h3>{t('settings.upgradeTitle')}</h3>
+            <ol className="upgrade-steps">
+              {upgradeInfo.upgrade_steps.map((s) => <li key={s}>{s}</li>)}
+            </ol>
+            <a href={upgradeInfo.release_url} target="_blank" rel="noreferrer">{t('settings.releasePage')}</a>
+          </>
+        )}
+      </Card>
     </>
   );
 }
