@@ -615,11 +615,25 @@ pub struct CreateAlertRuleRequest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct UpdateAlertRuleRequest {
+    pub name: Option<String>,
+    pub kind: Option<String>,
+    pub host_selector: Option<Value>,
+    pub target: Option<Value>,
+    pub severity: Option<String>,
+    pub channel_ids: Option<Vec<String>>,
+    pub cooldown_secs: Option<i64>,
+    pub enabled: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct AlertChannelDto {
     pub id: String,
     pub name: String,
     pub kind: String,
     pub config: Value,
+    pub has_password: bool,
+    pub has_secret: bool,
     pub enabled: bool,
     pub created_at: i64,
     pub updated_at: i64,
@@ -638,6 +652,21 @@ fn default_true() -> bool {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct UpdateAlertChannelRequest {
+    pub name: Option<String>,
+    pub kind: Option<String>,
+    pub config: Option<Value>,
+    pub enabled: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct AlertTestResult {
+    pub ok: bool,
+    pub response_code: Option<u16>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct AlertEventDto {
     pub id: String,
     pub rule_id: Option<String>,
@@ -647,9 +676,30 @@ pub struct AlertEventDto {
     pub status: String,
     pub title: String,
     pub summary: String,
+    pub detail: Option<Value>,
     pub started_at: i64,
     pub resolved_at: Option<i64>,
+    pub last_notified_at: Option<i64>,
     pub notify_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct AlertDeliveryDto {
+    pub id: String,
+    pub event_id: String,
+    pub channel_id: String,
+    pub status: String,
+    pub attempt: i64,
+    pub response_code: Option<i64>,
+    pub error_message: Option<String>,
+    pub created_at: i64,
+    pub finished_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct AlertEventDetailDto {
+    pub event: AlertEventDto,
+    pub deliveries: Vec<AlertDeliveryDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -900,8 +950,15 @@ pub fn openapi_document() -> Value {
             "/api/v1/audit-logs": {"get": op("List audit logs", "audit:read")},
             "/api/v1/audit-logs/export": {"post": op("Export filtered audit logs as CSV or NDJSON (max 100000 rows / 100 MiB)", "audit:read")},
             "/api/v1/alert-rules": {"get": op("List alert rules", "alerts:read"), "post": post("Create alert rule", "alerts:manage")},
+            "/api/v1/alert-rules/{id}": {"patch": post("Update alert rule", "alerts:manage"), "delete": post("Delete alert rule", "alerts:manage")},
             "/api/v1/alert-channels": {"get": op("List alert channels", "alerts:read"), "post": post("Create alert channel", "alerts:manage")},
-            "/api/v1/alert-events": {"get": op("List alert events", "alerts:read")},
+            "/api/v1/alert-channels/{id}": {"patch": post("Update alert channel", "alerts:manage"), "delete": post("Delete alert channel", "alerts:manage")},
+            "/api/v1/alert-channels/{id}/test": {"post": post("Send a test notification through a channel", "alerts:manage")},
+            "/api/v1/alert-events": {"get": op("List alert events with status/severity/host/time filters", "alerts:read")},
+            "/api/v1/alert-events/{id}": {"get": op("Get alert event detail with deliveries", "alerts:read")},
+            "/api/v1/alert-events/{id}/ack": {"post": post("Acknowledge an alert event", "alerts:manage")},
+            "/api/v1/alert-events/{id}/resolve": {"post": post("Manually resolve an alert event", "alerts:manage")},
+            "/api/v1/alert-deliveries": {"get": op("List alert delivery attempts", "alerts:read")},
             "/api/v1/plugins": {"get": op("List plugins", "plugins:read")},
             "/api/v1/plugins/{id}/ui-ticket": {"post": post("Issue plugin UI ticket", "plugins:read")},
             "/api/v1/system/info": {"get": op("Server info", "authenticated")},

@@ -153,9 +153,11 @@ export function AuditPage() {
   );
 }
 
-interface AlertRule { id: string; name: string; kind: string; severity: string; cooldown_secs: number; enabled: boolean; target: unknown }
-interface AlertChannel { id: string; name: string; kind: string; enabled: boolean }
-interface AlertEvent { id: string; rule_id: string; host_id: string; severity: string; status: string; title: string; summary?: string | null; started_at: number }
+interface AlertRule { id: string; name: string; kind: string; severity: string; cooldown_secs: number; enabled: boolean; target: Record<string, unknown>; channel_ids: string[]; host_selector: unknown }
+interface AlertChannel { id: string; name: string; kind: string; enabled: boolean; config: Record<string, unknown>; has_password?: boolean; has_secret?: boolean }
+interface AlertEvent { id: string; rule_id?: string | null; host_id?: string | null; severity: string; status: string; title: string; summary?: string; detail?: unknown; started_at: number; resolved_at?: number | null; last_notified_at?: number | null; notify_count: number }
+interface AlertDelivery { id: string; event_id: string; channel_id: string; status: string; attempt: number; response_code?: number | null; error_message?: string | null; created_at: number }
+interface AlertEventDetail { event: AlertEvent; deliveries: AlertDelivery[] }
 
 export function AlertsPage() {
   const { t } = useApp();
@@ -163,31 +165,56 @@ export function AlertsPage() {
   const [channels, setChannels] = useState<AlertChannel[]>([]);
   const [events, setEvents] = useState<AlertEvent[]>([]);
   const [error, setError] = useState<unknown>(null);
-  const [rule, setRule] = useState({ name: '', severity: 'warning', metric: 'cpu.usage_pct', operator: '>', threshold: 90 });
-  const [channel, setChannel] = useState({ name: '', kind: 'webhook', url: '' });
+  const [statusFilter, setStatusFilter] = useState('');
+  const [severityFilter, setSeverityFilter] = useState('');
+  const [detail, setDetail] = useState<AlertEventDetail | null>(null);
+  const [testResult, setTestResult] = useState('');
+  const [rule, setRule] = useState({
+    name: '', severity: 'warning', kind: 'metric_threshold', metric: 'cpu.usage_pct',
+    operator: '>', threshold: 90, durationSecs: 0, eventType: 'auth.login.failure',
+    eventCount: 3, eventWindow: 60, daysBefore: 14, afterSecs: 30, channelIds: [] as string[], cooldown: 300,
+  });
+  const [channel, setChannel] = useState({
+    name: '', kind: 'webhook', url: '', secret: '', allowInsecure: false,
+    smtpHost: '', smtpPort: 587, smtpSecurity: 'starttls', smtpUser: '', smtpPass: '', smtpFrom: '', smtpTo: '',
+  });
 
   const load = useCallback(async () => {
     try {
       const [r, c, e] = await Promise.all([
         api<{ items: AlertRule[] }>('/alert-rules'),
         api<{ items: AlertChannel[] }>('/alert-channels'),
-        api<{ items: AlertEvent[] }>('/alert-events'),
+        api<{ items: AlertEvent[] }>(`/alert-events${qs({ status: statusFilter, severity: severityFilter })}`),
       ]);
       setRules(r.items); setChannels(c.items); setEvents(e.items); setError(null);
     } catch (err) { setError(err); }
-  }, []);
+  }, [statusFilter, severityFilter]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const es = new EventSource(apiUrl('/events/stream?topics=alerts'));
+    es.onmessage = () => { void load(); };
+    return () => es.close();
+  }, [load]);
 
   async function createRule(e: FormEvent) {
     e.preventDefault(); setError(null);
+    let target: Record<string, unknown>;
+    if (rule.kind === 'metric_threshold') {
+      target = { metric: rule.metric, operator: rule.operator, threshold: Number(rule.threshold), duration_secs: Number(rule.durationSecs) };
+    } else if (rule.kind === 'event') {
+      target = { event_type: rule.eventType, count: Number(rule.eventCount), window_secs: Number(rule.eventWindow) };
+    } else if (rule.kind === 'cert_expiry') {
+      target = { days_before: Number(rule.daysBefore) };
+    } else {
+      target = { after_secs: Number(rule.afterSecs) };
+    }
     try {
       await api('/alert-rules', {
         method: 'POST',
         body: JSON.stringify({
-          name: rule.name, kind: 'metric_threshold', severity: rule.severity,
+          name: rule.name, kind: rule.kind, severity: rule.severity,
           host_selector: { type: 'host', id: 'local' },
-          target: { metric: rule.metric, operator: rule.operator, threshold: Number(rule.threshold) },
-          channel_ids: [], cooldown_secs: 300,
+          target, channel_ids: rule.channelIds, cooldown_secs: Number(rule.cooldown),
         }),
       });
       setRule({ ...rule, name: '' });
@@ -195,14 +222,74 @@ export function AlertsPage() {
     } catch (err) { setError(err); }
   }
 
+  async function patchRule(r: AlertRule, patch: Record<string, unknown>) {
+    setError(null);
+    try { await api(`/alert-rules/${r.id}`, { method: 'PATCH', body: JSON.stringify(patch) }); void load(); }
+    catch (err) { setError(err); }
+  }
+
+  async function deleteRule(r: AlertRule) {
+    if (!window.confirm(t('alerts.deleteConfirm'))) return;
+    setError(null);
+    try { await api(`/alert-rules/${r.id}`, { method: 'DELETE' }); void load(); }
+    catch (err) { setError(err); }
+  }
+
   async function createChannel(e: FormEvent) {
     e.preventDefault(); setError(null);
+    let config: Record<string, unknown>;
+    if (channel.kind === 'webhook') {
+      config = { url: channel.url, ...(channel.secret ? { secret: channel.secret } : {}), ...(channel.allowInsecure ? { allow_insecure_http: true } : {}) };
+    } else {
+      config = {
+        host: channel.smtpHost, port: Number(channel.smtpPort), security: channel.smtpSecurity,
+        ...(channel.smtpUser ? { username: channel.smtpUser } : {}),
+        ...(channel.smtpPass ? { password: channel.smtpPass } : {}),
+        from: channel.smtpFrom, to: channel.smtpTo.split(',').map((s) => s.trim()).filter(Boolean),
+      };
+    }
     try {
       await api('/alert-channels', {
         method: 'POST',
-        body: JSON.stringify({ name: channel.name, kind: channel.kind, config: channel.kind === 'webhook' ? { url: channel.url } : {}, enabled: true }),
+        body: JSON.stringify({ name: channel.name, kind: channel.kind, config, enabled: true }),
       });
-      setChannel({ ...channel, name: '', url: '' });
+      setChannel({ ...channel, name: '', url: '', secret: '', smtpPass: '', smtpHost: '', smtpFrom: '', smtpTo: '' });
+      void load();
+    } catch (err) { setError(err); }
+  }
+
+  async function testChannel(c: AlertChannel) {
+    setError(null); setTestResult('');
+    try {
+      const res = await api<{ ok: boolean; response_code?: number; error?: string }>(`/alert-channels/${c.id}/test`, { method: 'POST' });
+      setTestResult(res.ok ? `${c.name}: ${t('alerts.testOk')} (${res.response_code ?? 'ok'})` : `${c.name}: ${t('alerts.testFailed')} · ${res.error ?? ''}`);
+    } catch (err) { setError(err); }
+  }
+
+  async function toggleChannel(c: AlertChannel) {
+    setError(null);
+    try { await api(`/alert-channels/${c.id}`, { method: 'PATCH', body: JSON.stringify({ enabled: !c.enabled }) }); void load(); }
+    catch (err) { setError(err); }
+  }
+
+  async function deleteChannel(c: AlertChannel) {
+    if (!window.confirm(t('alerts.deleteConfirm'))) return;
+    setError(null);
+    try { await api(`/alert-channels/${c.id}`, { method: 'DELETE' }); void load(); }
+    catch (err) { setError(err); }
+  }
+
+  async function openEvent(ev: AlertEvent) {
+    setError(null);
+    try { setDetail(await api<AlertEventDetail>(`/alert-events/${ev.id}`)); }
+    catch (err) { setError(err); }
+  }
+
+  async function eventAction(ev: AlertEvent, action: 'ack' | 'resolve') {
+    setError(null);
+    try {
+      const updated = await api<AlertEvent>(`/alert-events/${ev.id}/${action}`, { method: 'POST' });
+      if (detail?.event.id === ev.id) setDetail({ ...detail, event: updated });
       void load();
     } catch (err) { setError(err); }
   }
@@ -211,23 +298,75 @@ export function AlertsPage() {
     <>
       <PageHeader title={t('alerts.title')} actions={<button className="btn" onClick={() => void load()}>{t('common.refresh')}</button>} />
       <ErrorBox error={error} />
+      {testResult && <div className="alert alert-info">{testResult}</div>}
       <Card title={t('alerts.rules')}>
         <form className="inline-form" onSubmit={createRule}>
           <input placeholder={t('common.name')} value={rule.name} onChange={(e) => setRule({ ...rule, name: e.target.value })} required />
+          <select value={rule.kind} onChange={(e) => setRule({ ...rule, kind: e.target.value })}>
+            <option value="metric_threshold">{t('alerts.kindMetric')}</option>
+            <option value="event">{t('alerts.kindEvent')}</option>
+            <option value="cert_expiry">{t('alerts.kindCert')}</option>
+            <option value="agent_offline">{t('alerts.kindOffline')}</option>
+          </select>
           <select value={rule.severity} onChange={(e) => setRule({ ...rule, severity: e.target.value })}>
             <option value="info">info</option><option value="warning">warning</option><option value="critical">critical</option>
           </select>
-          <input placeholder="metric" value={rule.metric} onChange={(e) => setRule({ ...rule, metric: e.target.value })} />
-          <select value={rule.operator} onChange={(e) => setRule({ ...rule, operator: e.target.value })}>
-            <option value=">">&gt;</option><option value=">=">&gt;=</option><option value="<">&lt;</option><option value="<=">&lt;=</option>
-          </select>
-          <input type="number" value={rule.threshold} onChange={(e) => setRule({ ...rule, threshold: Number(e.target.value) })} />
+          {rule.kind === 'metric_threshold' && (
+            <>
+              <input placeholder="metric" value={rule.metric} onChange={(e) => setRule({ ...rule, metric: e.target.value })} />
+              <select value={rule.operator} onChange={(e) => setRule({ ...rule, operator: e.target.value })}>
+                <option value=">">&gt;</option><option value=">=">&gt;=</option><option value="<">&lt;</option><option value="<=">&lt;=</option>
+              </select>
+              <input type="number" step="any" value={rule.threshold} onChange={(e) => setRule({ ...rule, threshold: Number(e.target.value) })} />
+              <input type="number" min="0" title="duration_secs" value={rule.durationSecs} onChange={(e) => setRule({ ...rule, durationSecs: Number(e.target.value) })} />
+            </>
+          )}
+          {rule.kind === 'event' && (
+            <>
+              <input placeholder="event_type" value={rule.eventType} onChange={(e) => setRule({ ...rule, eventType: e.target.value })} />
+              <input type="number" min="1" title="count" value={rule.eventCount} onChange={(e) => setRule({ ...rule, eventCount: Number(e.target.value) })} />
+              <input type="number" min="1" title="window_secs" value={rule.eventWindow} onChange={(e) => setRule({ ...rule, eventWindow: Number(e.target.value) })} />
+            </>
+          )}
+          {rule.kind === 'cert_expiry' && (
+            <input type="number" min="1" title="days_before" value={rule.daysBefore} onChange={(e) => setRule({ ...rule, daysBefore: Number(e.target.value) })} />
+          )}
+          {rule.kind === 'agent_offline' && (
+            <input type="number" min="1" title="after_secs" value={rule.afterSecs} onChange={(e) => setRule({ ...rule, afterSecs: Number(e.target.value) })} />
+          )}
+          <input type="number" min="0" title="cooldown_secs" value={rule.cooldown} onChange={(e) => setRule({ ...rule, cooldown: Number(e.target.value) })} />
           <button className="btn btn-primary">{t('alerts.createRule')}</button>
         </form>
-        <Table head={[t('common.name'), 'Kind', 'Severity', 'Target', 'Cooldown', 'Enabled']}>
-          {rules.length === 0 && <tr><td colSpan={6}><Empty /></td></tr>}
+        {channels.length > 0 && (
+          <div className="inline-form">
+            <span className="muted">{t('alerts.channels')}:</span>
+            {channels.map((c) => (
+              <label className="checkbox" key={c.id}>
+                <input
+                  type="checkbox"
+                  checked={rule.channelIds.includes(c.id)}
+                  onChange={(e) => setRule({
+                    ...rule,
+                    channelIds: e.target.checked ? [...rule.channelIds, c.id] : rule.channelIds.filter((id) => id !== c.id),
+                  })}
+                />
+                {c.name}
+              </label>
+            ))}
+          </div>
+        )}
+        <Table head={[t('common.name'), 'Kind', 'Severity', 'Target', 'Cooldown', t('common.status'), '']}>
+          {rules.length === 0 && <tr><td colSpan={7}><Empty /></td></tr>}
           {rules.map((r) => (
-            <tr key={r.id}><td>{r.name}</td><td>{r.kind}</td><td>{r.severity}</td><td className="mono">{JSON.stringify(r.target)}</td><td>{r.cooldown_secs}s</td><td>{r.enabled ? 'yes' : 'no'}</td></tr>
+            <tr key={r.id}>
+              <td>{r.name}</td><td>{r.kind}</td><td>{r.severity}</td>
+              <td className="mono">{JSON.stringify(r.target)}</td><td>{r.cooldown_secs}s</td>
+              <td>{r.enabled ? 'yes' : 'no'}</td>
+              <td className="row-actions">
+                <button className="btn btn-sm" onClick={() => void patchRule(r, { enabled: !r.enabled })}>{r.enabled ? t('alerts.disable') : t('alerts.enable')}</button>
+                <button className="btn btn-sm btn-danger" onClick={() => void deleteRule(r)}>{t('common.delete')}</button>
+              </td>
+            </tr>
           ))}
         </Table>
       </Card>
@@ -237,20 +376,93 @@ export function AlertsPage() {
           <select value={channel.kind} onChange={(e) => setChannel({ ...channel, kind: e.target.value })}>
             <option value="webhook">webhook</option><option value="smtp">smtp</option>
           </select>
-          {channel.kind === 'webhook' && <input placeholder="https://..." value={channel.url} onChange={(e) => setChannel({ ...channel, url: e.target.value })} />}
+          {channel.kind === 'webhook' && (
+            <>
+              <input placeholder="https://..." value={channel.url} onChange={(e) => setChannel({ ...channel, url: e.target.value })} required />
+              <input type="password" placeholder="HMAC secret" value={channel.secret} onChange={(e) => setChannel({ ...channel, secret: e.target.value })} />
+              <label className="checkbox">
+                <input type="checkbox" checked={channel.allowInsecure} onChange={(e) => setChannel({ ...channel, allowInsecure: e.target.checked })} />
+                {t('alerts.allowInsecure')}
+              </label>
+            </>
+          )}
+          {channel.kind === 'smtp' && (
+            <>
+              <input placeholder="smtp.example.com" value={channel.smtpHost} onChange={(e) => setChannel({ ...channel, smtpHost: e.target.value })} required />
+              <input type="number" placeholder="port" value={channel.smtpPort} onChange={(e) => setChannel({ ...channel, smtpPort: Number(e.target.value) })} />
+              <select value={channel.smtpSecurity} onChange={(e) => setChannel({ ...channel, smtpSecurity: e.target.value })}>
+                <option value="starttls">starttls</option><option value="tls">tls</option><option value="none">none</option>
+              </select>
+              <input placeholder="username" value={channel.smtpUser} onChange={(e) => setChannel({ ...channel, smtpUser: e.target.value })} />
+              <input type="password" placeholder="password" value={channel.smtpPass} onChange={(e) => setChannel({ ...channel, smtpPass: e.target.value })} />
+              <input placeholder="from@example.com" value={channel.smtpFrom} onChange={(e) => setChannel({ ...channel, smtpFrom: e.target.value })} required />
+              <input placeholder="to@example.com,ops@example.com" value={channel.smtpTo} onChange={(e) => setChannel({ ...channel, smtpTo: e.target.value })} required />
+            </>
+          )}
           <button className="btn btn-primary">{t('alerts.createChannel')}</button>
         </form>
-        <Table head={[t('common.name'), 'Kind', 'Enabled']}>
-          {channels.length === 0 && <tr><td colSpan={3}><Empty /></td></tr>}
-          {channels.map((c) => <tr key={c.id}><td>{c.name}</td><td>{c.kind}</td><td>{c.enabled ? 'yes' : 'no'}</td></tr>)}
+        <Table head={[t('common.name'), 'Kind', t('common.status'), 'Secret', '']}>
+          {channels.length === 0 && <tr><td colSpan={5}><Empty /></td></tr>}
+          {channels.map((c) => (
+            <tr key={c.id}>
+              <td>{c.name}</td><td>{c.kind}</td><td>{c.enabled ? 'yes' : 'no'}</td>
+              <td>{c.has_secret ? t('alerts.hasSecret') : c.has_password ? t('alerts.hasPassword') : '-'}</td>
+              <td className="row-actions">
+                <button className="btn btn-sm" onClick={() => void testChannel(c)}>{t('alerts.test')}</button>
+                <button className="btn btn-sm" onClick={() => void toggleChannel(c)}>{c.enabled ? t('alerts.disable') : t('alerts.enable')}</button>
+                <button className="btn btn-sm btn-danger" onClick={() => void deleteChannel(c)}>{t('common.delete')}</button>
+              </td>
+            </tr>
+          ))}
         </Table>
       </Card>
-      <Card title={t('alerts.events')}>
-        <Table head={['Title', 'Severity', 'Status', 'Host', t('common.time')]}>
-          {events.length === 0 && <tr><td colSpan={5}><Empty /></td></tr>}
-          {events.map((ev) => <tr key={ev.id}><td>{ev.title}</td><td>{ev.severity}</td><td>{ev.status}</td><td>{ev.host_id}</td><td>{formatTs(ev.started_at)}</td></tr>)}
+      <Card title={t('alerts.events')} actions={
+        <div className="inline-form">
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+            <option value="">{t('alerts.allStatus')}</option>
+            <option value="active">active</option><option value="acknowledged">acknowledged</option><option value="resolved">resolved</option>
+          </select>
+          <select value={severityFilter} onChange={(e) => setSeverityFilter(e.target.value)}>
+            <option value="">{t('alerts.allSeverity')}</option>
+            <option value="info">info</option><option value="warning">warning</option><option value="critical">critical</option>
+          </select>
+        </div>
+      }>
+        <Table head={['Title', 'Severity', t('common.status'), 'Host', t('common.time'), 'Notify', '']}>
+          {events.length === 0 && <tr><td colSpan={7}><Empty /></td></tr>}
+          {events.map((ev) => (
+            <tr key={ev.id}>
+              <td>{ev.title}<div className="muted small">{ev.summary}</div></td>
+              <td>{ev.severity}</td><td>{ev.status}</td><td>{ev.host_id || '-'}</td>
+              <td>{formatTs(ev.started_at)}</td><td>{ev.notify_count}</td>
+              <td className="row-actions">
+                <button className="btn btn-sm" onClick={() => void openEvent(ev)}>{t('common.detail')}</button>
+                {ev.status === 'active' && <button className="btn btn-sm" onClick={() => void eventAction(ev, 'ack')}>{t('alerts.ack')}</button>}
+                {ev.status !== 'resolved' && <button className="btn btn-sm" onClick={() => void eventAction(ev, 'resolve')}>{t('alerts.resolve')}</button>}
+              </td>
+            </tr>
+          ))}
         </Table>
       </Card>
+      {detail && (
+        <Card title={`${t('alerts.eventDetail')} · ${detail.event.id}`} actions={<button className="btn btn-sm" onClick={() => setDetail(null)}>{t('common.cancel')}</button>}>
+          <div className="kv">
+            <span>{t('common.status')}</span><strong>{detail.event.status}</strong>
+            <span>Summary</span><strong>{detail.event.summary}</strong>
+            <span>Detail</span><strong className="mono">{JSON.stringify(detail.event.detail ?? null)}</strong>
+          </div>
+          <h3>{t('alerts.deliveries')}</h3>
+          <Table head={['Channel', 'Attempt', t('common.status'), 'HTTP', 'Error', t('common.time')]}>
+            {detail.deliveries.length === 0 && <tr><td colSpan={6}><Empty /></td></tr>}
+            {detail.deliveries.map((d) => (
+              <tr key={d.id}>
+                <td className="mono">{d.channel_id}</td><td>{d.attempt}</td><td>{d.status}</td>
+                <td>{d.response_code ?? '-'}</td><td>{d.error_message || '-'}</td><td>{formatTs(d.created_at)}</td>
+              </tr>
+            ))}
+          </Table>
+        </Card>
+      )}
     </>
   );
 }

@@ -706,6 +706,7 @@ fn topic_allowed(topic: &str, auth: &AuthUser) -> bool {
                 || has("apps:read")
         }
         "alerts" => has("alerts:read"),
+        "security" => has("logs:read") || has("alerts:read"),
         "plugins" => has("plugins:read"),
         "backups" => has("backups:read") || has("settings:read"),
         _ => false,
@@ -756,6 +757,7 @@ pub async fn events_sse(
         "plugins",
         "system",
         "backups",
+        "security",
     ];
     let requested: Vec<String> = match &q.topics {
         Some(raw) => raw

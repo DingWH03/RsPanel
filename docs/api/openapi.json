@@ -127,6 +127,101 @@
         "x-required-permission": "alerts:manage"
       }
     },
+    "/api/v1/alert-channels/{id}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Delete alert channel",
+        "x-required-permission": "alerts:manage"
+      },
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update alert channel",
+        "x-required-permission": "alerts:manage"
+      }
+    },
+    "/api/v1/alert-channels/{id}/test": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Send a test notification through a channel",
+        "x-required-permission": "alerts:manage"
+      }
+    },
+    "/api/v1/alert-deliveries": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List alert delivery attempts",
+        "x-required-permission": "alerts:read"
+      }
+    },
     "/api/v1/alert-events": {
       "get": {
         "responses": {
@@ -145,8 +240,80 @@
             "bearerAuth": []
           }
         ],
-        "summary": "List alert events",
+        "summary": "List alert events with status/severity/host/time filters",
         "x-required-permission": "alerts:read"
+      }
+    },
+    "/api/v1/alert-events/{id}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get alert event detail with deliveries",
+        "x-required-permission": "alerts:read"
+      }
+    },
+    "/api/v1/alert-events/{id}/ack": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Acknowledge an alert event",
+        "x-required-permission": "alerts:manage"
+      }
+    },
+    "/api/v1/alert-events/{id}/resolve": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Manually resolve an alert event",
+        "x-required-permission": "alerts:manage"
       }
     },
     "/api/v1/alert-rules": {
@@ -191,6 +358,54 @@
           }
         ],
         "summary": "Create alert rule",
+        "x-required-permission": "alerts:manage"
+      }
+    },
+    "/api/v1/alert-rules/{id}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Delete alert rule",
+        "x-required-permission": "alerts:manage"
+      },
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update alert rule",
         "x-required-permission": "alerts:manage"
       }
     },

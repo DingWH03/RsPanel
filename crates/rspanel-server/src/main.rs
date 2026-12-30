@@ -1,4 +1,5 @@
 #![allow(clippy::result_large_err)]
+mod alerts;
 mod handlers;
 mod http_util;
 mod jobs;
@@ -9,7 +10,7 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderValue, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use rand::RngCore;
 use rspanel_agent_client::AgentClient;
@@ -167,6 +168,7 @@ async fn main() {
         login_limiter: std::sync::Mutex::new(HashMap::new()),
     });
     jobs::spawn(state.clone());
+    alerts::spawn(state.clone());
     tokio::spawn(handlers::run_metrics_collector(state.clone()));
 
     // Background retention pruning (SQL minimal logs + panel log archives).
@@ -370,10 +372,38 @@ async fn main() {
             get(handlers::alert_rules_list).post(handlers::alert_rules_create),
         )
         .route(
+            "/api/v1/alert-rules/{id}",
+            patch(handlers::alert_rules_update).delete(handlers::alert_rules_delete),
+        )
+        .route(
             "/api/v1/alert-channels",
             get(handlers::alert_channels_list).post(handlers::alert_channels_create),
         )
+        .route(
+            "/api/v1/alert-channels/{id}",
+            patch(handlers::alert_channels_update).delete(handlers::alert_channels_delete),
+        )
+        .route(
+            "/api/v1/alert-channels/{id}/test",
+            post(handlers::alert_channel_test),
+        )
         .route("/api/v1/alert-events", get(handlers::alert_events_list))
+        .route(
+            "/api/v1/alert-events/{id}",
+            get(handlers::alert_event_detail),
+        )
+        .route(
+            "/api/v1/alert-events/{id}/ack",
+            post(handlers::alert_event_ack),
+        )
+        .route(
+            "/api/v1/alert-events/{id}/resolve",
+            post(handlers::alert_event_resolve),
+        )
+        .route(
+            "/api/v1/alert-deliveries",
+            get(handlers::alert_deliveries_list),
+        )
         .route("/api/v1/plugins", get(handlers::plugins_list))
         .route(
             "/api/v1/plugins/{id}/ui-ticket",

@@ -108,9 +108,14 @@
 
 ## 11. 告警与通知
 
-- [x] 告警规则 CRUD（指标阈值/事件/证书到期/离线类型校验）、通知通道 CRUD（SMTP/Webhook 配置存储）
-- [x] 告警事件列表 API 与告警页面（规则/通道/事件展示）
-- [x] 告警评估辅助库（比较运算、主机匹配、fingerprint）与 5 段 cron 解析基础库
+- [x] 告警规则 CRUD（创建/修改/启停/删除，指标阈值/事件计数/证书到期/Agent 离线四类目标校验）
+- [x] 通知通道 CRUD（SMTP/Webhook）：配置校验、Webhook 危险头拒绝、SMTP 密码/Webhook secret 使用主密钥加密存 `secrets` 表且 API 仅返回 `has_password`/`has_secret`
+- [x] 后台评估器（默认 15 秒，`RSPANEL_ALERT_EVAL_INTERVAL_MS` 可调）：指标阈值（含 `duration_secs` 持续窗口）、事件计数窗口、证书到期（读取 `certificates.not_after`）、Agent 离线；去重指纹含 `rule_id + host_id + target`，冷却/恢复/确认静默；手动关闭后在条件恢复前不重复触发
+- [x] 通知投递：Webhook（JSON、`X-Rspanel-Event`、时间戳+body HMAC-SHA256 签名、自定义头白名单、SSRF 私网/元数据拦截与 DNS 固定、不跟随重定向、响应大小/超时限制）；SMTP（none/starttls/tls、多收件人、密码经临时 netrc 传递）、失败最多 5 次指数退避并记录每次 `alert_deliveries`
+- [x] 通道测试发送 `POST /api/v1/alert-channels/{id}/test`（返回结构化结果并写审计）
+- [x] 告警事件 API：状态/级别/主机/时间过滤、详情+投递记录、确认/手动关闭、全局投递列表；SSE `alerts` 主题 `alert.triggered`/`alert.acknowledged`/`alert.resolved`/`alert.delivery`，新增 `security` 主题（面板/SSH 登录成功失败与断开事件）
+- [x] 告警页面：规则/通道/事件管理、通道测试、事件筛选/详情/投递、确认/关闭、SSE 自动刷新
+- [x] 告警评估辅助库（比较运算、主机匹配、目标校验、fingerprint）与 5 段 cron 解析基础库
 
 ## 12. 插件系统
 
@@ -134,7 +139,7 @@
 ## 14. 打包、安装与工程基础（工程交付）
 
 - [x] 19 个 Rust workspace crate 与依赖边界；三后端迁移 SQL（SQLite 已实测，PG/MySQL schema 就绪）
-- [x] OpenAPI 3.1 导出（`docs/api/openapi.json`，当前 81 条路径）与前端生成物漂移检查
+- [x] OpenAPI 3.1 导出（`docs/api/openapi.json`，当前 88 条路径）与前端生成物漂移检查
 - [x] React + TypeScript + Vite SPA，内嵌于 `rspanel-server`，SPA fallback 与静态缓存头
 - [x] systemd 单元、`rspanel` 系统用户/组（sysusers）、tmpfiles（含 `/var/log/rspanel`）、配置模板
 - [x] deb/rpm/pacman 打包脚本；本机 Debian arm64 `.deb` 安装/升级、systemd 启动、组件安装、日志中心与接口冒烟验证
@@ -143,4 +148,4 @@
 
 ## 说明
 
-- 未实现能力（如指标持久化、实时日志跟随、告警发送、安全变更、站点 PATCH/回滚、ACME 证书、数据库纳管、Compose/应用部署、WASM 插件、系统工具箱、多机 M7/M8 等）不在本文件宣称；请按 [roadmap.md](roadmap.md) 的成熟产品功能分解总览与 N1–N4 任务推进，验收通过后移入本文件。
+- 未实现能力（如 SSE 实时日志流、安全变更、站点 PATCH/回滚、ACME 证书、数据库纳管、Compose/应用部署、WASM 插件、系统工具箱、多机 M7/M8 等）不在本文件宣称；请按 [roadmap.md](roadmap.md) 的成熟产品功能分解总览与 N1–N4 任务推进，验收通过后移入本文件。

@@ -56,6 +56,18 @@ impl EventBus {
         self.tx.subscribe()
     }
 
+    pub fn recent_events(&self, since_ts: i64) -> Vec<PublishedEvent> {
+        self.history
+            .lock()
+            .map(|h| {
+                h.iter()
+                    .filter(|e| e.envelope.ts >= since_ts)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     pub fn replay_since(&self, last_id: u64) -> Vec<PublishedEvent> {
         if last_id == 0 {
             return Vec::new();

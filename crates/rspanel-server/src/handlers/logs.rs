@@ -413,6 +413,30 @@ pub async fn record_access_event(state: &AppState, row: AccessEventRow) {
     if let Err(e) = state.store.insert_access_event(&row).await {
         tracing::warn!("failed to record access event: {e}");
     }
+    let event_type = match row.kind.as_str() {
+        "panel_login" => Some("auth.login.success"),
+        "panel_login_failed" => Some("auth.login.failure"),
+        "ssh_login" => Some("ssh.login.success"),
+        "ssh_login_failed" => Some("ssh.login.failure"),
+        "ssh_logout" => Some("ssh.logout"),
+        _ => None,
+    };
+    if let Some(event_type) = event_type {
+        state.events.publish(rspanel_proto::EventEnvelope {
+            topic: "security".into(),
+            event_type: event_type.into(),
+            ts: row.ts,
+            payload: json!({
+                "host_id": row.host_id,
+                "kind": row.kind,
+                "username": row.username,
+                "source_ip": row.source_ip,
+                "result": row.result,
+                "reason": row.detail.as_ref().and_then(|d| d.get("reason")).and_then(Value::as_str),
+                "ts": row.ts
+            }),
+        });
+    }
 }
 
 /// Poll the Agent for SSH authentication events and persist batches into SQL.

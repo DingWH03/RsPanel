@@ -97,9 +97,14 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Archive cleanup API (`logs.cleanup`: panel_archive / sql_retention)
 
 ## 11. Alerts & Notifications
-- [x] Alert rule CRUD (metric/event/cert_expiry/offline kind validation), channel CRUD (SMTP/Webhook config storage)
-- [x] Alert events list API and Alerts page (rules/channels/events)
-- [x] Alert evaluation helper library (compare/host match/fingerprint) and 5-field cron parser foundation
+- [x] Alert rule CRUD (create/update/toggle/delete, validation for metric_threshold/event/cert_expiry/agent_offline targets)
+- [x] Notification channel CRUD (SMTP/Webhook): config validation, forbidden webhook headers rejected, SMTP password / webhook secret encrypted in `secrets` with master key and only `has_password`/`has_secret` exposed
+- [x] Background evaluator (15s default, `RSPANEL_ALERT_EVAL_INTERVAL_MS` configurable): metric threshold with `duration_secs` window, event count window, certificate expiry (`certificates.not_after`), agent offline; dedup fingerprint includes `rule_id + host_id + target`, cooldown/recovery/ack suppression; manually resolved alert stays suppressed until condition recovers
+- [x] Delivery: Webhook (JSON, `X-Rspanel-Event`, timestamp+body HMAC-SHA256 signature, custom header allowlist, SSRF private/metadata blocking with DNS pinning, no redirects, response/time limits); SMTP (none/starttls/tls, multiple recipients, password via temp netrc), up to 5 exponential-backoff attempts recorded per attempt in `alert_deliveries`
+- [x] Channel test send `POST /api/v1/alert-channels/{id}/test` (structured result + audit)
+- [x] Alert event API: status/severity/host/time filters, detail with deliveries, ack/manual resolve, global deliveries list; SSE `alerts` topic `alert.triggered`/`alert.acknowledged`/`alert.resolved`/`alert.delivery` plus new `security` topic (panel/SSH login success/failure and logout events)
+- [x] Alerts page: rules/channels/events management, channel test, event filter/detail/deliveries, ack/resolve, SSE auto-refresh
+- [x] Alert evaluation helper library (compare/host match/target validation/fingerprint) and 5-field cron parser foundation
 
 ## 12. Plugin System
 - [x] Plugin manifest parse/validate, permission vocabulary validation, signature policy foundation
@@ -120,7 +125,7 @@ This file records **implemented and locally verified** user-facing capabilities.
 
 ## 14. Packaging, Installation & Engineering Foundation
 - [x] 19-crate Rust workspace and dependency boundaries; three-backend migration SQL (SQLite verified, PG/MySQL schema ready)
-- [x] OpenAPI 3.1 export (`docs/api/openapi.json`, 81 paths) and frontend generation drift check
+- [x] OpenAPI 3.1 export (`docs/api/openapi.json`, 88 paths) and frontend generation drift check
 - [x] React + TypeScript + Vite SPA embedded in `rspanel-server`, SPA fallback and static cache headers
 - [x] systemd units, `rspanel` system user/group (sysusers), tmpfiles (including `/var/log/rspanel`), config templates
 - [x] deb/rpm/pacman packaging scripts; local Debian arm64 `.deb` install/upgrade, systemd startup, component install, log center and API smoke verification
@@ -128,4 +133,4 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Local quality gates: cargo fmt/clippy/test, frontend lint/typecheck/test/build, OpenAPI generation check, docs link check, version consistency check
 
 ## Notes
-Unimplemented capabilities ( metric persistence, live log tail, alert delivery, security mutations, site PATCH/rollback, ACME certificates, database management, Compose/app deployment, WASM plugins, system toolbox, multi-host M7/M8, etc.) are tracked in [roadmap.md](roadmap.md) under the same feature domains and N1–N4 tasks, and move here only after acceptance.
+Unimplemented capabilities ( SSE live log tail, security mutations, site PATCH/rollback, ACME certificates, database management, Compose/app deployment, WASM plugins, system toolbox, multi-host M7/M8, etc.) are tracked in [roadmap.md](roadmap.md) under the same feature domains and N1–N4 tasks, and move here only after acceptance.

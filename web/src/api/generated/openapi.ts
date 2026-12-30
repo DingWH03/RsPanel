@@ -2,8 +2,15 @@
 export const OPENAPI_VERSION = "0.1.0";
 export const API_PATHS = [
   "/api/v1/alert-channels",
+  "/api/v1/alert-channels/{id}",
+  "/api/v1/alert-channels/{id}/test",
+  "/api/v1/alert-deliveries",
   "/api/v1/alert-events",
+  "/api/v1/alert-events/{id}",
+  "/api/v1/alert-events/{id}/ack",
+  "/api/v1/alert-events/{id}/resolve",
   "/api/v1/alert-rules",
+  "/api/v1/alert-rules/{id}",
   "/api/v1/app-stacks",
   "/api/v1/app-store/catalog",
   "/api/v1/audit-logs",
