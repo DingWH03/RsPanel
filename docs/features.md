@@ -72,7 +72,9 @@
 - [x] 会话列表、撤销其他会话、退出全部会话
 - [x] 登录限速与账户锁定：同 IP+用户名 5 分钟最多 10 次失败（429 `rate_limited`）；连续 5 次密码失败锁定 15 分钟（429 `account_locked`），成功登录重置计数
 - [x] API Token：创建（一次返回 `rsp_<id>_<secret>` 明文，仅存 SHA-256 哈希）、列表、撤销；默认只读 scope（`*:read`），可显式申请创建者已有权限子集；Bearer 认证（无需 CSRF，按用户权限 ∩ token scopes 生效）；使用时间更新
-- [x] 登录/登出/失败/密码/资料/会话/Token 操作写审计；API Token 审计记录 `actor_type=api_token`
+- [x] TOTP 双因素认证：`POST /auth/totp/setup`（密码确认，生成 20 字节密钥并以 XChaCha20-Poly1305 + 用户主密钥加密存 `secrets`，返回 otpauth URL）、`POST /auth/totp/enable`（验证 6 位码后启用并一次性返回 8 个恢复码，仅存哈希）、`POST /auth/totp/disable`（密码 + TOTP/恢复码）
+- [x] TOTP 登录校验：6 位码 30 秒窗口 ±1 step、同一步防重放、恢复码一次性消耗；缺失返回 `401 totp_required`，错误返回 `401 invalid_totp` 并计入失败限速/锁定
+- [x] 登录/登出/失败/密码/资料/会话/Token/TOTP 操作写审计；API Token 审计记录 `actor_type=api_token`
 - [x] 登录/登出/失败事件记录到审计与 `access_events`
 
 ## 9. 任务中心与实时事件
@@ -128,7 +130,7 @@
 ## 14. 打包、安装与工程基础（工程交付）
 
 - [x] 19 个 Rust workspace crate 与依赖边界；三后端迁移 SQL（SQLite 已实测，PG/MySQL schema 就绪）
-- [x] OpenAPI 3.1 导出（`docs/api/openapi.json`，当前 77 条路径）与前端生成物漂移检查
+- [x] OpenAPI 3.1 导出（`docs/api/openapi.json`，当前 80 条路径）与前端生成物漂移检查
 - [x] React + TypeScript + Vite SPA，内嵌于 `rspanel-server`，SPA fallback 与静态缓存头
 - [x] systemd 单元、`rspanel` 系统用户/组（sysusers）、tmpfiles（含 `/var/log/rspanel`）、配置模板
 - [x] deb/rpm/pacman 打包脚本；本机 Debian arm64 `.deb` 安装/升级、systemd 启动、组件安装、日志中心与接口冒烟验证
@@ -137,4 +139,4 @@
 
 ## 说明
 
-- 未实现能力（如 TOTP/恢复码、指标持久化、实时日志跟随、告警发送、安全变更、站点 PATCH/回滚、ACME 证书、数据库纳管、Compose/应用部署、WASM 插件、系统工具箱、多机 M7/M8 等）不在本文件宣称；请按 [roadmap.md](roadmap.md) 的成熟产品功能分解总览与 N1–N4 任务推进，验收通过后移入本文件。
+- 未实现能力（如指标持久化、实时日志跟随、告警发送、安全变更、站点 PATCH/回滚、ACME 证书、数据库纳管、Compose/应用部署、WASM 插件、系统工具箱、多机 M7/M8 等）不在本文件宣称；请按 [roadmap.md](roadmap.md) 的成熟产品功能分解总览与 N1–N4 任务推进，验收通过后移入本文件。

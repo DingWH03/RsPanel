@@ -485,6 +485,72 @@
         "summary": "Initialization status (public)"
       }
     },
+    "/api/v1/auth/totp/disable": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Disable TOTP (password + TOTP/recovery code)",
+        "x-required-permission": "authenticated"
+      }
+    },
+    "/api/v1/auth/totp/enable": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Verify code and enable TOTP (returns one-time recovery codes)",
+        "x-required-permission": "authenticated"
+      }
+    },
+    "/api/v1/auth/totp/setup": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Generate encrypted TOTP secret and otpauth URL (password required)",
+        "x-required-permission": "authenticated"
+      }
+    },
     "/api/v1/containers": {
       "get": {
         "responses": {

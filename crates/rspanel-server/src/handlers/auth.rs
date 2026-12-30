@@ -13,6 +13,7 @@ use std::sync::Arc;
 use crate::handlers::record_access_event;
 use crate::http_util::*;
 use crate::state::AppState;
+use crate::totp;
 
 pub async fn healthz() -> Json<Value> {
     Json(json!({"status":"ok"}))
@@ -465,31 +466,48 @@ pub async fn auth_login(
         return Err(fail());
     }
     if user.totp_enabled {
-        let reason = if req.totp.as_deref().unwrap_or("").is_empty() {
-            "totp_required"
-        } else {
-            "invalid_totp"
-        };
-        record_access_event(
-            &state,
-            panel_access_event(
-                "panel_login_failed",
-                "failure",
-                &user.username,
-                &headers,
-                None,
-                json!({"reason": reason}),
-            ),
-        )
-        .await;
-        return Err(if reason == "totp_required" {
-            ApiError::unauthorized("totp_required", "TOTP code is required")
-        } else {
-            ApiError::unauthorized(
-                "invalid_totp",
-                "TOTP verification is not enabled in this baseline build",
+        let code = req.totp.as_deref().unwrap_or("").trim();
+        if code.is_empty() {
+            record_access_event(
+                &state,
+                panel_access_event(
+                    "panel_login_failed",
+                    "failure",
+                    &user.username,
+                    &headers,
+                    None,
+                    json!({"reason": "totp_required"}),
+                ),
             )
-        });
+            .await;
+            return Err(ApiError::unauthorized(
+                "totp_required",
+                "TOTP code is required",
+            ));
+        }
+        if !verify_user_totp(&state, &user.id, code).await {
+            let _ = state
+                .store
+                .record_login_failure(&user.id, 5, 15 * 60_000)
+                .await;
+            login_limit_record(&state, &limit_key);
+            record_access_event(
+                &state,
+                panel_access_event(
+                    "panel_login_failed",
+                    "failure",
+                    &user.username,
+                    &headers,
+                    None,
+                    json!({"reason": "invalid_totp"}),
+                ),
+            )
+            .await;
+            return Err(ApiError::unauthorized(
+                "invalid_totp",
+                "invalid TOTP or recovery code",
+            ));
+        }
     }
     let (token, csrf, session_id) = create_session_for_user(&state, &user.id, &headers).await?;
     let _ = state.store.reset_login_failures(&user.id).await;
@@ -1369,6 +1387,248 @@ pub async fn token_revoke(
         None,
         Some("api_token"),
         Some(&id),
+        "success",
+        None,
+        None,
+        Some(&headers),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+fn totp_aad(secret_id: &str) -> String {
+    format!("totp:{secret_id}")
+}
+
+async fn load_totp_secret(state: &AppState, secret_id: &str) -> Result<Vec<u8>, ApiError> {
+    let row = state
+        .store
+        .get_secret(secret_id)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| ApiError::internal("TOTP secret missing"))?;
+    let plaintext = totp::decrypt_secret(&state.master_key, &row.aad, &row.ciphertext, &row.nonce)
+        .map_err(|e| ApiError::internal(format!("decrypt TOTP secret failed: {e}")))?;
+    rspanel_totp_decode(&plaintext).ok_or_else(|| ApiError::internal("invalid TOTP secret"))
+}
+
+fn rspanel_totp_decode(secret_b32: &str) -> Option<Vec<u8>> {
+    crate::totp::base32_decode(secret_b32)
+}
+
+async fn verify_user_totp(state: &AppState, user_id: &str, code: &str) -> bool {
+    let Ok((enabled, secret_id, _, last_step)) = state.store.get_totp_state(user_id).await else {
+        return false;
+    };
+    if !enabled {
+        return false;
+    }
+    if let Some(secret_id) = secret_id
+        && let Ok(secret) = load_totp_secret(state, &secret_id).await
+        && let Some(step) = totp::verify_totp(&secret, code, now_ms())
+        && last_step.is_none_or(|last| step > last)
+    {
+        let _ = state.store.set_totp_last_step(user_id, step).await;
+        return true;
+    }
+    let hash = totp::hash_recovery_code(code);
+    matches!(
+        state.store.use_recovery_code(user_id, &hash).await,
+        Ok(true)
+    )
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TotpSetupRequest {
+    pub password: String,
+}
+
+pub async fn totp_setup(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<TotpSetupRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    check_csrf(&auth, &headers)?;
+    let user = state
+        .store
+        .get_user_by_id(&auth.user_id)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| ApiError::unauthorized("unauthorized", "user missing"))?;
+    if user.totp_enabled {
+        return Err(ApiError::conflict(
+            "totp_already_enabled",
+            "TOTP is already enabled; disable it first",
+        ));
+    }
+    if !verify_password(&req.password, &user.password_hash) {
+        return Err(ApiError::bad_request("password is incorrect"));
+    }
+    let secret_bytes = totp::generate_secret_bytes();
+    let secret_b32 = totp::base32_encode(&secret_bytes);
+    let secret_id = new_id();
+    let aad = totp_aad(&secret_id);
+    let (ciphertext, nonce) =
+        totp::encrypt_secret(&state.master_key, &aad, &secret_b32).map_err(ApiError::internal)?;
+    let previous = state
+        .store
+        .get_totp_state(&user.id)
+        .await
+        .map_err(db_err)?
+        .1;
+    state
+        .store
+        .create_secret(
+            &secret_id,
+            &format!("totp:{}", user.username),
+            "totp",
+            &ciphertext,
+            &nonce,
+            1,
+            &aad,
+            Some(&user.id),
+        )
+        .await
+        .map_err(db_err)?;
+    state
+        .store
+        .set_totp_pending(&user.id, &secret_id)
+        .await
+        .map_err(db_err)?;
+    if let Some(old) = previous {
+        let _ = state.store.delete_secret(&old).await;
+    }
+    audit(
+        &state,
+        Some(&auth),
+        "auth.totp_setup",
+        None,
+        Some("user"),
+        Some(&user.id),
+        "success",
+        None,
+        None,
+        Some(&headers),
+    )
+    .await;
+    let otpauth_url = format!(
+        "otpauth://totp/RsPanel:{}?secret={}&issuer=RsPanel&algorithm=SHA1&digits=6&period=30",
+        user.username, secret_b32
+    );
+    Ok(Json(json!({
+        "secret": secret_b32,
+        "otpauth_url": otpauth_url
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TotpEnableRequest {
+    pub code: String,
+}
+
+pub async fn totp_enable(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<TotpEnableRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    check_csrf(&auth, &headers)?;
+    let user = state
+        .store
+        .get_user_by_id(&auth.user_id)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| ApiError::unauthorized("unauthorized", "user missing"))?;
+    if user.totp_enabled {
+        return Err(ApiError::conflict(
+            "totp_already_enabled",
+            "TOTP is already enabled",
+        ));
+    }
+    let (_, secret_id, _, _) = state.store.get_totp_state(&user.id).await.map_err(db_err)?;
+    let secret_id =
+        secret_id.ok_or_else(|| ApiError::bad_request("TOTP setup has not been started"))?;
+    let secret = load_totp_secret(&state, &secret_id).await?;
+    if totp::verify_totp(&secret, &req.code, now_ms()).is_none() {
+        return Err(ApiError::bad_request("invalid TOTP code"));
+    }
+    let recovery_codes = totp::generate_recovery_codes();
+    let hashes: Vec<String> = recovery_codes
+        .iter()
+        .map(|c| totp::hash_recovery_code(c))
+        .collect();
+    state
+        .store
+        .enable_user_totp(
+            &user.id,
+            &serde_json::to_string(&hashes).unwrap_or_default(),
+        )
+        .await
+        .map_err(db_err)?;
+    audit(
+        &state,
+        Some(&auth),
+        "auth.totp_enable",
+        None,
+        Some("user"),
+        Some(&user.id),
+        "success",
+        None,
+        None,
+        Some(&headers),
+    )
+    .await;
+    Ok(Json(json!({
+        "enabled": true,
+        "recovery_codes": recovery_codes
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TotpDisableRequest {
+    pub password: String,
+    pub code: String,
+}
+
+pub async fn totp_disable(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<TotpDisableRequest>,
+) -> Result<Response, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    check_csrf(&auth, &headers)?;
+    let user = state
+        .store
+        .get_user_by_id(&auth.user_id)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| ApiError::unauthorized("unauthorized", "user missing"))?;
+    if !user.totp_enabled {
+        return Err(ApiError::bad_request("TOTP is not enabled"));
+    }
+    if !verify_password(&req.password, &user.password_hash) {
+        return Err(ApiError::bad_request("password is incorrect"));
+    }
+    if !verify_user_totp(&state, &user.id, &req.code).await {
+        return Err(ApiError::bad_request("invalid TOTP or recovery code"));
+    }
+    let (_, secret_id, _, _) = state.store.get_totp_state(&user.id).await.map_err(db_err)?;
+    state
+        .store
+        .disable_user_totp(&user.id)
+        .await
+        .map_err(db_err)?;
+    if let Some(sid) = secret_id {
+        let _ = state.store.delete_secret(&sid).await;
+    }
+    audit(
+        &state,
+        Some(&auth),
+        "auth.totp_disable",
+        None,
+        Some("user"),
+        Some(&user.id),
         "success",
         None,
         None,

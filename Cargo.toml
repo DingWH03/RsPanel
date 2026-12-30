@@ -28,6 +28,8 @@ edition = "2024"
 license = "MIT"
 
 [workspace.dependencies]
+sha1 = "0.10"
+chacha20poly1305 = "0.10"
 rspanel-core = { path = "crates/rspanel-core" }
 rspanel-proto = { path = "crates/rspanel-proto" }
 rspanel-storage = { path = "crates/rspanel-storage" }

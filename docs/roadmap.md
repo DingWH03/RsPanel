@@ -18,7 +18,7 @@
 | M4 网站/数据库/安全 | Nginx/OpenResty 站点与 ACME、数据库引擎管理、防火墙/SSH 加固/fail2ban/基线、前端页面 | in-progress（站点 apply、引擎探测/连通性测试、安全只读概览已实现；ACME、数据库纳管、安全变更与 SSH 确认回滚待完成） |
 | M5 告警/插件/打包 | 告警规则与 SMTP/Webhook、审计导出/保留、WASM 插件宿主 MVP、deb/rpm/pacman 与 systemd 打包、release 草稿流程 | in-progress（告警 CRUD、插件清单/权限/UI ticket、三格式打包脚本与 systemd、后台 SQL 保留清理已实现；告警评估发送、WASM 运行时、审计导出/API、rpm/pacman 运行时实测待完成） |
 | N1 当前迭代（v0.1 功能补齐一） | Job 调度器收尾、审计导出、面板设置与运维、系统工具箱 | in-progress（ISSUE-033 日志/归档/access_events 已完成；ISSUE-019 导出/清理已实现；ISSUE-007 核心完成；ISSUE-034 安全入口/备份/升级已实现待验收；ISSUE-035 待完成） |
-| N2 安全与可观测性增强 | 认证安全收尾、日志/连接监视增强、指标历史、告警评估通知、防火墙/SSH/fail2ban | todo |
+| N2 安全与可观测性增强 | 认证安全收尾、日志/连接监视增强、指标历史、告警评估通知、防火墙/SSH/fail2ban | in-progress（N2-1 认证/API Token/限速/锁定/TOTP 已完成待验收；其余待推进） |
 | N3 业务模块完整化 | 终端/文件收尾、站点与 ACME 证书、数据库纳管、容器资源与 Compose/应用商店 | todo |
 | N4 插件、发布与硬化 | WASM 插件宿主、跨发行版/架构打包矩阵、发布工具链、安全审查/E2E/性能/发布 | todo |
 | M6 v0.1 硬化与发布 | 安全审查、跨发行版/架构矩阵验证、性能基准、文档收口、CHANGELOG/发布 | todo |
@@ -41,7 +41,7 @@
 | 容器与镜像 | Docker 探测/安装引导/默认日志轮转、容器列表/启停重启/Agent 动作/日志、镜像列表、容器页面 | 统计/exec/删除、镜像拉取/删除/清理、网络/卷、Docker 配置/镜像加速/registry 凭据 → ISSUE-012（N3-4）；Podman → v0.2+ |
 | 应用商店与 Compose | 内置模板预览目录、受管 Stack 占位列表、前端页面 | Compose Stack apply/up/down/logs、模板 manifest/变量 schema/渲染/部署/升级/卸载、内置 2–3 模板 → ISSUE-013（N3-4）；外部应用源/签名 → v0.2+ |
 | 安全与防火墙 | 防火墙/SSH/fail2ban 只读状态、安全基线检查、页面；登录/SSH 事件监视 | 防火墙规则 apply/回滚、SSH 加固+持久化确认回滚、fail2ban 管理、基线修复 → ISSUE-017（N2-5）；SSH 公钥/系统更新/SELinux/nftables → v0.2+ |
-| 用户/认证/RBAC | setup token、登录/登出/会话/CSRF、Argon2id、内置/自定义角色、用户 CRUD/禁用/重置密码、`reset-admin`、日志权限、登录事件、API Token（默认只读/撤销/Bearer）、登录限速/账户锁定、密码修改/个人资料、会话列表/撤销/全部退出 | TOTP+恢复码 → ISSUE-005 剩余（N2-1）；OIDC/Passkey/细粒度 ACL → v0.3+ |
+| 用户/认证/RBAC | setup token、登录/登出/会话/CSRF、Argon2id、内置/自定义角色、用户 CRUD/禁用/重置密码、`reset-admin`、日志权限、登录事件、API Token（默认只读/撤销/Bearer）、登录限速/账户锁定、密码修改/个人资料、会话列表/撤销/全部退出、TOTP+恢复码（加密存储/防重放/一次性） | OIDC/Passkey/细粒度 ACL/登录通知/密码过期策略 → v0.3+；ISSUE-005 进入 review |
 | 审计、日志中心与连接监视 | 审计查询/页面、审计 CSV/NDJSON 导出、SQL 保留清理、固定路径面板 JSON 日志、20MiB/每日轮转+gzip 归档、日志中心（面板/服务/站点/容器/登录与连接）、归档下载/清理、`access_events` 面板/SSH 事件、ctl 日志与审计 | 日志实时跟随（SSE/WS）、Compose Stack 日志、站点/面板日志清理联动、当前 SSH 活跃会话/断开与失败统计、筛选导出 → ISSUE-036（N2-2）；审计哈希链/转发/Prometheus → v0.3+ |
 | 告警与通知 | 规则/通道 CRUD、告警事件列表、告警页面、评估辅助库 | 后台评估（指标/事件/证书/离线）、持续窗口、冷却/恢复/去重、SSE 告警事件、SMTP/Webhook（HMAC/重试/SSRF）、测试发送、事件/投递页面 → ISSUE-018（N2-4）；更多通道/静默/分组 → v0.2+ |
 | 插件系统 | manifest/权限/签名策略库、UI ticket HMAC、插件列表/UI ticket API 与页面 | wasmtime WASM 宿主、安装/启停/升级/卸载、权限授权、KV/http/notify/capability 代理、UI iframe 桥、示例插件、插件页面 → ISSUE-020（N4-1）；插件 SDK/仓库/签名信任根 → v0.2+ |
@@ -79,7 +79,7 @@
 | ISSUE-002 | 实现核心契约与配置加载 | P1 | review | core-contracts | ID/时间/权限/错误/ProblemDetails/配置结构 + 未知字段拒绝；黄金样例测试通过；OpenAPI 导出链路可运行 |
 | ISSUE-003 | 三后端存储层与迁移基线 | P1 | review | storage | 仓储 trait + SQLite/PostgreSQL/MySQL 迁移与核心表（用户/角色/会话/settings/secrets/audit/jobs）；空库与升级迁移测试通过 |
 | ISSUE-004 | Server↔Agent UDS 通信与能力框架 | P1 | review | server/agent | UDS 权限与 SO_PEERCRED 校验；JSON-RPC/SSE/文件流/WS 通道骨架；健康检查与能力发现；错误映射；契约测试 |
-| ISSUE-005 | 初始化、认证、会话、TOTP、RBAC、API Token | P1 | in-progress | users-rbac | 已完成 setup token/登录登出/CSRF/会话/限速锁定/RBAC/API Token/Bearer/密码/资料/会话管理；剩余 TOTP+恢复码与测试 |
+| ISSUE-005 | 初始化、认证、会话、TOTP、RBAC、API Token | P1 | review | users-rbac | 已完成 setup token/登录登出/CSRF/会话/限速锁定/RBAC/API Token/Bearer/密码/资料/会话管理/TOTP+恢复码；UT+IT 通过 |
 | ISSUE-006 | 前端壳、OpenAPI 生成与认证页面 | P1 | review | frontend/server | 路由/布局/主题/i18n；生成类型客户端；setup/login/个人设置/用户角色页面；SSE/Job hooks 基础；门禁通过 |
 | ISSUE-007 | 审计服务与通用 Job 调度器 | P1 | in-progress | server/audit | 已实现持久 Job 队列/调度器/取消 API/启动恢复 reconciling 对账/Job 日志/SSE 主题过滤+Last-Event-ID 重放+overflow；剩余每类任务并发策略、Idempotency-Key、Agent fencing 强校验与边界测试、前端 Job SSE Hook |
 
@@ -138,7 +138,7 @@
 
 | 顺序 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
 |------|----|------|--------|------|------|----------|
-| N2-1 | ISSUE-005 | 认证与账户安全收尾 | P1 | in-progress | users-rbac/frontend | 已实现：API Token（默认只读 scope/过期/撤销/Bearer/权限交集）、登录限速与账户锁定、密码修改、个人资料、会话列表/撤销/全部退出、审计 actor_type；剩余：TOTP+恢复码设置/登录校验与前端二维码 |
+| N2-1 | ISSUE-005 | 认证与账户安全收尾 | P1 | review | users-rbac/frontend | 已实现并含 UT/IT：API Token、登录限速/锁定、密码修改、个人资料、会话管理、TOTP+恢复码（加密存储、启用/关闭、登录校验/防重放/恢复码一次性）、审计；前端个人资料页 TOTP/Token/会话/密码/资料管理 |
 | N2-2 | ISSUE-036 | 日志中心与连接监视增强 | P1 | todo | logging/security/frontend | 面板/服务/站点/容器日志实时跟随（SSE/WS、限速/断连清理）；Compose Stack 日志；站点/面板日志归档清理联动；当前 SSH 活跃会话/断开事件与登录失败统计；日志中心筛选/导出；测试 |
 | N2-3 | ISSUE-008 | 主机指标持久化与实时推送 | P1 | in-progress | host-monitoring/storage/frontend | 1s/5m rollup 入库、保留清理、降采样查询、SSE 实时指标（`host.metrics`）与仪表盘历史曲线；开销/准确度验证 |
 | N2-4 | ISSUE-018 | 告警规则评估与通知通道 | P1 | in-progress | audit-alerts/frontend | metric/event/cert_expiry/agent_offline 规则后台评估、持续窗口、冷却/恢复/去重、告警事件 SSE、SMTP/Webhook（HMAC/重试/SSRF 防护）、测试发送与事件/投递页面 |

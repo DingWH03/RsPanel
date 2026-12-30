@@ -288,6 +288,12 @@ export function ProfilePage() {
   const [tokenName, setTokenName] = useState('');
   const [tokenScopes, setTokenScopes] = useState('');
   const [newSecret, setNewSecret] = useState('');
+  const [totpPassword, setTotpPassword] = useState('');
+  const [totpSetup, setTotpSetup] = useState<{ secret: string; otpauth_url: string } | null>(null);
+  const [totpCode, setTotpCode] = useState('');
+  const [totpRecoveryCodes, setTotpRecoveryCodes] = useState<string[]>([]);
+  const [totpDisablePassword, setTotpDisablePassword] = useState('');
+  const [totpDisableCode, setTotpDisableCode] = useState('');
 
   const loadExtra = useCallback(async () => {
     try {
@@ -380,6 +386,51 @@ export function ProfilePage() {
     } catch (err) { setError(err); }
   }
 
+  async function startTotpSetup(e: FormEvent) {
+    e.preventDefault();
+    setError(null); setMessage('');
+    try {
+      const res = await api<{ secret: string; otpauth_url: string }>('/auth/totp/setup', {
+        method: 'POST',
+        body: JSON.stringify({ password: totpPassword }),
+      });
+      setTotpSetup(res);
+      setTotpPassword('');
+    } catch (err) { setError(err); }
+  }
+
+  async function enableTotp(e: FormEvent) {
+    e.preventDefault();
+    setError(null); setMessage('');
+    try {
+      const res = await api<{ enabled: boolean; recovery_codes: string[] }>('/auth/totp/enable', {
+        method: 'POST',
+        body: JSON.stringify({ code: totpCode }),
+      });
+      setTotpRecoveryCodes(res.recovery_codes);
+      setTotpCode('');
+      setTotpSetup(null);
+      await refreshMe();
+      setMessage(t('profile.totpEnabled'));
+    } catch (err) { setError(err); }
+  }
+
+  async function disableTotp(e: FormEvent) {
+    e.preventDefault();
+    setError(null); setMessage('');
+    try {
+      await api('/auth/totp/disable', {
+        method: 'POST',
+        body: JSON.stringify({ password: totpDisablePassword, code: totpDisableCode }),
+      });
+      setTotpDisablePassword('');
+      setTotpDisableCode('');
+      setTotpRecoveryCodes([]);
+      await refreshMe();
+      setMessage(t('profile.totpDisabled'));
+    } catch (err) { setError(err); }
+  }
+
   return (
     <>
       <PageHeader title={t('profile.title')} />
@@ -407,6 +458,37 @@ export function ProfilePage() {
           <label>{t('profile.newPassword')}<input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required minLength={10} /></label>
           <div><button className="btn btn-primary">{t('profile.changePassword')}</button></div>
         </form>
+      </Card>
+      <Card title={t('profile.totp')}>
+        {totpRecoveryCodes.length > 0 && (
+          <div className="alert alert-warn">
+            <strong>{t('profile.recoveryCodesOnce')}</strong>
+            <div className="tag-list">{totpRecoveryCodes.map((c) => <span className="badge mono" key={c}>{c}</span>)}</div>
+          </div>
+        )}
+        {me.user.totp_enabled ? (
+          <form className="form-grid" onSubmit={disableTotp}>
+            <label>{t('auth.password')}<input type="password" value={totpDisablePassword} onChange={(e) => setTotpDisablePassword(e.target.value)} required /></label>
+            <label>{t('profile.totpCode')}<input value={totpDisableCode} onChange={(e) => setTotpDisableCode(e.target.value)} required /></label>
+            <div><button className="btn btn-danger">{t('profile.disableTotp')}</button></div>
+          </form>
+        ) : totpSetup ? (
+          <>
+            <div className="kv">
+              <span>{t('profile.totpSecret')}</span><strong className="mono">{totpSetup.secret}</strong>
+              <span>{t('profile.otpauthUrl')}</span><strong className="mono small">{totpSetup.otpauth_url}</strong>
+            </div>
+            <form className="inline-form" onSubmit={enableTotp}>
+              <input placeholder={t('profile.totpCode')} value={totpCode} onChange={(e) => setTotpCode(e.target.value)} required />
+              <button className="btn btn-primary">{t('profile.enableTotp')}</button>
+            </form>
+          </>
+        ) : (
+          <form className="inline-form" onSubmit={startTotpSetup}>
+            <input type="password" placeholder={t('auth.password')} value={totpPassword} onChange={(e) => setTotpPassword(e.target.value)} required />
+            <button className="btn btn-primary">{t('profile.setupTotp')}</button>
+          </form>
+        )}
       </Card>
       <Card title={t('profile.sessions')} actions={<button className="btn btn-sm btn-danger" onClick={() => void logoutAll()}>{t('profile.logoutAll')}</button>}>
         <Table head={['IP', 'User-Agent', t('common.time'), '']}>

@@ -3,6 +3,7 @@ mod handlers;
 mod http_util;
 mod jobs;
 mod state;
+mod totp;
 
 use axum::extract::{Request, State};
 use axum::http::{HeaderValue, StatusCode, Uri, header};
@@ -188,6 +189,9 @@ async fn main() {
         .route("/api/v1/auth/setup", post(handlers::auth_setup))
         .route("/api/v1/auth/login", post(handlers::auth_login))
         .route("/api/v1/auth/logout", post(handlers::auth_logout))
+        .route("/api/v1/auth/totp/setup", post(handlers::totp_setup))
+        .route("/api/v1/auth/totp/enable", post(handlers::totp_enable))
+        .route("/api/v1/auth/totp/disable", post(handlers::totp_disable))
         .route("/api/v1/auth/me", get(handlers::auth_me))
         .route("/api/v1/auth/csrf", get(handlers::auth_csrf))
         .route(

@@ -1,7 +1,9 @@
 use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
+use hmac::{Hmac, Mac};
 use rand::RngCore;
 use rspanel_storage::Store;
+use sha1::Sha1;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
@@ -112,6 +114,49 @@ fn hash_password(password: &str) -> String {
         .hash_password(password.as_bytes(), &salt)
         .unwrap()
         .to_string()
+}
+
+type HmacSha1 = Hmac<Sha1>;
+
+fn base32_decode(input: &str) -> Vec<u8> {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    let mut out = Vec::new();
+    let mut buffer: u32 = 0;
+    let mut bits = 0u32;
+    for c in input.chars() {
+        if c == '=' || c.is_whitespace() {
+            continue;
+        }
+        let v = ALPHABET
+            .iter()
+            .position(|&b| b as char == c.to_ascii_uppercase())
+            .unwrap() as u32;
+        buffer = (buffer << 5) | v;
+        bits += 5;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buffer >> bits) & 0xff) as u8);
+        }
+    }
+    out
+}
+
+fn totp_code(secret_b32: &str) -> String {
+    let secret = base32_decode(secret_b32);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let counter = now / 30;
+    let mut mac = <HmacSha1 as Mac>::new_from_slice(&secret).unwrap();
+    mac.update(&counter.to_be_bytes());
+    let digest = mac.finalize().into_bytes();
+    let offset = (digest[19] & 0x0f) as usize;
+    let bin = ((digest[offset] as u32 & 0x7f) << 24)
+        | ((digest[offset + 1] as u32) << 16)
+        | ((digest[offset + 2] as u32) << 8)
+        | (digest[offset + 3] as u32);
+    format!("{:06}", bin % 1_000_000)
 }
 
 #[test]
@@ -339,6 +384,79 @@ fn auth_tokens_lockout_and_sessions_it() {
         Some("{\"name\":\"bad\",\"scopes\":[\"bogus:read\"]}"),
     );
     assert_eq!(bad_scope.status, 400);
+
+    // TOTP setup/enable/login/recovery/disable
+    let setup = http(
+        port,
+        "POST",
+        "/api/v1/auth/totp/setup",
+        &[("Cookie", cookie.clone()), ("X-Rspanel-CSRF", csrf.clone())],
+        Some("{\"password\":\"InitPass!234\"}"),
+    );
+    assert_eq!(setup.status, 200, "totp setup failed: {}", setup.body);
+    let secret = json(&setup)["secret"].as_str().unwrap().to_string();
+    let code = totp_code(&secret);
+    let enable = http(
+        port,
+        "POST",
+        "/api/v1/auth/totp/enable",
+        &[("Cookie", cookie.clone()), ("X-Rspanel-CSRF", csrf.clone())],
+        Some(&format!("{{\"code\":\"{code}\"}}")),
+    );
+    assert_eq!(enable.status, 200, "totp enable failed: {}", enable.body);
+    let recovery: Vec<String> = json(&enable)["recovery_codes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(recovery.len(), 8);
+
+    let no_totp = login("itadmin", password);
+    assert_eq!(no_totp.status, 401);
+    assert_eq!(json(&no_totp)["code"], "totp_required");
+
+    let login_with_totp = |totp: &str| {
+        http(
+            port,
+            "POST",
+            "/api/v1/auth/login",
+            &[],
+            Some(&format!(
+                "{{\"username\":\"itadmin\",\"password\":\"InitPass!234\",\"totp\":\"{totp}\"}}"
+            )),
+        )
+    };
+    let ok_totp = login_with_totp(&code);
+    assert_eq!(ok_totp.status, 200, "totp login failed: {}", ok_totp.body);
+    // same TOTP code must not replay
+    let replay = login_with_totp(&code);
+    assert_eq!(replay.status, 401);
+    assert_eq!(json(&replay)["code"], "invalid_totp");
+
+    // recovery code logs in once
+    let rec_login = login_with_totp(&recovery[0]);
+    assert_eq!(
+        rec_login.status, 200,
+        "recovery login failed: {}",
+        rec_login.body
+    );
+    let rec_reuse = login_with_totp(&recovery[0]);
+    assert_eq!(rec_reuse.status, 401);
+
+    // disable with second recovery code
+    let disable = http(
+        port,
+        "POST",
+        "/api/v1/auth/totp/disable",
+        &[("Cookie", cookie.clone()), ("X-Rspanel-CSRF", csrf.clone())],
+        Some(&format!(
+            "{{\"password\":\"InitPass!234\",\"code\":\"{}\"}}",
+            recovery[1]
+        )),
+    );
+    assert_eq!(disable.status, 204, "totp disable failed: {}", disable.body);
+    assert_eq!(login("itadmin", password).status, 200);
 
     // account lockout after 5 failures
     for _ in 0..5 {

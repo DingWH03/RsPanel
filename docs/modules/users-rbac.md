@@ -1,6 +1,6 @@
 # 用户、RBAC 与会话模块（users-rbac）
 
-> 实现状态（v0.1.0 未发布）：已实现 setup token、登录/登出/会话/CSRF、Argon2id、内置/自定义角色权限、用户管理与 reset-admin、`logs:read`/`logs:manage`、API Token（默认只读 scopes/Bearer/撤销）、登录限速与账户锁定、密码修改/个人资料/会话管理；剩余 TOTP+恢复码待完成。
+> 实现状态（v0.1.0 未发布）：已实现 setup token、登录/登出/会话/CSRF、Argon2id、内置/自定义角色权限、用户管理与 reset-admin、`logs:read`/`logs:manage`、API Token（默认只读 scopes/Bearer/撤销）、登录限速与账户锁定、密码修改/个人资料/会话管理；TOTP+恢复码已实现（密钥 XChaCha20-Poly1305 加密、防重放、恢复码一次性、登录校验）；剩余 OIDC/Passkey/登录通知等后续能力。
 
 ## 1. 职责与边界
 
