@@ -117,6 +117,7 @@
 - [x] 面板备份下载：`POST /api/v1/system/backup/export` 生成 tar.gz（SQLite 一致性快照 `VACUUM INTO` + `manifest.json` + `config/server.toml`，明确排除 `master.key`，写审计）
 - [x] 面板备份恢复 CLI：`rspanel-ctl restore-backup --file <tar.gz> --yes [--restore-config] [--force]`（校验格式/路径/大小，替换前保留当前 DB 的 `.bak-<timestamp>` 副本，支持仅 SQLite）
 - [x] 升级信息 API：当前版本、发布页与升级步骤指引（离线提示，不自动联网升级）
+- [x] 安全入口路径：设置中可配置 4-64 位 `[A-Za-z0-9_-]` 路径（留空关闭）；启用后 `/healthz`、`/readyz`、`/assets/*` 保持可访问，其余请求必须携带入口前缀（无前缀返回 404，入口根重定向），前缀剥离后路由/API/SPA 与静态资源正常工作；前端运行时读取注入的 base 路径适配 API/WS/下载链接
 - [x] 个人资料页展示用户信息/角色/权限；中英文切换与浅/深色主题
 
 ## 14. 打包、安装与工程基础（工程交付）
@@ -131,4 +132,4 @@
 
 ## 说明
 
-- 未实现能力（如 TOTP/API Token、指标持久化、实时日志跟随、告警发送、安全变更、站点 PATCH/回滚、ACME 证书、数据库纳管、Compose/应用部署、WASM 插件、面板备份/安全入口、系统工具箱、多机 M7/M8 等）不在本文件宣称；请按 [roadmap.md](roadmap.md) 的成熟产品功能分解总览与 N1–N4 任务推进，验收通过后移入本文件。
+- 未实现能力（如 TOTP/API Token、指标持久化、实时日志跟随、告警发送、安全变更、站点 PATCH/回滚、ACME 证书、数据库纳管、Compose/应用部署、WASM 插件、系统工具箱、多机 M7/M8 等）不在本文件宣称；请按 [roadmap.md](roadmap.md) 的成熟产品功能分解总览与 N1–N4 任务推进，验收通过后移入本文件。

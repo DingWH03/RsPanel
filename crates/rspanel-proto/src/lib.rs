@@ -678,6 +678,8 @@ pub struct SystemInfo {
 pub struct SettingsDto {
     pub site_name: String,
     pub language: String,
+    #[serde(default)]
+    pub security_entrance: String,
     pub audit_days: u64,
     pub job_days: u64,
     pub job_log_days: u64,
@@ -689,6 +691,7 @@ pub struct SettingsDto {
 pub struct UpdateSettingsRequest {
     pub site_name: Option<String>,
     pub language: Option<String>,
+    pub security_entrance: Option<String>,
     pub audit_days: Option<u64>,
     pub job_days: Option<u64>,
     pub job_log_days: Option<u64>,

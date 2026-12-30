@@ -47,7 +47,7 @@ pub async fn system_ops_info(
         "bind": state.config.server.bind,
         "public_url": state.config.server.public_url,
         "trusted_proxies": state.config.server.trusted_proxies,
-        "security_entrance_configured": false,
+        "security_entrance_configured": !state.security_entrance.read().map(|v| v.is_empty()).unwrap_or(true),
         "cookie_secure": state.config.security.cookie_secure,
         "database_backend": db_kind,
         "logging_dir": state.config.logging.dir,

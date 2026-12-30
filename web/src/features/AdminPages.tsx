@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { api, refreshCsrf } from '../api/client';
+import { api, apiUrl, refreshCsrf } from '../api/client';
 import { useApp } from '../app/context';
 import { Card, Empty, ErrorBox, PageHeader, Table } from '../components/ui';
 import { formatTs } from '../lib/format';
@@ -101,7 +101,7 @@ export function UsersPage() {
   );
 }
 
-interface Settings { site_name: string; language: string; audit_days: number; job_days: number; job_log_days: number; metric_1m_days: number; metric_5m_days: number }
+interface Settings { site_name: string; language: string; security_entrance: string; audit_days: number; job_days: number; job_log_days: number; metric_1m_days: number; metric_5m_days: number }
 
 interface OpsInfo {
   version: string;
@@ -154,7 +154,7 @@ export function SettingsPage() {
     setBackupBusy(true);
     try {
       const csrf = await refreshCsrf();
-      const resp = await fetch('/api/v1/system/backup/export', {
+      const resp = await fetch(apiUrl('/system/backup/export'), {
         method: 'POST',
         credentials: 'include',
         headers: { 'X-Rspanel-CSRF': csrf },
@@ -182,7 +182,13 @@ export function SettingsPage() {
     if (!settings) return;
     setError(null); setMessage('');
     try {
-      setSettings(await api<Settings>('/settings', { method: 'PATCH', body: JSON.stringify(settings) }));
+      const previousEntrance = settings.security_entrance || '';
+      const updated = await api<Settings>('/settings', { method: 'PATCH', body: JSON.stringify(settings) });
+      setSettings(updated);
+      if ((updated.security_entrance || '') !== previousEntrance) {
+        window.location.href = `${updated.security_entrance ? `/${updated.security_entrance}` : ''}/settings`;
+        return;
+      }
       setMessage(t('common.success'));
     } catch (err) { setError(err); }
   }
@@ -200,6 +206,9 @@ export function SettingsPage() {
               <select value={settings.language} onChange={(e) => setSettings({ ...settings, language: e.target.value })}>
                 <option value="zh-CN">中文</option><option value="en">English</option>
               </select>
+            </label>
+            <label>{t('settings.securityEntrance')}
+              <input value={settings.security_entrance || ''} onChange={(e) => setSettings({ ...settings, security_entrance: e.target.value })} placeholder={t('settings.securityEntrancePlaceholder')} />
             </label>
             <label>Audit days<input type="number" value={settings.audit_days} onChange={(e) => setSettings({ ...settings, audit_days: Number(e.target.value) })} /></label>
             <label>Job days<input type="number" value={settings.job_days} onChange={(e) => setSettings({ ...settings, job_days: Number(e.target.value) })} /></label>

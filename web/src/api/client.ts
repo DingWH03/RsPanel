@@ -9,6 +9,15 @@ export interface ApiProblem {
   errors?: Array<{ field: string; code: string; message: string }>;
 }
 
+export const basePath = (() => {
+  const meta = typeof document !== 'undefined' ? document.querySelector('meta[name="rspanel-base"]')?.getAttribute('content') : '';
+  return meta && meta.startsWith('/') ? meta.replace(/\/+$/, '') : '';
+})();
+
+export function apiUrl(path: string): string {
+  return `${basePath}/api/v1${path}`;
+}
+
 let csrfToken = '';
 let onUnauthorized: (() => void) | null = null;
 
@@ -25,7 +34,7 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
 }
 
 export async function refreshCsrf(): Promise<string> {
-  const resp = await fetch('/api/v1/auth/csrf', { credentials: 'include' });
+  const resp = await fetch(apiUrl('/auth/csrf'), { credentials: 'include' });
   if (!resp.ok) throw await toProblem(resp);
   const data = (await resp.json()) as { csrf_token: string };
   csrfToken = data.csrf_token;
@@ -70,7 +79,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (!csrfToken) await refreshCsrf();
     headers.set('X-Rspanel-CSRF', csrfToken);
   }
-  const resp = await fetch(`/api/v1${path}`, { ...init, method, headers, credentials: 'include' });
+  const resp = await fetch(apiUrl(path), { ...init, method, headers, credentials: 'include' });
   if (!resp.ok) throw await toProblem(resp);
   if (resp.status === 204) return undefined as T;
   return (await resp.json()) as T;

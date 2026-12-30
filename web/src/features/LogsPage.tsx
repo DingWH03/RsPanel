@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, qs } from '../api/client';
+import { api, apiUrl, qs } from '../api/client';
 import { useApp } from '../app/context';
 import { Card, Empty, ErrorBox, PageHeader, Table } from '../components/ui';
 import { formatBytes, formatTs } from '../lib/format';
@@ -287,7 +287,7 @@ export function LogsPage() {
                     <td>
                       <a
                         className="btn btn-sm"
-                        href={`/api/v1/hosts/local/logs/panel/archives/${encodeURIComponent(a.name)}${qs({ source })}`}
+                        href={apiUrl(`/hosts/local/logs/panel/archives/${encodeURIComponent(a.name)}${qs({ source })}`)}
                       >
                         {t('logs.download')}
                       </a>

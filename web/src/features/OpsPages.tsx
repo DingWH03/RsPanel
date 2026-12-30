@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { api, qs, refreshCsrf } from '../api/client';
+import { api, apiUrl, qs, refreshCsrf } from '../api/client';
 import { useApp } from '../app/context';
 import { Card, Empty, ErrorBox, PageHeader, Table } from '../components/ui';
 import { formatTs } from '../lib/format';
@@ -106,7 +106,7 @@ export function AuditPage() {
     setError(null);
     try {
       const csrf = await refreshCsrf();
-      const resp = await fetch('/api/v1/audit-logs/export', {
+      const resp = await fetch(apiUrl('/audit-logs/export'), {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', 'X-Rspanel-CSRF': csrf },

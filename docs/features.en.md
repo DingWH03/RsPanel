@@ -104,6 +104,7 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Panel backup download: `POST /api/v1/system/backup/export` produces tar.gz (SQLite consistent `VACUUM INTO` snapshot + `manifest.json` + `config/server.toml`; explicitly excludes `master.key`; audited)
 - [x] Panel restore CLI: `rspanel-ctl restore-backup --file <tar.gz> --yes [--restore-config] [--force]` (format/path/size validation, keeps `.bak-<timestamp>` of current DB before replacing; SQLite only)
 - [x] Upgrade info API: current version, release link and upgrade step guidance (offline, no auto-upgrade)
+- [x] Security entrance path: configurable 4-64 chars `[A-Za-z0-9_-]` (empty disables); when enabled `/healthz`, `/readyz` and `/assets/*` stay reachable, all other requests require the entrance prefix (missing prefix -> 404, entrance root redirects), prefix is stripped before routing/API/SPA/assets; frontend adapts API/WS/download links via injected runtime base path
 - [x] Profile page with user info/roles/permissions; zh-CN/en switching and light/dark theme
 
 ## 14. Packaging, Installation & Engineering Foundation
@@ -116,4 +117,4 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Local quality gates: cargo fmt/clippy/test, frontend lint/typecheck/test/build, OpenAPI generation check, docs link check, version consistency check
 
 ## Notes
-Unimplemented capabilities (TOTP/API tokens, metric persistence, live log tail, alert delivery, security mutations, site PATCH/rollback, ACME certificates, database management, Compose/app deployment, WASM plugins, panel backup/security entrance, system toolbox, multi-host M7/M8, etc.) are tracked in [roadmap.md](roadmap.md) under the same feature domains and N1–N4 tasks, and move here only after acceptance.
+Unimplemented capabilities (TOTP/API tokens, metric persistence, live log tail, alert delivery, security mutations, site PATCH/rollback, ACME certificates, database management, Compose/app deployment, WASM plugins, system toolbox, multi-host M7/M8, etc.) are tracked in [roadmap.md](roadmap.md) under the same feature domains and N1–N4 tasks, and move here only after acceptance.

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
-import { api } from '../api/client';
+import { api, basePath } from '../api/client';
 import { useApp } from '../app/context';
 import { ErrorBox, PageHeader } from '../components/ui';
 
@@ -61,7 +61,7 @@ export function TerminalPage() {
       });
       sessionRef.current = session.session_id;
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${proto}//${location.host}${session.ws_url}`);
+      const ws = new WebSocket(`${proto}//${location.host}${basePath}${session.ws_url}`);
       ws.binaryType = 'arraybuffer';
       wsRef.current = ws;
       setStatus('connecting');

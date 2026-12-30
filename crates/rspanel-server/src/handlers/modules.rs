@@ -900,9 +900,25 @@ async fn load_settings(state: &AppState) -> SettingsDto {
             .and_then(|v| v.as_u64())
             .unwrap_or(default)
     };
+    let security_entrance = match state
+        .store
+        .get_setting("security_entrance")
+        .await
+        .ok()
+        .flatten()
+        .and_then(|v| v.as_str().map(str::to_string))
+    {
+        Some(v) => v,
+        None => state
+            .security_entrance
+            .read()
+            .map(|v| v.clone())
+            .unwrap_or_default(),
+    };
     SettingsDto {
         site_name,
         language,
+        security_entrance,
         audit_days: get_u64("audit_days", state.config.retention.audit_days).await,
         job_days: get_u64("job_days", state.config.retention.job_days).await,
         job_log_days: get_u64("job_log_days", state.config.retention.job_log_days).await,
@@ -947,6 +963,32 @@ pub async fn settings_update(
             .set_setting("language", &json!(v), Some(&auth.user_id))
             .await
             .map_err(db_err)?;
+    }
+    if let Some(v) = req.security_entrance {
+        let normalized = v.trim().trim_matches('/').to_string();
+        if !normalized.is_empty()
+            && (normalized.len() < 4
+                || normalized.len() > 64
+                || !normalized
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+        {
+            return Err(ApiError::bad_request(
+                "security_entrance must be empty or 4-64 chars of letters, digits, _ or -",
+            ));
+        }
+        if matches!(
+            normalized.as_str(),
+            "api" | "assets" | "healthz" | "readyz" | "login" | "setup" | "plugin-ui"
+        ) {
+            return Err(ApiError::bad_request("reserved security_entrance"));
+        }
+        state
+            .store
+            .set_setting("security_entrance", &json!(normalized), Some(&auth.user_id))
+            .await
+            .map_err(db_err)?;
+        *state.security_entrance.write().unwrap() = normalized;
     }
     for (key, val) in [
         ("audit_days", req.audit_days),

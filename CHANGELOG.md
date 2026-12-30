@@ -26,6 +26,7 @@
 - 完善任务中心与实时事件：新增持久化 Job 调度器（队列领取/并发限制/状态机）、Job 取消 API（`POST /api/v1/jobs/{id}/cancel`）、启动后 `reconciling` 恢复与 Agent `operations.status` 对账、Job SSE 事件（created/started/progress/log/finished）；SSE `/api/v1/events` 支持主题权限过滤、`host_id` 过滤、`Last-Event-ID` 重放与 `stream.overflow` 通知。
 - 新增审计日志导出 API `POST /api/v1/audit-logs/export`（CSV/NDJSON，支持 host/action/actor/result/时间/limit 过滤与大小上限），导出动作写审计；前端审计页增加导出按钮、任务中心增加取消按钮。
 - 面板设置与运维：新增运维信息 API/页面、`POST /api/v1/system/backup/export`（SQLite `VACUUM INTO` 一致性快照 + 配置 + manifest 的 tar.gz，排除 `master.key`）、`rspanel-ctl restore-backup`（校验归档、备份当前 DB 后恢复，仅 SQLite）、升级信息与指引 API；设置页增加备份下载与升级步骤展示。
+- 新增安全入口路径设置：管理员可配置入口前缀（4-64 位字母数字/_/-，留空关闭），启用后仅健康检查与静态资源免前缀访问，其余必须携带入口路径；SPA runtime base、API/WS/下载链接与路由自动适配，入口根自动重定向。
 
 ### Changed
 

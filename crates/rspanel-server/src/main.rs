@@ -147,9 +147,17 @@ async fn main() {
         config.agent.request_timeout_ms,
     );
     let bind = config.server.bind.clone();
+    let security_entrance = store
+        .get_setting("security_entrance")
+        .await
+        .ok()
+        .flatten()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default();
     let state = Arc::new(AppState {
         config: Arc::new(config),
         config_path,
+        security_entrance: std::sync::RwLock::new(security_entrance),
         store,
         agent,
         master_key: Arc::new(master_key),
@@ -356,7 +364,13 @@ async fn main() {
         .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024))
         .layer(middleware::from_fn(security_headers))
         .fallback(static_handler)
-        .with_state(state);
+        .with_state(state.clone());
+    let app = Router::new()
+        .fallback_service(app)
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            security_entrance_middleware,
+        ));
 
     let listener = match TcpListener::bind(&bind).await {
         Ok(l) => l,
@@ -378,6 +392,51 @@ async fn main() {
 
 async fn openapi() -> Json<serde_json::Value> {
     Json(openapi_document())
+}
+
+async fn security_entrance_middleware(
+    State(state): State<Arc<AppState>>,
+    mut req: Request,
+    next: Next,
+) -> Response {
+    let entrance = state
+        .security_entrance
+        .read()
+        .map(|v| v.clone())
+        .unwrap_or_default();
+    if entrance.is_empty() {
+        return next.run(req).await;
+    }
+    let path = req.uri().path().to_string();
+    if matches!(path.as_str(), "/healthz" | "/readyz") || path.starts_with("/assets/") {
+        return next.run(req).await;
+    }
+    let prefix = format!("/{entrance}");
+    if path == prefix {
+        let query = req
+            .uri()
+            .query()
+            .map(|q| format!("?{q}"))
+            .unwrap_or_default();
+        let mut resp = StatusCode::PERMANENT_REDIRECT.into_response();
+        if let Ok(v) = HeaderValue::from_str(&format!("{prefix}/{query}")) {
+            resp.headers_mut().insert(header::LOCATION, v);
+        }
+        return resp;
+    }
+    let prefix_slash = format!("{prefix}/");
+    if let Some(rest) = path.strip_prefix(&prefix_slash) {
+        let new_path = format!("/{rest}");
+        let new_pq = match req.uri().query() {
+            Some(q) => format!("{new_path}?{q}"),
+            None => new_path,
+        };
+        if let Ok(uri) = new_pq.parse() {
+            *req.uri_mut() = uri;
+        }
+        return next.run(req).await;
+    }
+    (StatusCode::NOT_FOUND, "not found").into_response()
 }
 
 async fn security_headers(req: Request, next: Next) -> Response {
@@ -408,7 +467,7 @@ async fn security_headers(req: Request, next: Next) -> Response {
     res
 }
 
-async fn static_handler(State(_state): State<Arc<AppState>>, uri: Uri) -> Response {
+async fn static_handler(State(state): State<Arc<AppState>>, uri: Uri) -> Response {
     let raw = uri.path().trim_start_matches('/');
     if raw.starts_with("api/") || raw == "api" {
         return (
@@ -427,20 +486,38 @@ async fn static_handler(State(_state): State<Arc<AppState>>, uri: Uri) -> Respon
     });
     match file {
         Some(content) => {
+            let is_index = path == "index.html" || !path.contains('.');
             let mime = mime_guess::from_path(path)
                 .first_or_octet_stream()
                 .to_string();
-            let cache = if path == "index.html" || !path.contains('.') {
+            let cache = if is_index {
                 "no-cache"
             } else {
                 "public, max-age=31536000, immutable"
+            };
+            let body = if is_index {
+                let entrance = state
+                    .security_entrance
+                    .read()
+                    .map(|v| v.clone())
+                    .unwrap_or_default();
+                let base = if entrance.is_empty() {
+                    String::new()
+                } else {
+                    format!("/{entrance}")
+                };
+                let text =
+                    String::from_utf8_lossy(&content.data).replace("__RSPANEL_BASE__", &base);
+                axum::body::Body::from(text)
+            } else {
+                axum::body::Body::from(content.data.into_owned())
             };
             (
                 [
                     (header::CONTENT_TYPE, mime),
                     (header::CACHE_CONTROL, cache.to_string()),
                 ],
-                content.data,
+                body,
             )
                 .into_response()
         }

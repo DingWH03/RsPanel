@@ -5,7 +5,7 @@ use rspanel_storage::Store;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex as StdMutex};
+use std::sync::{Arc, Mutex as StdMutex, RwLock};
 use tokio::sync::{Mutex, broadcast};
 
 #[derive(Debug, Clone)]
@@ -70,6 +70,7 @@ impl EventBus {
 pub struct AppState {
     pub config: Arc<ServerConfig>,
     pub config_path: PathBuf,
+    pub security_entrance: RwLock<String>,
     pub store: Store,
     pub agent: AgentClient,
     pub master_key: Arc<Vec<u8>>,

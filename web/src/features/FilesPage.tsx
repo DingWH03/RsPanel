@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, qs } from '../api/client';
+import { api, apiUrl, qs } from '../api/client';
 import { useApp } from '../app/context';
 import { Card, Empty, ErrorBox, PageHeader, Table } from '../components/ui';
 import { formatBytes, formatTs } from '../lib/format';
@@ -112,7 +112,7 @@ export function FilesPage() {
 
   async function download(entry: FileEntry) {
     try {
-      const resp = await fetch(`/api/v1/files/content${qs({ path: entry.path, host_id: 'local' })}`, { credentials: 'include' });
+      const resp = await fetch(apiUrl(`/files/content${qs({ path: entry.path, host_id: 'local' })}`), { credentials: 'include' });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const blob = await resp.blob();
       const url = URL.createObjectURL(blob);
