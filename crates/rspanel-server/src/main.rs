@@ -1,4 +1,5 @@
 #![allow(clippy::result_large_err)]
+mod acme;
 mod alerts;
 mod appstacks;
 mod appstore;
@@ -174,6 +175,7 @@ async fn main() {
     }
     jobs::spawn(state.clone());
     alerts::spawn(state.clone());
+    acme::spawn_renewal_scheduler(state.clone());
     tokio::spawn(handlers::run_metrics_collector(state.clone()));
     tokio::spawn(handlers::run_terminal_reaper(state.clone()));
 
@@ -411,9 +413,17 @@ async fn main() {
             get(handlers::certificates_list).post(handlers::certificates_create),
         )
         .route(
+            "/api/v1/certificates/acme",
+            post(handlers::certificates_acme_issue),
+        )
+        .route(
             "/api/v1/certificates/{id}",
             axum::routing::patch(handlers::certificates_update)
                 .delete(handlers::certificates_delete),
+        )
+        .route(
+            "/api/v1/certificates/{id}/renew",
+            post(handlers::certificates_acme_renew),
         )
         .route("/api/v1/database-instances", get(handlers::databases_list))
         .route(

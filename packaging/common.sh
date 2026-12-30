@@ -60,6 +60,8 @@ stage_common() {
     "$stage/var/lib/rspanel/agent" \
     "$stage/var/lib/rspanel/agent/pending" \
     "$stage/var/lib/rspanel/agent/security" \
+    "$stage/var/lib/rspanel/agent/acme" \
+    "$stage/var/www/rspanel-acme" \
     "$stage/var/log/rspanel/server" \
     "$stage/var/log/rspanel/agent" \
     "$stage/var/log/rspanel/ctl" \
@@ -88,7 +90,7 @@ fi
 if command -v systemd-tmpfiles >/dev/null 2>&1; then
   systemd-tmpfiles --create rspanel.conf >/dev/null 2>&1 || true
 fi
-for d in /run/rspanel /var/lib/rspanel /var/lib/rspanel/server /var/lib/rspanel/plugins /var/lib/rspanel/agent /var/lib/rspanel/agent/pending /var/lib/rspanel/agent/security /etc/rspanel /etc/rspanel/certs /opt/rspanel /opt/rspanel/stacks /var/log/rspanel /var/log/rspanel/server /var/log/rspanel/agent /var/log/rspanel/ctl; do
+for d in /run/rspanel /var/lib/rspanel /var/lib/rspanel/server /var/lib/rspanel/plugins /var/lib/rspanel/agent /var/lib/rspanel/agent/pending /var/lib/rspanel/agent/security /var/lib/rspanel/agent/acme /etc/rspanel /etc/rspanel/certs /opt/rspanel /opt/rspanel/stacks /var/www/rspanel-acme /var/log/rspanel /var/log/rspanel/server /var/log/rspanel/agent /var/log/rspanel/ctl; do
   install -d "$d"
 done
 chown root:rspanel /run/rspanel /etc/rspanel /var/log/rspanel /var/log/rspanel/agent /var/log/rspanel/ctl
@@ -96,7 +98,9 @@ chmod 0750 /run/rspanel /etc/rspanel /var/log/rspanel /var/log/rspanel/agent /va
 chown -R rspanel:rspanel /var/lib/rspanel/server /var/lib/rspanel/plugins /var/log/rspanel/server
 chmod 0750 /var/lib/rspanel /var/lib/rspanel/server /var/lib/rspanel/plugins /var/log/rspanel/server
 chown -R root:root /var/lib/rspanel/agent
-chmod 0700 /var/lib/rspanel/agent /var/lib/rspanel/agent/pending /var/lib/rspanel/agent/security
+chmod 0700 /var/lib/rspanel/agent /var/lib/rspanel/agent/pending /var/lib/rspanel/agent/security /var/lib/rspanel/agent/acme
+chown root:root /var/www/rspanel-acme
+chmod 0755 /var/www/rspanel-acme
 chown root:rspanel /etc/rspanel/server.toml || true
 chmod 0640 /etc/rspanel/server.toml || true
 chown root:root /etc/rspanel/agent.toml || true

@@ -39,11 +39,13 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Drift detection: status API asks Agent for observed config hash vs desired hash, reports `synced`/`drifted`/`missing` and updates UI
 - [x] Render (HTTP→HTTPS redirect, ACME challenge path, SSL cert paths, TLS protocols), `nginx -t`, reload; validation/reload failure restores previous config; metadata/status/versions/audit
 - [x] Certificate management: upload PEM chain+key (size limits, `openssl` SAN/CN/issuer/dates/fingerprint parsing, cert-key public key match), list/rename/auto-renew/delete; private key written by Agent only (`0600`), never echoed by API/audit
+- [x] ACME HTTP-01: `sites.cert_issue` Job and `POST /api/v1/certificates/acme` (domain/email/directory validation, default Let's Encrypt production directory, staging/custom configurable), `POST /api/v1/certificates/{id}/renew` manual renewal; Agent generates/reuses P-256 account key (`/var/lib/rspanel/agent/acme/account.key` 0600) with `openssl`, builds leaf key/CSR and ES256 JWS account/order/authorization/challenge flow (`curl` HTTPS-only, no redirects), writes challenge files under `/var/www/rspanel-acme` and always cleans them up, verifies and stores certificate/key as 0644/0600; site rendering always includes the ACME challenge location; bound sites switch to SSL and are reapplied; failures keep old certificate metadata or mark `error`
+- [x] ACME auto-renewal: server background scheduler scans `source=acme` + `auto_renew=true` certificates, queues deduplicated `sites.cert_issue` Jobs within 30 days of expiry (configurable), reapplies bound sites after renewal; expiry alerts reuse the existing `cert_expiry` rule
 - [x] Site certificate binding: SSL sites require certificate covering site domains (single-label wildcard supported); in-use certificate deletion blocked; status valid/expiring/expired by expiry
 - [x] Fixed managed site log paths `/var/log/nginx/rspanel-<site>-{access,error}.log` (OpenResty equivalent)
 - [x] Agent-managed `/etc/logrotate.d/rspanel-nginx` (daily, compress, 14 rotations)
 - [x] Site logs queryable in Log Center by site and kind
-- [x] Sites page (create/list/delete/missing-dependency install prompt; edit/reapply/status/versions/rollback, certificate select, options); Certificates page upload/list/delete/auto-renew
+- [x] Sites page (create/list/delete/missing-dependency install prompt; edit/reapply/status/versions/rollback, certificate select, options); Certificates page upload/list/delete/auto-renew, ACME request form/site binding/manual renewal/Job notice
 
 ## 4. Databases
 - [x] MySQL/MariaDB, PostgreSQL, Redis capability detection (installed/version/client/service)
@@ -156,4 +158,4 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Local quality gates: cargo fmt/clippy/test, frontend lint/typecheck/test/build, OpenAPI generation check, docs link check, version consistency check
 
 ## Notes
-Unimplemented capabilities (ACME HTTP-01 issuance/renewal, database management, WASM plugins, system toolbox, multi-host M7/M8, etc.) are tracked in [roadmap.md](roadmap.md) under the same feature domains and N1–N4 tasks, and move here only after acceptance.
+Unimplemented capabilities (database management, WASM plugins, system toolbox, multi-host M7/M8, etc.) are tracked in [roadmap.md](roadmap.md) under the same feature domains and N1–N4 tasks, and move here only after acceptance.

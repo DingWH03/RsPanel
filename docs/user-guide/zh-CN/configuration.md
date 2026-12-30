@@ -69,6 +69,12 @@ max_session_hours = 8
 max_edit_bytes = 2097152
 max_upload_bytes = 2147483648
 
+[sites]
+cert_dir = "/etc/rspanel/certs"
+acme_root = "/var/www/rspanel-acme"        # HTTP-01 挑战根目录（0755）
+acme_account_key = "/var/lib/rspanel/agent/acme/account.key" # 0600 root
+acme_allow_local = false                   # 仅测试使用
+
 [stacks]
 root = "/opt/rspanel/stacks"  # 受管 Compose Stack 根目录（.env 0600、compose.yaml、meta.json）
 

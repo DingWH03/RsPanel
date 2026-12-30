@@ -289,18 +289,73 @@ export function SitesPage() {
 export function CertificatesPage() {
   const { t } = useApp();
   const [certs, setCerts] = useState<CertificateDto[]>([]);
+  const [sites, setSites] = useState<SiteDto[]>([]);
   const [error, setError] = useState<unknown>(null);
   const [message, setMessage] = useState('');
   const [form, setForm] = useState({ name: '', cert_pem: '', key_pem: '' });
+  const [acmeForm, setAcmeForm] = useState({
+    name: '', domains: '', email: '',
+    directory_url: 'https://acme-v02.api.letsencrypt.org/directory',
+    auto_renew: true, site_id: '',
+  });
 
   const load = useCallback(async () => {
     try {
-      const data = await api<{ items: CertificateDto[] }>(`/certificates${qs({ host_id: 'local' })}`);
+      const [data, siteData] = await Promise.all([
+        api<{ items: CertificateDto[] }>(`/certificates${qs({ host_id: 'local' })}`),
+        api<{ items: SiteDto[] }>('/sites'),
+      ]);
       setCerts(data.items);
+      setSites(siteData.items);
       setError(null);
     } catch (err) { setError(err); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+
+  async function waitJob(jobId: string, label: string) {
+    setMessage(`${label} (${jobId.slice(0, 8)})`);
+    for (let i = 0; i < 180; i++) {
+      await new Promise((resolve) => window.setTimeout(resolve, 1000));
+      try {
+        const job = await api<{ status: string; message?: string | null }>(`/jobs/${jobId}`);
+        if (job.status === 'succeeded' || job.status === 'failed' || job.status === 'cancelled') {
+          setMessage(`${label}: ${job.status}${job.message ? ` · ${job.message}` : ''}`);
+          break;
+        }
+      } catch (err) { setError(err); break; }
+    }
+    void load();
+  }
+
+  async function issueAcme(e: FormEvent) {
+    e.preventDefault();
+    setError(null); setMessage('');
+    try {
+      const domains = acmeForm.domains.split(/[\s,]+/).map((d) => d.trim()).filter(Boolean);
+      const job = await api<{ id: string }>('/certificates/acme', {
+        method: 'POST',
+        body: JSON.stringify({
+          host_id: 'local',
+          name: acmeForm.name || undefined,
+          domains,
+          email: acmeForm.email,
+          directory_url: acmeForm.directory_url || undefined,
+          auto_renew: acmeForm.auto_renew,
+          site_id: acmeForm.site_id || undefined,
+        }),
+      });
+      setAcmeForm({ ...acmeForm, name: '', domains: '' });
+      void waitJob(job.id, t('certificates.acmeIssue'));
+    } catch (err) { setError(err); }
+  }
+
+  async function renewAcme(c: CertificateDto) {
+    setError(null); setMessage('');
+    try {
+      const job = await api<{ id: string }>(`/certificates/${c.id}/renew`, { method: 'POST' });
+      void waitJob(job.id, `${t('certificates.acmeRenew')} ${c.name}`);
+    } catch (err) { setError(err); }
+  }
 
   async function upload(e: FormEvent) {
     e.preventDefault();
@@ -339,6 +394,34 @@ export function CertificatesPage() {
       <PageHeader title={t('certificates.title')} actions={<button className="btn" onClick={() => void load()}>{t('common.refresh')}</button>} />
       <ErrorBox error={error} />
       {message && <div className="alert alert-ok">{message}</div>}
+      <Card title={t('certificates.acmeTitle')}>
+        <form className="form-grid" onSubmit={issueAcme}>
+          <label>{t('common.name')} <small className="muted">({t('common.optional')})</small>
+            <input value={acmeForm.name} onChange={(e) => setAcmeForm({ ...acmeForm, name: e.target.value })} />
+          </label>
+          <label>{t('certificates.acmeDomains')}
+            <input value={acmeForm.domains} placeholder="example.com, www.example.com" onChange={(e) => setAcmeForm({ ...acmeForm, domains: e.target.value })} required />
+          </label>
+          <label>{t('certificates.acmeEmail')}
+            <input type="email" value={acmeForm.email} placeholder="admin@example.com" onChange={(e) => setAcmeForm({ ...acmeForm, email: e.target.value })} required />
+          </label>
+          <label>{t('certificates.acmeDirectory')}
+            <input value={acmeForm.directory_url} onChange={(e) => setAcmeForm({ ...acmeForm, directory_url: e.target.value })} required />
+          </label>
+          <label>{t('certificates.acmeSite')}
+            <select value={acmeForm.site_id} onChange={(e) => setAcmeForm({ ...acmeForm, site_id: e.target.value })}>
+              <option value="">{t('certificates.acmeNoneSite')}</option>
+              {sites.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.domains.join(', ')})</option>)}
+            </select>
+          </label>
+          <label className="checkbox">
+            <input type="checkbox" checked={acmeForm.auto_renew} onChange={(e) => setAcmeForm({ ...acmeForm, auto_renew: e.target.checked })} />
+            {t('certificates.acmeAutoRenew')}
+          </label>
+          <div><button className="btn btn-primary">{t('certificates.acmeIssue')}</button></div>
+        </form>
+        <div className="muted small">{t('certificates.acmeHint')}</div>
+      </Card>
       <Card title={t('certificates.upload')}>
         <form className="form-grid" onSubmit={upload}>
           <label>{t('common.name')}<input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></label>
@@ -352,13 +435,16 @@ export function CertificatesPage() {
           {certs.length === 0 && <tr><td colSpan={7}><Empty /></td></tr>}
           {certs.map((c) => (
             <tr key={c.id}>
-              <td>{c.name}<div className="muted small">{c.issuer || c.source}</div></td>
+              <td>{c.name}<div className="muted small"><span className="badge">{c.source}</span> {c.issuer || ''}</div></td>
               <td>{c.domains.join(', ')}</td>
               <td>{c.status}</td>
               <td>{c.not_after ? formatTs(c.not_after) : '-'}</td>
               <td className="mono small">{c.fingerprint ? `${c.fingerprint.slice(0, 16)}…` : '-'}</td>
               <td><label className="checkbox"><input type="checkbox" checked={c.auto_renew} onChange={() => void toggleAuto(c)} /></label></td>
-              <td><button className="btn btn-sm btn-danger" onClick={() => void remove(c)}>{t('common.delete')}</button></td>
+              <td className="row-actions">
+                {c.source === 'acme' && <button className="btn btn-sm" onClick={() => void renewAcme(c)}>{t('certificates.acmeRenew')}</button>}
+                <button className="btn btn-sm btn-danger" onClick={() => void remove(c)}>{t('common.delete')}</button>
+              </td>
             </tr>
           ))}
         </Table>

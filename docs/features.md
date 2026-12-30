@@ -42,11 +42,13 @@
 - [x] 配置漂移检测：站点状态 API 调 Agent 读取实际配置哈希对比期望哈希，标记 `synced`/`drifted`/`missing` 并更新页面状态
 - [x] 配置渲染（含 HTTP→HTTPS 跳转、ACME 挑战路径、SSL 证书路径、TLS 协议）、`nginx -t` 校验、reload；校验/重载失败自动恢复旧配置，站点元数据/状态/版本登记与审计
 - [x] 证书管理：上传 PEM 证书链与私钥（大小限制、`openssl` 解析 SAN/CN、有效期/签发者/指纹、私钥与证书公钥匹配校验）、列表/改名/自动续期开关/删除；私钥仅由 Agent 写入证书目录 `0600`，API/审计不回显私钥
+- [x] ACME HTTP-01：`sites.cert_issue` Job 与 `POST /api/v1/certificates/acme`（域名/邮箱/目录 URL 校验、默认 Let's Encrypt 生产目录、支持 staging/自定义配置）、`POST /api/v1/certificates/{id}/renew` 手动续期；Agent 使用 `openssl` 生成/复用 P-256 账户密钥（`/var/lib/rspanel/agent/acme/account.key` 0600）与证书密钥/CSR、ES256 JWS 账户/订单/授权/挑战流程（`curl` HTTPS-only 无重定向）、挑战文件写入受管根 `/var/www/rspanel-acme` 并在成功/失败后清理、私钥/证书校验后 0600/0644 落盘；站点配置始终包含 ACME 挑战路径；绑定站点自动切换 SSL 并重新 apply；失败保留旧证书元数据或标记 `error`
+- [x] ACME 自动续期：Server 后台调度器按间隔检查 `source=acme` 且 `auto_renew=true` 的证书，到期前 30 天（可配置）创建 `sites.cert_issue` Job 并去重，续期后自动重新应用绑定站点；证书到期告警复用既有 `cert_expiry` 规则
 - [x] 站点绑定证书：SSL 站点必须选择证书，校验证书域名覆盖站点域名（支持单层通配符）；被站点引用的证书禁止删除；证书状态按到期时间标记 valid/expiring/expired
 - [x] 受管站点固定日志路径 `/var/log/nginx/rspanel-<site>-{access,error}.log`（OpenResty 对应目录）
 - [x] Agent 维护 `/etc/logrotate.d/rspanel-nginx`（daily、compress、保留 14 份）
 - [x] 站点日志通过日志中心按站点/类型查询
-- [x] 站点管理页面（创建/列表/删除/缺失依赖安装引导；编辑/重新应用/状态/版本/回滚、证书选择、站点选项）；证书页面（上传/列表/删除/自动续期）
+- [x] 站点管理页面（创建/列表/删除/缺失依赖安装引导；编辑/重新应用/状态/版本/回滚、证书选择、站点选项）；证书页面（上传/列表/删除/自动续期、ACME 申请表单/绑定站点/手动续期/Job 状态提示）
 
 ## 4. 数据库
 
@@ -171,4 +173,4 @@
 
 ## 说明
 
-- 未实现能力（如 ACME HTTP-01 签发续期、数据库纳管、WASM 插件、系统工具箱、多机 M7/M8 等）不在本文件宣称；请按 [roadmap.md](roadmap.md) 的成熟产品功能分解总览与 N1–N4 任务推进，验收通过后移入本文件。
+- 未实现能力（如数据库纳管、WASM 插件、系统工具箱、多机 M7/M8 等）不在本文件宣称；请按 [roadmap.md](roadmap.md) 的成熟产品功能分解总览与 N1–N4 任务推进，验收通过后移入本文件。

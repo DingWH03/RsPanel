@@ -1,3 +1,4 @@
+mod acme;
 mod appstacks;
 mod appstore;
 mod auth;
@@ -7,6 +8,7 @@ mod logs;
 mod modules;
 mod security;
 mod system;
+pub use acme::*;
 pub use appstacks::*;
 pub use appstore::*;
 pub use auth::*;

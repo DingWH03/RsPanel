@@ -151,3 +151,7 @@ sudo target/debug/rspanel-ctl setup-token
 - 当前（无 `Cargo.toml`/`web/package.json`/打包脚本）始终运行 docs 链接/锚点检查与版本一致性检查；Rust/Web/打包步骤按存在性自动激活。
 - M1 起质量门禁包含 Rust fmt/clippy/check/test/doc/deny、Web lint/typecheck/test/build 与 OpenAPI 生成漂移；M5 起打包矩阵（x86_64/arm64 deb/rpm/pacman）；release 仅在 `v*` tag（master 上）触发。
 - 目标平台矩阵与测试策略见 [testing.md](testing.md) 与 [release-process.md](release-process.md)。
+
+## 安装包冒烟
+
+`scripts/smoke.sh` 在已安装 `.deb` 并运行 `rspanel-server`/`rspanel-agent` 的主机上执行端到端 API 冒烟（认证初始化、Agent、应用商店本地源同步/目录/安装卸载、自定义 Compose 校验与生命周期、ACME 校验、审计）；CI 在 `reusable-build` 打包 job 中通过 `run_smoke=true` 自动执行，需为 server 设置 `RSPANEL_APPSTORE_ALLOW_LOCAL=1` 测试环境变量。

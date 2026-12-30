@@ -1141,6 +1141,31 @@
         "x-required-permission": "sites:manage"
       }
     },
+    "/api/v1/certificates/acme": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Issue an ACME HTTP-01 certificate via Job",
+        "x-required-permission": "sites:manage"
+      }
+    },
     "/api/v1/certificates/{id}": {
       "delete": {
         "responses": {
@@ -1186,6 +1211,31 @@
           }
         ],
         "summary": "Update certificate name/auto-renew",
+        "x-required-permission": "sites:manage"
+      }
+    },
+    "/api/v1/certificates/{id}/renew": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Queue ACME certificate renewal via Job",
         "x-required-permission": "sites:manage"
       }
     },

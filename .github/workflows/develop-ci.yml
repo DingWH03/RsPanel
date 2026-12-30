@@ -22,5 +22,6 @@ jobs:
   build:
     uses: ./.github/workflows/reusable-build.yml
     with:
-      build_deb: false
+      build_deb: true
       upload_artifacts: true
+      run_smoke: true

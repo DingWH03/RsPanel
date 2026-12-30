@@ -414,6 +414,7 @@ fn mutating_method(m: &str) -> bool {
             | "sites.remove"
             | "sites.cert_upload"
             | "sites.cert_delete"
+            | "sites.cert_issue"
             | "containers.action"
             | "containers.pull"
             | "containers.stacks.apply"
@@ -569,6 +570,7 @@ fn sites_err(e: rspanel_sites::SitesError) -> (i32, String, String) {
         E::Validation(m) => (-32602, "invalid_argument".into(), m),
         E::ConfigTest(m) => (-32010, "config_validation_failed".into(), m),
         E::ApplyFailedRolledBack(m) => (-32000, "apply_failed_rolled_back".into(), m),
+        E::Acme(m) => (-32000, "acme_failed".into(), m),
         E::Io(e) => (-32000, "operation_failed".into(), e.to_string()),
     }
 }
@@ -967,12 +969,14 @@ async fn dispatch_inner(state: &SharedState, method: &str, params: Value) -> Rpc
             let dir = sites_managed_dir(state);
             let backup_dir = state.config.sites.backup_dir.clone();
             let cert_dir = state.config.sites.cert_dir.clone();
-            let res = rspanel_sites::apply_versioned(
+            let acme_root = state.config.sites.acme_root.clone();
+            let res = rspanel_sites::apply_versioned_paths(
                 &spec,
                 &dir,
                 true,
                 Some(std::path::Path::new(&backup_dir)),
                 &cert_dir,
+                &acme_root,
                 version,
             )
             .map_err(sites_err)?;
@@ -1014,6 +1018,36 @@ async fn dispatch_inner(state: &SharedState, method: &str, params: Value) -> Rpc
             .map_err(|e| internal(format!("certificate upload task failed: {e}")))?
             .map_err(sites_err)?;
             Ok(serde_json::to_value(info).map_err(|e| internal(e.to_string()))?)
+        }
+        "sites.cert_issue" => {
+            let cert_id = str_param(&params, "cert_id")?.to_string();
+            let domains: Vec<String> = params
+                .get("domains")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .ok_or_else(|| invalid("missing domains array"))?;
+            let email = str_param(&params, "email")?.to_string();
+            let directory_url = str_param(&params, "directory_url")?.to_string();
+            let cfg = rspanel_sites::acme::AcmeIssueConfig {
+                cert_id,
+                domains,
+                email,
+                directory_url,
+                cert_dir: state.config.sites.cert_dir.clone(),
+                acme_root: state.config.sites.acme_root.clone(),
+                account_key_path: state.config.sites.acme_account_key.clone(),
+                allow_local: state.config.sites.acme_allow_local,
+            };
+            let result = tokio::task::spawn_blocking(move || rspanel_sites::acme::issue(cfg))
+                .await
+                .map_err(|e| internal(format!("acme task failed: {e}")))?
+                .map_err(sites_err)?;
+            Ok(serde_json::to_value(result).map_err(|e| internal(e.to_string()))?)
         }
         "sites.cert_delete" => {
             let cert_id = str_param(&params, "cert_id")?.to_string();

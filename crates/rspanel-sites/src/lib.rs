@@ -1,4 +1,5 @@
 //! Nginx/OpenResty site configuration rendering, versioned apply and TLS certificates.
+pub mod acme;
 use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -17,10 +18,14 @@ pub enum SitesError {
     ConfigTest(String),
     #[error("apply failed and rolled back: {0}")]
     ApplyFailedRolledBack(String),
+    #[error("acme error: {0}")]
+    Acme(String),
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
 }
 pub type Result<T> = std::result::Result<T, SitesError>;
+
+pub const DEFAULT_ACME_ROOT: &str = "/var/www/rspanel-acme";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServerInfo {
@@ -296,8 +301,29 @@ fn push_site_location(cfg: &mut String, spec: &SiteSpec) {
     }
 }
 
+fn safe_managed_path(path: &str) -> bool {
+    let p = path.trim();
+    !p.is_empty()
+        && p.starts_with('/')
+        && p.len() <= 256
+        && !p.contains("..")
+        && p.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-'))
+}
+
 pub fn render_with_cert_dir(spec: &SiteSpec, cert_dir: &str) -> Result<String> {
+    render_with_paths(spec, cert_dir, DEFAULT_ACME_ROOT)
+}
+
+pub fn render_with_paths(spec: &SiteSpec, cert_dir: &str, acme_root: &str) -> Result<String> {
     validate(spec)?;
+    if !safe_managed_path(cert_dir) {
+        return Err(SitesError::Validation("invalid cert_dir path".into()));
+    }
+    if !safe_managed_path(acme_root) {
+        return Err(SitesError::Validation("invalid acme_root path".into()));
+    }
+    let acme_base = acme_root.trim_end_matches('/');
     let safe_name = spec.name.replace(
         |c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_',
         "_",
@@ -313,14 +339,18 @@ pub fn render_with_cert_dir(spec: &SiteSpec, cert_dir: &str) -> Result<String> {
     );
     let mut cfg = format!("# managed by rspanel: site {}\n", spec.name);
     if spec.ssl_enabled {
-        if spec.listen_port != 443 {
-            cfg.push_str(&format!(
-                "server {{\n    listen {};\n    server_name {};\n{}\n    location ^~ /.well-known/acme-challenge/ {{ root /var/lib/rspanel/agent/acme; }}\n    location / {{ return 301 https://$host$request_uri; }}\n}}\n",
-                spec.listen_port,
-                spec.domains.join(" "),
-                logs
-            ));
-        }
+        let http_listen = if spec.listen_port == 443 {
+            80
+        } else {
+            spec.listen_port
+        };
+        cfg.push_str(&format!(
+            "server {{\n    listen {};\n    server_name {};\n{}\n    location ^~ /.well-known/acme-challenge/ {{ root {}; }}\n    location / {{ return 301 https://$host$request_uri; }}\n}}\n",
+            http_listen,
+            spec.domains.join(" "),
+            logs,
+            acme_base
+        ));
         let cert_id = spec.certificate_id.as_deref().unwrap_or_default();
         let cert_base = cert_dir.trim_end_matches('/');
         cfg.push_str(&format!(
@@ -337,10 +367,11 @@ pub fn render_with_cert_dir(spec: &SiteSpec, cert_dir: &str) -> Result<String> {
         cfg.push_str("}\n");
     } else {
         cfg.push_str(&format!(
-            "server {{\n    listen {};\n    server_name {};\n{}\n",
+            "server {{\n    listen {};\n    server_name {};\n{}\n    location ^~ /.well-known/acme-challenge/ {{ root {}; }}\n",
             spec.listen_port,
             spec.domains.join(" "),
-            logs
+            logs,
+            acme_base
         ));
         push_server_options(&mut cfg, spec, false);
         push_site_location(&mut cfg, spec);
@@ -441,6 +472,7 @@ fn apply_internal(
     validate_with_binary: bool,
     backup_root: Option<&Path>,
     cert_dir: &str,
+    acme_root: &str,
     version: i64,
 ) -> Result<ApplyResult> {
     validate(spec)?;
@@ -456,7 +488,7 @@ fn apply_internal(
             "no supported web server (nginx/openresty) installed".into(),
         ));
     }
-    let rendered = render_with_cert_dir(spec, cert_dir)?;
+    let rendered = render_with_paths(spec, cert_dir, acme_root)?;
     let dir = PathBuf::from(managed_dir);
     fs::create_dir_all(&dir)?;
     let target = site_conf_path(&spec.name, managed_dir);
@@ -521,6 +553,7 @@ pub fn apply(
         validate_with_binary,
         None,
         "/etc/rspanel/certs",
+        DEFAULT_ACME_ROOT,
         0,
     )
 }
@@ -533,12 +566,34 @@ pub fn apply_versioned(
     cert_dir: &str,
     version: i64,
 ) -> Result<ApplyResult> {
+    apply_versioned_paths(
+        spec,
+        managed_dir,
+        validate_with_binary,
+        backup_root,
+        cert_dir,
+        DEFAULT_ACME_ROOT,
+        version,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn apply_versioned_paths(
+    spec: &SiteSpec,
+    managed_dir: &str,
+    validate_with_binary: bool,
+    backup_root: Option<&Path>,
+    cert_dir: &str,
+    acme_root: &str,
+    version: i64,
+) -> Result<ApplyResult> {
     apply_internal(
         spec,
         managed_dir,
         validate_with_binary,
         backup_root,
         cert_dir,
+        acme_root,
         version,
     )
 }

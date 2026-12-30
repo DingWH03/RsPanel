@@ -22,6 +22,7 @@ jobs:
     with:
       build_deb: true
       upload_artifacts: true
+      run_smoke: true
 
   verify-packages:
     name: Verify packages

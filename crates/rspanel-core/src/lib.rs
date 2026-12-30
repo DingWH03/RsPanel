@@ -494,6 +494,9 @@ pub mod config {
         pub managed_include_dir: String,
         pub cert_dir: String,
         pub backup_dir: String,
+        pub acme_root: String,
+        pub acme_account_key: String,
+        pub acme_allow_local: bool,
     }
     impl Default for AgentSitesConfig {
         fn default() -> Self {
@@ -501,6 +504,9 @@ pub mod config {
                 managed_include_dir: String::new(),
                 cert_dir: "/etc/rspanel/certs".into(),
                 backup_dir: "/var/lib/rspanel/agent/sites/backups".into(),
+                acme_root: "/var/www/rspanel-acme".into(),
+                acme_account_key: "/var/lib/rspanel/agent/acme/account.key".into(),
+                acme_allow_local: false,
             }
         }
     }

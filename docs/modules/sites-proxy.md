@@ -1,6 +1,6 @@
 # 网站与反向代理模块（sites-proxy）
 
-> 实现状态（v0.1.0 未发布）：已实现 Nginx/OpenResty 探测、静态/反向代理配置生成/校验/写入/重载与站点 CRUD/PATCH/reapply、版本备份/回滚、漂移检测、受控选项、TLS/HTTPS 跳转/ACME 路径渲染、证书上传解析/私钥匹配/受管存储/绑定/删除保护与站点/证书页面；ACME HTTP-01 签发续期与到期告警待完成。
+> 实现状态（v0.1.0 未发布）：已实现 Nginx/OpenResty 探测、静态/反向代理配置生成/校验/写入/重载与站点 CRUD/PATCH/reapply、版本备份/回滚、漂移检测、受控选项、TLS/HTTPS 跳转/ACME 挑战路径渲染、证书上传解析/私钥匹配/受管存储/绑定/删除保护与站点/证书页面；ACME HTTP-01 签发（账户密钥/ES256 JWS/HTTP-01 挑战文件/cleanup/证书落盘）、手动续期、绑定站点自动 apply、Server 后台到期前自动续期调度与 `cert_expiry` 到期告警联动已实现并通过 mock ACME 单测/服务端 IT；剩余真实 Let's Encrypt staging/生产域名验收与站点健康检查细化。
 
 ## 1. 职责与边界
 
@@ -18,7 +18,7 @@
   - 配置：`/etc/nginx/conf.d/rspanel/`（Nginx）或 `/usr/local/openresty/nginx/conf/conf.d/rspanel/`（OpenResty），按站点写入 `<site_id>.conf`；主配置必须包含对应 include（安装后检查，若缺失提示并由管理员确认添加受管 include —— 修改主配置走备份/校验/回滚）。
   - 证书：`/etc/rspanel/certs/<cert_id>/fullchain.pem` 与 `privkey.pem`（目录 0700，私钥 0600 root）。
   - 备份：`/var/lib/rspanel/agent/sites/backups/<site_id>/<timestamp>/`（配置与最近版本，数量上限）。
-  - ACME 挑战：由模块生成的临时 location/根路径（如 `/.well-known/acme-challenge/` 指向临时目录 `/var/lib/rspanel/agent/acme/`），仅挑战期间有效，验证后清理（或保持标准路径映射到受控目录）。
+  - ACME 挑战：受管 Web 根 `/var/www/rspanel-acme`（`[sites] acme_root`，0755 root:root），所有站点渲染均包含 `location ^~ /.well-known/acme-challenge/ { root <acme_root>; }`；Agent 签发时仅写入 `/var/www/rspanel-acme/.well-known/acme-challenge/<token>`（0644）并在成功/失败后删除；ACME 账户密钥单独存放 `/var/lib/rspanel/agent/acme/account.key`（0700 目录 / 0600 文件）。
 - 站点配置只写受管目录文件；不直接修改主配置文件（受管 include 初始化除外，且需校验/回滚）。
 
 ## 3. 站点模型与配置渲染
@@ -79,12 +79,13 @@ server {
 ## 4. 证书与 ACME
 
 - **上传证书**：接受 PEM 证书链（`fullchain`）与私钥（PKCS#8/传统 RSA/EC PEM）；解析 X.509 提取 subject/SAN/issuer/not_before/not_after；校验私钥与证书匹配（签名/公钥比对）；私钥由 Agent 写 `/etc/rspanel/certs/<id>/privkey.pem`（0600），证书 `fullchain.pem`（0644）（路径由 Agent 解析，控制面不保存绝对路径）；元数据入库（`certificates`，含 `host_id`），响应仅返回 `has_private_key` 不返回私钥；上传/替换审计。
-- **ACME HTTP-01（v0.1）**：
-  - 账户：每面板生成/保存 ACME 账户密钥（加密存 `secrets` 或文件 0600），默认 Let's Encrypt（可配置目录 URL，如 staging 用于测试）；需管理员填写联系邮箱并同意条款。
-  - 签发流程：`sites.cert_issue` Job（或异步步骤）→ 生成密钥与 CSR → 写 HTTP-01 挑战文件到受管 ACME 根目录 → 确认站点 80 端口配置包含挑战 location → 调用 ACME 目录/挑战验证 → 成功后写入证书/私钥与元数据 → 自动 apply 到绑定站点；失败清理挑战文件并记录结构化错误。
-  - 续期：**由 server 调度器负责**每日检查 `auto_renew` 证书（按 `host_id` 路由到对应 Agent），到期前 30 天触发 `sites.cert_issue`/renew Job；续期成功更新文件并 reload 使用该证书的站点（失败回滚/告警）。Agent 不自行定时续期。
-  - 证书到期事件/告警：证书模块更新 `not_after`/`status`，告警规则 `cert_expiry` 评估。
-- 安全：私钥不出 Agent 目录（除非导出接口，v0.1 不提供私钥导出；备份场景后续加密导出）；PEM 解析限制大小防 DoS；ACME 网络错误不泄露账户密钥。
+- **ACME HTTP-01（v0.1，已实现）**：
+  - 账户：Agent 首次签发时用 `openssl ecparam -name prime256v1` 生成账户密钥持久化到 `/var/lib/rspanel/agent/acme/account.key`（目录 0700/文件 0600），后续复用；默认 Let's Encrypt 生产目录 `https://acme-v02.api.letsencrypt.org/directory`，可传 staging 或自定义 HTTPS 目录 URL（`RSPANEL_ACME_ALLOW_LOCAL=1` / `[sites] acme_allow_local=true` 仅用于 loopback HTTP 测试）；需管理员填写联系邮箱并同意条款（`termsOfServiceAgreed=true`）。
+  - 签发流程：`POST /api/v1/certificates/acme` 校验域名（拒绝通配符）/邮箱/目录 URL/可选 `site_id` 域名覆盖后插入 `source=acme` 证书行（`issuing`）并排队 `sites.cert_issue` Job → Agent 在 `rspanel-sites::acme` 中拉取目录、POST newAccount（ES256 JWS，`jwk` 保护头）、创建订单、逐个授权写 HTTP-01 挑战文件并 POST challenge、轮询授权（上限 30×1s）、生成 P-256 叶密钥与带 SAN 的 DER CSR、finalize、轮询订单、取回 PEM 证书链 → `parse_certificate` 校验密钥匹配与域名覆盖 → `upload_certificate` 原子写入 `/etc/rspanel/certs/<id>/fullchain.pem`(0644)/`privkey.pem`(0600)；失败立即清理挑战文件并保留旧证书元数据（续期场景）或标记 `error`（新签发）。
+  - 绑定站点：签发成功且请求带 `site_id` 或已有 `site_states.certificate_id=<id>` 时，Server 对相关站点调用 `sites.apply`（SSL=true、更新 `site_states` 证书引用、写入新 `site_versions` 动作 `certificate_acme`/`certificate_renew` 并发布 `site.status`）。
+  - 续期：**由 Server 后台调度器负责**（默认 24h 检查，`RSPANEL_CERT_RENEW_INTERVAL_SECS` 可调；到期前 30 天，`RSPANEL_CERT_RENEW_BEFORE_DAYS` 可调）：扫描 `source=acme && auto_renew && not_after <= cutoff` 的证书，去重（已有 queued/running/cancelling/reconciling 的 `sites.cert_issue` 任务则跳过）后创建系统 Job 并写 `certificates.auto_renew` 审计；续期成功后复用绑定站点 apply 流程；也可通过 `POST /api/v1/certificates/{id}/renew` 手动触发（校验无活动任务）。
+  - 证书到期事件/告警：证书行 `not_after`/`status`（valid/expiring/expired/error/issuing）更新，告警规则 `cert_expiry` 复用既有评估与通知；`resources` SSE 发布 `certificate.status`。
+- 安全：私钥与账户密钥不出 Agent 确属目录（v0.1 不提供私钥导出）；PEM 解析限制大小；`curl` 请求强制 HTTPS 且不跟随重定向、`--max-time 60`；ACME 错误与日志仅含结构化 detail，不泄露账户密钥；挑战文件 token 白名单校验并拒绝符号链接；参考测试覆盖伪造/失败清理。
 - 证书替换/续期导致站点 reload 走安全模式与回滚。
 
 ## 5. Agent RPC 与能力
@@ -98,8 +99,8 @@ server {
 | `sites.remove` | `{ site_id, remove_files?: bool }` | 移除受管配置并 reload（带回滚） |
 | `sites.status` | `{ site_ids? }` | 各站点实际哈希/配置存在性/漂移检测 |
 | `sites.logs` | `{ site_id, kind: "access"|"error", lines: 200 }` | 日志尾部（受管日志路径探测，读取限长） |
-| `sites.cert_upload` | `{ host_id, cert_pem, key_pem, name }`（经 RPC 传 PEM，大小受限） | 校验/保存/元数据；私钥不回传 |
-| `sites.cert_issue` | `{ domains, email, directory?, renew? }` | 签发/续期结果与证书元数据（Job 中流式日志） |
+| `sites.cert_upload` | `{ cert_id, cert_pem, key_pem }`（经 RPC 传 PEM，大小受限） | 校验/保存/元数据；私钥不回传 |
+| `sites.cert_issue` | `{ cert_id, domains, email, directory_url }` | ACME HTTP-01 签发/续期：写挑战文件→验证→拉取证书→校验落盘；返回证书元数据/账户 URL/目录 URL |
 | `sites.cert_list` | `{}` | Agent 侧证书目录状态（与 DB 对账） |
 
 - 参数中的 PEM 属于敏感数据：RPC 日志脱敏，不在错误中回显；内存使用后清零（`zeroize`）。
@@ -118,7 +119,8 @@ server {
 | `POST /api/v1/sites/servers/install` | `sites:manage` | 安装 Web 服务器（202 Job） |
 | `POST /api/v1/sites/servers/{action}` | `sites:manage` | 启动/重载/停止（202 或同步） |
 | `GET /api/v1/certificates` / `POST /api/v1/certificates` | `sites:read` / `sites:manage` | 证书列表/上传（`host_id, name, cert_pem, key_pem`；列表支持 `?host_id=`） |
-| `POST /api/v1/certificates/acme` | `sites:manage` | 申请/续期 ACME 证书（202 Job） |
+| `POST /api/v1/certificates/acme` | `sites:manage` | 申请 ACME HTTP-01 证书：`host_id`、`domains`、`email`、可选 `name`/`directory_url`/`auto_renew`/`site_id`；202 Job `sites.cert_issue`；审计 `certificates.issue` |
+| `POST /api/v1/certificates/{id}/renew` | `sites:manage` | 手动续期既有 ACME 证书（同一 `cert_id`，无活动任务；202 Job）；审计 `certificates.renew` |
 | `PATCH /api/v1/certificates/{id}` | `sites:manage` | 修改名称/自动续期等 |
 | `DELETE /api/v1/certificates/{id}` | `sites:manage` | 删除证书（被站点引用时拒绝或提示） |
 
@@ -139,7 +141,7 @@ server {
 
 - 在干净环境安装 Nginx/OpenResty，创建静态与反代站点，访问验证；配置失败自动回滚测试。
 - 多站点域名/端口冲突校验；配置漂移检测与重新应用。
-- 上传证书匹配校验与站点启用；ACME HTTP-01（至少 staging 或真实域名验证）签发/续期流程与失败清理。
+- [x] 上传证书匹配校验与站点启用；ACME HTTP-01 mock ACME 单测（签发/密钥复用/挑战清理/失败）与服务端 IT（API 校验/签发/绑定站点/失败/手动续期/自动续期调度/审计）；真实 Let's Encrypt staging/生产域名验证记录归入 ISSUE-024。
 - 权限/审计/参数注入（域名/路径/上游/header 换行注入）测试通过；日志查看限长。
 - 在三种包管理器（apt/dnf/pacman）可用的环境中至少验证安装/服务管理路径（矩阵未覆盖项记录于验收报告）。
 
@@ -151,7 +153,7 @@ server {
 
 - 站点/证书/服务器管理均以 `host_id` 为目标主机；Web 服务器探测、安装、apply/回滚、日志读取由目标主机 Agent 执行（M7+ 经 Gateway 多路复用流）。
 - 同一主机内域名+端口唯一；跨主机允许相同域名（如负载均衡），创建时给出跨主机提示但不阻断；证书按主机独立管理，不共享私钥文件。
-- 证书续期调度器在 server 侧按主机触发 Job；所有站点/证书 API、审计、SSE 事件与 Job 携带 `host_id`；单主机离线只影响该主机操作并返回 `503 host_offline`，`/readyz` 仍为 200。
+- 证书续期调度器在 server 侧按主机（当前扫描 `local`）触发 Job；所有站点/证书 API、审计、SSE 事件与 Job 携带 `host_id`；单主机离线只影响该主机操作并返回 `503 host_offline`，`/readyz` 仍为 200。
 - 详细多机设计见 [multi-host.md](../multi-host.md)。
 
 > 补充（N1 规划）：站点日志固定写入 `/var/log/nginx/rspanel-<site>-access.log` / `rspanel-<site>-error.log`（OpenResty 使用对应日志目录），由 Agent 写入 logrotate 配置轮转压缩；统一查看/下载/跟随见 [logging.md](logging.md)。

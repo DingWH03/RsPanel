@@ -28,6 +28,8 @@ URL: https://github.com/DingWH03/RsPanel
 AutoReqProv: no
 Requires: systemd
 Requires: ca-certificates
+Requires: openssl
+Requires: curl
 Suggests: nginx
 Suggests: docker
 
@@ -82,6 +84,8 @@ fi
 %dir %attr(0700,root,root) /var/lib/rspanel/agent
 %dir %attr(0700,root,root) /var/lib/rspanel/agent/pending
 %dir %attr(0700,root,root) /var/lib/rspanel/agent/security
+%dir %attr(0700,root,root) /var/lib/rspanel/agent/acme
+%dir %attr(0755,root,root) /var/www/rspanel-acme
 %dir %attr(0750,root,rspanel) /var/log/rspanel
 %dir %attr(0750,rspanel,rspanel) /var/log/rspanel/server
 %dir %attr(0750,root,rspanel) /var/log/rspanel/agent

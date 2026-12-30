@@ -30,6 +30,8 @@ arch = $ARCH
 license = MIT
 depend = systemd
 depend = ca-certificates
+depend = openssl
+depend = curl
 optdepend = nginx: optional web server for Sites
 optdepend = docker: optional container runtime for Containers and App Store
 PKGINFO
@@ -52,6 +54,9 @@ post_install() {
   chmod 0750 /run/rspanel /etc/rspanel /var/log/rspanel /var/log/rspanel/agent /var/log/rspanel/ctl 2>/dev/null || true
   chown -R rspanel:rspanel /var/lib/rspanel/server /var/lib/rspanel/plugins /var/log/rspanel/server 2>/dev/null || true
   chmod 0750 /var/log/rspanel/server 2>/dev/null || true
+  chown root:root /var/lib/rspanel/agent/acme /var/www/rspanel-acme 2>/dev/null || true
+  chmod 0700 /var/lib/rspanel/agent/acme 2>/dev/null || true
+  chmod 0755 /var/www/rspanel-acme 2>/dev/null || true
   chown root:rspanel /etc/rspanel/server.toml 2>/dev/null || true
   chmod 0640 /etc/rspanel/server.toml 2>/dev/null || true
   chown root:root /etc/rspanel/agent.toml 2>/dev/null || true

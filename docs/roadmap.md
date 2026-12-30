@@ -105,7 +105,7 @@
 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
 |----|------|--------|------|------|----------|
 | ISSUE-014 | 网站与反向代理（Nginx/OpenResty 配置生命周期） | P1 | review | sites-proxy | 已实现并含 UT/IT：站点 CRUD + PATCH + reapply + 版本/备份/回滚、漂移检测、受控选项、HTTP→HTTPS/ACME 路径/TLS 渲染、失败恢复、页面编辑/状态/版本回滚；剩余健康检查探测细化 |
-| ISSUE-015 | 证书管理与 ACME HTTP-01 | P1 | in-progress | sites-proxy | 已实现并含 UT/IT：证书 PEM/私钥大小与匹配校验、SAN/CN/有效期/指纹解析、Agent 受管存储 0600、列表/改名/自动续期/删除、站点证书域名覆盖校验与绑定、删除引用保护、证书页面；剩余 ACME 账户/HTTP-01 签发续期与到期告警 |
+| ISSUE-015 | 证书管理与 ACME HTTP-01 | P1 | review | sites-proxy | 已实现并含 UT/IT：证书 PEM/私钥大小与匹配校验、SAN/CN/有效期/指纹解析、Agent 受管存储 0600、列表/改名/自动续期/删除、站点证书域名覆盖校验与绑定/删除保护；ACME v2 HTTP-01 客户端（账户密钥持久化、ES256 JWS、订单/授权/挑战/CSR/finalize、挑战文件清理、`sites.cert_issue` Job、签发/手动续期 API、绑定站点自动 SSL apply、后台到期前自动续期调度与去重、失败状态/旧证书保留、证书页面与 mock ACME 单测/服务端 IT）；到期告警复用 `cert_expiry`；剩余真实 Let's Encrypt staging/生产域名验证与 challenge 清理现场记录 |
 | ISSUE-016 | 数据库引擎管理（MySQL/PostgreSQL/Redis） | P1 | in-progress | databases | 能力探测/安装 Job/纳管/启停；数据库/用户/授权/密码管理（无明文泄露路径）；连通性测试；前端页面；三发行版适配验证 |
 | ISSUE-017 | 防火墙、SSH 加固确认窗口、fail2ban 与安全基线 | P1 | review | security-firewall | 已实现并含 UT/IT：UFW/firewalld 结构化规则与快照/apply/启停回滚、SSH 白名单片段+持久化确认窗口本地回滚、fail2ban 受管 jail/解封/组件安装、7 项基线、权限/审计/SSE 与前端页面；真实发行版防火墙/SSH 变更仍建议隔离环境验收记录 |
 
@@ -152,7 +152,7 @@
 | 顺序 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
 |------|----|------|--------|------|------|----------|
 | N3-1 | ISSUE-010 / ISSUE-011 | 终端与文件收尾 | P1 | review | terminal-files/frontend | 已实现并含 UT/IT/IT：终端 shell/cwd 白名单、并发上限、双端超时、Origin 校验、帧上限、stream_id 清理；流式上传会话、Range/ETag 下载、归档/解压 API 与 UI；剩余跨发行版 E2E 与 openat2/cap-std 强化 |
-| N3-2 | ISSUE-014 / ISSUE-015 | 站点配置生命周期与证书 ACME | P1 | review / in-progress | sites-proxy/frontend | 已实现并含 UT/IT：站点 PATCH/reapply/版本备份/回滚/漂移/受控选项、证书上传解析/匹配/存储/绑定/删除保护与页面；剩余 ACME HTTP-01 签发/续期/到期告警与健康检查细化 |
+| N3-2 | ISSUE-014 / ISSUE-015 | 站点配置生命周期与证书 ACME | P1 | review | sites-proxy/frontend | 已实现并含 UT/IT：站点 PATCH/reapply/版本备份/回滚/漂移/受控选项、证书上传解析/匹配/存储/绑定/删除保护；ACME HTTP-01 签发/手动续期/绑定站点/定时自动续期/挑战清理与证书页面已落地，到期告警复用 `cert_expiry`；剩余站点健康检查探测细化与真实 ACME 域名验收记录 |
 | N3-3 | ISSUE-016 | 数据库引擎管理完整化 | P1 | in-progress | databases/frontend | 安装/纳管/启停/状态、数据库与用户/授权/重置密码/凭据揭示审计、连通性测试；数据库备份恢复对接 v0.2；三发行版适配验证 |
 | N3-4 | ISSUE-012 / ISSUE-013 / ISSUE-045 | 容器完整化与 Compose/应用商店 | P1 | review | containers-apps/appstore/frontend | 容器统计/exec/删除、镜像拉取/删除/清理、网络/卷、Docker 配置/加速/凭据；Compose Stack apply/up/down/restart/remove/logs、模板 manifest/变量 schema/渲染/部署升级/失败回滚/卸载与前端日志中心已实现并通过 UT/IT；独立官方应用商店仓库 + 用户 Git 仓库源、签名/TOFU、固定快照缓存与源 API/页面已实现；剩余私有源认证（A5）、auto_sync 调度/快照清理（A4）与真实 Docker 宿主端到端验收记录（ISSUE-024） |
 
@@ -228,7 +228,7 @@
 | A4 | 应用源 `auto_sync` 已入库但无定时调度；旧快照/缓存目录无保留清理 | 目录不会自动更新，长期占用磁盘 | 接入后台调度器按间隔触发 `app-store.sync`，实现快照保留与清理 |
 | A5 | 私有应用源凭据（`auth_secret_id`）预留但未实现，同步会返回未实现错误 | 私有 Git 仓库无法作为应用源 | 使用 `secrets` 表 + 临时 askpass 注入 HTTPS 凭据，日志/参数脱敏测试 |
 | A6 | 服务端 `handlers/modules.rs` 过大（sites/certs、alerts、audit 等混杂） | 维护/评审成本高 | 拆分独立 handler 文件并保持路由兼容 |
-| A7 | 站点健康检查探测细化、ACME HTTP-01 签发/续期/到期告警尚未完成 | 站点证书自动化未闭环 | ISSUE-015 剩余项；ACME staging 测试与 challenge 清理 |
+| A7 | 站点健康检查探测细化尚未完成 | 站点健康检查闭环待补 | ACME HTTP-01 签发/续期/到期告警已落地（✅ 2026-12-30，mock ACME 单测 + 服务端 IT；真实 staging/生产域名验收记录留待 ISSUE-024）；剩余站点健康检查探测细化 |
 | A8 | 迁移/旧数据未做升级兼容验证（新增表以外） | 老版本升级需确认 | 发布前升级/回滚 smoke 与矩阵验证（ISSUE-024） |
 | G1 | GUI 偏工程后台风格，应用商店卡片缺图标/截图/风险高亮，窄屏侧栏未抽屉化 | 视觉层次与移动端体验待提升 | 统一按钮/徽标/间距体系、来源/签名风险高亮、移动端 drawer、可访问性检查 |
 | G2 | 前端 bundle 主 chunk >500 KiB 警告 | 首屏性能与缓存粒度一般 | 路由级 lazy load + manualChunks 分包 |
