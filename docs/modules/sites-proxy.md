@@ -154,4 +154,6 @@ server {
 - 证书续期调度器在 server 侧按主机触发 Job；所有站点/证书 API、审计、SSE 事件与 Job 携带 `host_id`；单主机离线只影响该主机操作并返回 `503 host_offline`，`/readyz` 仍为 200。
 - 详细多机设计见 [multi-host.md](../multi-host.md)。
 
+> 补充（N1 规划）：站点日志固定写入 `/var/log/nginx/rspanel-<site>-access.log` / `rspanel-<site>-error.log`（OpenResty 使用对应日志目录），由 Agent 写入 logrotate 配置轮转压缩；统一查看/下载/跟随见 [logging.md](logging.md)。
+
 > 补充（v0.1.0）：已实现 Web 服务器受控组件安装 `components.install`（白名单 `nginx`，发行版包 `nginx`，异步 Job、systemd 启用与 `nginx -t` 校验），前端在未检测到 Nginx/OpenResty 时提供一键安装引导；默认受管目录为发行版 `conf.d`（文件前缀 `rspanel-`），现有 Nginx 直接纳管。

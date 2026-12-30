@@ -17,11 +17,12 @@
 | M3 容器与应用商店 | Docker 管理、Compose stack、应用模板与目录、内置模板、前端页面 | in-progress（Docker 探测/列表/启停与模板预览已实现；Compose/Stack 部署与镜像管理动作待完成） |
 | M4 网站/数据库/安全 | Nginx/OpenResty 站点与 ACME、数据库引擎管理、防火墙/SSH 加固/fail2ban/基线、前端页面 | in-progress（站点 apply、引擎探测/连通性测试、安全只读概览已实现；ACME、数据库纳管、安全变更与 SSH 确认回滚待完成） |
 | M5 告警/插件/打包 | 告警规则与 SMTP/Webhook、审计导出/保留、WASM 插件宿主 MVP、deb/rpm/pacman 与 systemd 打包、release 草稿流程 | in-progress（告警 CRUD、插件清单/权限/UI ticket、三格式打包脚本与 systemd 已实现；告警评估发送、WASM 运行时、审计导出/清理、rpm/pacman 实测待完成） |
+| N1 下一轮迭代（v0.1 功能补齐） | 统一日志系统与固定磁盘归档、日志中心、Job/审计清理、面板设置与运维、系统工具箱 | todo |
 | M6 v0.1 硬化与发布 | 安全审查、跨发行版/架构矩阵验证、性能基准、文档收口、CHANGELOG/发布 | todo |
 | M7 多机基础（v0.2） | 出站 mTLS Agent Gateway、主机注册/审批/证书生命周期、`host_id` 全链路与远程传输、Job 围栏对账、Agent-only 包与滚动升级、多机前端主机选择器 | todo |
 | M8 多机运营（v0.3） | 主机组与批量操作、主机范围 RBAC/Token/插件授权、多机监控聚合与告警主机选择器、容量/安全硬化 | todo |
 
-依赖关系：M1 →（M2、M3、M4 可部分并行）→ M5 → M6；M5 插件与打包可在 M2–M4 期间并行准备；M1 + M4/M5 基础 → M7 → M8（与 v0.2 计划任务/备份等可并行，详见 [multi-host.md](multi-host.md) §1）。
+依赖关系：M1 →（M2、M3、M4 可部分并行）→ M5 → N1 → M6；M5 插件与打包可在 M2–M4 期间并行准备；N1 聚焦日志/运营基础，不改变 M7/M8 的多机依赖：M1 + M4/M5 基础 → M7 → M8（与 v0.2 计划任务/备份等可并行，详见 [multi-host.md](multi-host.md) §1）。
 
 ## 2. 活跃任务
 
@@ -72,6 +73,20 @@
 | ISSUE-021 | 打包（deb/rpm/pacman）、systemd 与安装初始化 | P1 | in-progress | packaging | 三格式包构建（x86_64/arm64 矩阵）、sysusers/tmpfiles、服务单元、setup-token/初始化、升级/卸载冒烟；文档/用户手册安装章节 |
 | ISSUE-022 | 发布工具链与诊断命令 | P2 | in-progress | release/ctl | set-version/check-version、CHANGELOG/版本一致性检查、`rspanel-ctl doctor`、产物校验和与发布草稿流程 |
 
+### N1 下一轮迭代（v0.1 功能补齐）
+
+**建议执行顺序**：`ISSUE-033`（统一日志系统与日志中心）→ 收尾现有 `ISSUE-007`（Job 调度器/日志流/SSE）→ 收尾现有 `ISSUE-019`（审计导出与保留清理）→ `ISSUE-034`（面板设置与运维）→ `ISSUE-035`（系统工具箱与清理，P2 可选）。其中日志设计契约见 [modules/logging.md](modules/logging.md)。
+
+| ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
+|----|------|--------|------|------|----------|
+| ISSUE-033 | 统一日志系统、固定磁盘归档与日志中心 | P1 | todo | logging/server/agent/frontend | 面板日志固定路径 `/var/log/rspanel/{server,agent,ctl}/`（JSON 行、轮转、gzip 归档、保留/总量清理）；systemd 服务经 journald、站点固定 `/var/log/nginx/rspanel-<site>-*.log` + logrotate、容器/Stack 经 `docker logs`/`compose logs`；SQL 仅保留审计/Job/告警少量结构化日志并分批清理；`logs:read`/`logs:manage`、日志中心 `/logs`、下载/清理审计、脱敏/路径/输出上限测试；详见 [logging.md](modules/logging.md) |
+| ISSUE-034 | 面板设置与运维（安全入口、HTTPS/绑定域名、面板备份与升级引导） | P1 | todo | server/frontend/users-rbac | 安全入口路径、绑定域名/HTTPS、可信代理配置；面板元数据库+配置的最小备份导出与恢复（主密钥不默认打包并显式提示；完整计划备份仍归 v0.2 scheduler-backup）；版本检查与升级引导/维护提示；权限/审计/测试 |
+| ISSUE-035 | 系统工具箱与受控清理 | P2 | todo | host-monitoring/frontend | 时区/系统信息/磁盘用量展示；受控清理：面板归档/站点日志（联动 ISSUE-033）、journald vacuum（需确认）、Docker prune（容器/镜像/卷分类确认）；发行版更新检查与重启提示；不提供任意命令执行；审计/确认/测试 |
+
+- N1 必选范围为 ISSUE-033 + 收尾 ISSUE-007/ISSUE-019 + ISSUE-034；ISSUE-035 视进度作为可选项。
+- N1 **不**纳入完整计划任务/备份体系（v0.2）、ACME/证书全流程（ISSUE-015）、数据库/容器/应用商店完整实现（M3/M4）、WASM 插件宿主（M5）与多机（M7/M8）；这些仍按原里程碑推进。
+- SQL 日志与磁盘日志的分工、权限、RPC/API 与验收以 [modules/logging.md](modules/logging.md) 为唯一契约；实现后同步 features/CHANGELOG/用户手册与 OpenAPI。
+
 ### M6 硬化与发布
 
 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
@@ -99,15 +114,17 @@
 
 ## 3. v0.2 及以后（其他候选，不纳入 v0.1 验收）
 
-- **计划任务与备份**（[scheduler-backup.md](modules/scheduler-backup.md)）：Cron 调度器、备份策略/存储（本地/S3/WebDAV）、恢复、保留策略、面板数据库/配置备份；新增权限 `scheduler:*`/`backups:*`。
-- **PHP-FPM 运行环境**与站点类型；伪静态模板。
-- 数据库备份恢复、参数/慢查询/远程数据库纳管；Redis ACL。
+- **计划任务与备份**（[scheduler-backup.md](modules/scheduler-backup.md)）：Cron 调度器、备份策略/存储（本地/S3/WebDAV）、恢复、保留策略、面板数据库/配置的定期备份；新增权限 `scheduler:*`/`backups:*`（面板最小备份/恢复导出已由 N1 ISSUE-034 先覆盖）。
+- **运行环境管理**：PHP-FPM 运行环境与站点类型；Node.js / Python / Java 等受管运行环境（后续版本评估）；伪静态模板。
+- **站点高级能力**：重定向、安全头、缓存、限流、防盗链、WAF/CC 防护规则、自定义片段（带校验）；DNS-01 证书；站点日志实时尾随（基础固定日志与日志中心由 N1 ISSUE-033 覆盖）。
+- **数据库工具与增强**：phpMyAdmin / pgAdmin（可选容器化部署）、慢查询/参数管理、远程数据库纳管、全量备份恢复、Redis ACL。
 - ACME DNS-01、证书导出/备份；站点自定义片段（带校验）。
 - 插件 SDK/CLI、插件仓库/签名信任根、更多 host ABI 与事件订阅；独立插件进程评估。
 - 通知通道扩展（钉钉/企微/Telegram 等）、告警静默/维护窗口/分组、通知模板。
 - 容器：Podman 适配、registry 凭据/镜像加速、应用模板升级迁移动作、日志实时流。
 - 系统更新管理、SELinux/AppArmor 状态、nftables 后端、SSH 公钥管理。
 - OIDC/SSO、Passkey、资源级细粒度权限；审计转发/哈希链；Prometheus 指标导出。
+- **用户与会话增强**：登录通知、会话设备管理、可疑登录提示、密码过期策略（见 [users-rbac.md](modules/users-rbac.md) §7）。
 - 国际化更多语言、移动端适配优化、无障碍审计。
 
 ## 4. 已知风险与待决事项（汇总）

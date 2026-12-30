@@ -52,7 +52,7 @@
 | `POST /api/v1/hosts/{host_id}/processes/{pid}/kill` | `host:manage` | 结束进程（体 `{signal, confirm:true}`；审计） |
 | `GET /api/v1/hosts/{host_id}/services?state=&limit=&cursor=&q=` | `host:read` | systemd 服务列表 |
 | `POST /api/v1/hosts/{host_id}/services/{unit}/action` | `host:manage` | 启停/重载（`{action}`；返回 Job 202；审计；离线返回 `503 host_offline` + `host_id`） |
-| `GET /api/v1/hosts/{host_id}/services/{unit}/logs?lines=` | `host:read` | 服务日志尾部（脱敏/限长） |
+| `GET /api/v1/hosts/{host_id}/services/{unit}/logs?lines=` | `host:read` | 服务日志尾部（脱敏/限长；N1 起由 [logging.md](logging.md) 的日志中心统一提供筛选/跟随） |
 | `GET /api/v1/hosts` | `hosts:read` | 主机列表/摘要（v0.1 仅 `local` 一行；多机返回可见主机及状态） |
 
 > 路径中的 `{host_id}` 在 v0.1 唯一有效值为 `local`；服务层从第一天按 `host_id` 路由到 `AgentRegistry`，禁止写死本机逻辑。主机健康/离线状态通过 `/hosts` 与 `/hosts/{host_id}/health` 查询；`/readyz` 不反映单个主机状态。

@@ -48,6 +48,7 @@
 | `rspanel-container` | `containers.*` | Docker socket（bollard）、`docker compose` CLI、Compose 模板渲染 |
 | `rspanel-security` | `security.*` | ufw/firewalld CLI 或配置文件、sshd 配置片段（持久化确认事务）、fail2ban、基线检查 |
 | 内建运维 | `operations.*` | `operations.status`、`operations.list`（操作日志对账；不暴露业务数据） |
+| 日志中心（N1） | `logs.*` | 固定磁盘面板日志/归档、journald unit 日志、站点固定日志、`docker logs`/`compose logs`；严格路径/unit/容器参数校验与输出上限，见 [logging.md](logging.md) |
 
 - 能力方法表集中注册于 `rspanel-agent/src/capabilities.rs`（或各模块导出 `Capability` 描述），`/health/v1` 汇总返回。新增方法必须：在 `rspanel-proto` 定义参数/结果类型、在模块文档登记、在契约测试添加样例。
 
@@ -74,7 +75,7 @@
 - 崩溃退出由 systemd 重启；启动时清理遗留 PTY 进程/临时文件（仅清理本进程创建且过期的），同时加载 `operations/` 与 `pending/` 恢复状态；不持久化业务业务数据。
 - `/health/v1`/`HELLO` 返回 `protocol`、`protocol_version`（semver）、`agent_version`、`build`、`host_id`、`os`/`arch`、`min_server_version`/`max_server_version`、宿主与 `methods` 能力；Server 按 [multi-host.md](../multi-host.md) §4.2/§10 做兼容矩阵与滚动升级（Agent-only 包、排空、重启、健康检查、失败回滚）。
 - SSH 等待确认事务持久化在 `/var/lib/rspanel/agent/pending/<operation_id>.json`（root 0600：旧/新配置备份、新配置哈希、截止时间、确认 token 哈希、host_id/operation_id）；Agent 重启/崩溃后仍执行自动回滚；确认需一次性 token + 当前配置哈希匹配。
-- 日志：`tracing` 输出到 stderr/journald；包含 request_id/method/耗时/结果，参数日志默认只记录摘要并脱敏。
+- 日志：`tracing` 输出到 stderr/journald；N1 起同时按固定路径写入 `/var/log/rspanel/agent/agent.log`（JSON 行，轮转并 gzip 归档到 `archive/`；见 [logging.md](logging.md)），包含 request_id/method/耗时/结果，参数日志默认只记录摘要并脱敏；原始服务/容器日志不写入 SQL。
 
 ## 9. 安全与验收要点
 

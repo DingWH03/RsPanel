@@ -205,7 +205,9 @@ SQLite / PostgreSQL / MySQL   UnixSocketTransport（本地）
 | 宿主配置（Nginx、sshd、防火墙规则等） | 宿主 | 宿主标准路径（受管片段/规则） | Agent 负责读/写/校验/回滚/漂移检测 |
 | 容器/Compose 状态 | 宿主 | Docker daemon | Agent 通过 Docker API/CLI 操作 |
 | Agent 操作日志/待确认事务/输出缓冲 | agent | `/var/lib/rspanel/agent/{operations,pending}`（root 0600）+ 内存 | 仅最小恢复状态；重启后对账/回滚 |
-| 日志 | 宿主管道 | journald（stderr） | 结构化；不落敏感值 |
+| 面板运行日志 | 宿主磁盘 | `/var/log/rspanel/{server,agent,ctl}/`（固定路径 + `archive/*.log.gz`） | 结构化 JSON 行；进程内轮转/压缩归档，默认 30 天/总量上限；详见 [modules/logging.md](modules/logging.md)（N1 实现，当前尚未落盘） |
+| 服务/站点/容器原始日志 | 宿主 | journald；`/var/log/nginx/rspanel-<site>-*.log`；Docker `/var/lib/docker/containers/*/*-json.log` | 由 Agent 按固定白名单路径查询；不复制进元数据库、不写入 SQL |
+| 少量 SQL 日志 | server | 元数据库 `audit_logs`/`job_logs`（脱敏、限量、按天清理） | 仅操作审计、Job 摘要/截断日志、告警事件；原始日志不入 SQL |
 
 **单一事实源原则**：server 保存业务登记与期望状态；Agent 每次关键变更前后采集实际状态（`observed`）并回传；状态不一致时界面显示“需修复/不同步”，不静默覆盖。
 
@@ -265,7 +267,7 @@ sequenceDiagram
 - **传输**：本地经 `/run/rspanel/agent.sock` 的 HTTP/1.1（JSON-RPC `POST /rpc/v1`、SSE `/events/v1`、WS `/ws/v1/terminal/{id}`、文件流 `/files/v1/content`）；多机远程经 Gateway 多路复用帧承载相同 JSON-RPC/事件/流语义（[multi-host.md](multi-host.md) §4）。
 - **路由**：`AgentRegistry` 按 `host_id` 选择 `UnixSocketTransport`/`GatewayTransport`，并缓存每个主机的协议版本、方法与宿主能力；目标主机离线返回 `host_offline`（Problem Details 带 `host_id`），不影响其他主机。
 - **调用上下文**：参数/信封携带 `request_id`、`host_id`、`actor`（用户 ID/用户名/角色摘要或 `plugin:<id>`、`token:<id>`）与 `job_id`/`operation_id`/`fencing_token`（如适用）；Agent 校验 `host_id` 与自身身份一致（远程校验证书 SAN），并在本地日志中记录，不保存用户业务数据。
-- **能力注册**：命名空间 `host.*`、`files.*`、`terminal.*`、`pkg.*`、`sites.*`、`databases.*`、`containers.*`、`security.*`、`operations.*`；每次调用前做方法白名单、参数 schema 校验与路径/目标约束；未知方法返回 JSON-RPC `-32601`。`rspanel-proto` 的 `CapabilityCatalog` 维护方法 → 最低协议/Agent 版本/宿主能力映射。
+- **能力注册**：命名空间 `host.*`、`files.*`、`terminal.*`、`pkg.*`、`sites.*`、`databases.*`、`containers.*`、`security.*`、`operations.*`、`logs.*`（N1）；每次调用前做方法白名单、参数 schema 校验与路径/目标约束；未知方法返回 JSON-RPC `-32601`。`rspanel-proto` 的 `CapabilityCatalog` 维护方法 → 最低协议/Agent 版本/宿主能力映射。
 
 ### 7.4 实时事件流
 

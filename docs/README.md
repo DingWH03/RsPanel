@@ -70,6 +70,7 @@
 | [modules/server-api.md](modules/server-api.md) | 非特权 Web 服务：axum 路由、鉴权中间件、AgentRegistry/主机上下文、应用服务、静态 SPA、OpenAPI |
 | [modules/privileged-agent.md](modules/privileged-agent.md) | Agent：UDS 本地服务、远程 Gateway 出站连接/身份、能力注册、操作日志、系统适配与生命周期 |
 | [modules/host-monitoring.md](modules/host-monitoring.md) | 主机概览、指标采集/语义/聚合、进程与服务管理、历史汇总、按主机离线状态 |
+| [modules/logging.md](modules/logging.md) | 日志中心：面板/服务/站点/容器固定磁盘日志、轮转压缩归档、少量 SQL 审计/Job 日志、权限与保留（N1 规划） |
 | [modules/terminal-files.md](modules/terminal-files.md) | Web 终端、PTY 会话、文件管理与受限编辑、上传下载、归档、主机绑定与远程流 |
 | [modules/sites-proxy.md](modules/sites-proxy.md) | 网站、Nginx/OpenResty 配置渲染、TLS 证书与 ACME、主机作用域与漂移 |
 | [modules/databases.md](modules/databases.md) | MySQL/PostgreSQL/Redis 实例生命周期、账号与权限、连通性、node_id/listen_host |

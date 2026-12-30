@@ -33,6 +33,7 @@
 | 插件 | `plugins:read`, `plugins:manage` |
 | 设置 | `settings:read`, `settings:manage` |
 | 凭据揭示 | `secrets:reveal` |
+| 日志（N1） | `logs:read`, `logs:manage`（查看/跟随/下载日志与归档；清理归档/日志保留） |
 | 调度（v0.2） | `scheduler:read`, `scheduler:manage` |
 | 备份（v0.2） | `backups:read`, `backups:manage` |
 | 通配 | `*`（仅内置 `super_admin` 使用） |
@@ -42,8 +43,8 @@
 | 角色 | 权限 |
 |------|------|
 | `super_admin` | `*` |
-| `operator` | `hosts:read`、`host:read/manage`、`terminal:use`、`files:read/write`、`sites:read/manage`、`databases:read/manage`、`containers:read/manage`、`apps:read/manage`、`security:read/manage`、`audit:read`、`alerts:read/manage`、`plugins:read`、`settings:read`、`secrets:reveal`、`scheduler:read/manage`、`backups:read/manage`（v0.2）；**不含** `users:manage`、`hosts:manage`、`plugins:manage`、`settings:manage` |
-| `viewer` | 所有已实现资源的只读权限：`hosts:read`、`host:read`、`files:read`、`sites:read`、`databases:read`、`containers:read`、`apps:read`、`security:read`、`users:read`、`audit:read`、`alerts:read`、`plugins:read`、`settings:read`（以及 v0.2 `scheduler:read`/`backups:read`）；**不含** `terminal:use`、`secrets:reveal` 及任何 `manage` 权限 |
+| `operator` | `hosts:read`、`host:read/manage`、`terminal:use`、`files:read/write`、`sites:read/manage`、`databases:read/manage`、`containers:read/manage`、`apps:read/manage`、`security:read/manage`、`audit:read`、`alerts:read/manage`、`plugins:read`、`settings:read`、`secrets:reveal`、`logs:read/manage`（N1）、`scheduler:read/manage`、`backups:read/manage`（v0.2）；**不含** `users:manage`、`hosts:manage`、`plugins:manage`、`settings:manage` |
+| `viewer` | 所有已实现资源的只读权限：`hosts:read`、`host:read`、`files:read`、`sites:read`、`databases:read`、`containers:read`、`apps:read`、`security:read`、`users:read`、`audit:read`、`alerts:read`、`plugins:read`、`settings:read`、`logs:read`（N1）以及 v0.2 `scheduler:read`/`backups:read`；**不含** `terminal:use`、`secrets:reveal` 及任何 `manage` 权限 |
 
 - 自定义角色：管理员从权限全集勾选创建；`*` 仅保留给内置 `super_admin`，不可授予自定义角色。修改/删除角色时检查是否有用户/主机范围绑定正在使用（被绑定则返回 `409 conflict`，需先迁移绑定）。
 - 权限校验：`has_permission(permissions, required)` 支持精确匹配与 `*`；**有效权限 = 角色权限并集（按主机范围过滤） ∩ API Token scopes ∩ Token host_scope**。

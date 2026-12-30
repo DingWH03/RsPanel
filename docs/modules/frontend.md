@@ -40,6 +40,7 @@ web/
   - `/sites`、`/sites/:id`（站点与证书标签：站点配置 / 证书管理，路由 `/certificates` 指向该标签）；`/databases`、`/databases/:id`；`/containers`、`/containers/:id`；`/apps`、`/apps/:id`（应用商店与栈）
   - `/security`（防火墙/SSH/fail2ban/基线）
   - `/jobs`（任务中心：列表、详情、日志/取消/对账）；全局 Job 抽屉可从任意页面打开
+  - `/logs`（日志中心，N1：面板日志/服务日志/站点日志/容器与 Stack 日志 Tab，归档下载与跟随；详见 [logging.md](logging.md)）
   - `/users`、`/roles`、`/audit`、`/alerts`、`/plugins`、`/settings`、`/profile`
 - 布局：左侧导航（按权限过滤显示；任务中心/证书/主机分组全包含）+ 顶部栏（**主机选择器**：v0.1 仅显示 `local`，M7+ 列出可见主机与在线状态、最近使用/主机组筛选；Agent/Gateway 连接状态、活跃告警铃铛、当前用户/退出、语言/主题）+ 内容区。移动端/窄屏合并为抽屉导航。
 - **主机上下文**：当前 `host_id` 存在 URL（主机级路径）或 Zustand + URL query/存储；切换主机刷新主机作用域查询（TanStack Query key 含 `host_id`）；资源创建表单自动带当前 `host_id` 并展示目标主机；离线/禁用主机禁用写操作并显示原因（`503 host_offline` + `host_id`）；v0.1 唯一值为 `local`。
@@ -75,7 +76,7 @@ web/
 - 组件：基于 Radix 原语自建 Tailwind 组件（Button、Input、Select、Dialog、ConfirmDialog、Sheet、Tabs、Table、Badge、Toast、Tooltip、Dropdown、Skeleton、EmptyState、Pagination、CodeBlock、DiffViewer）；第三方组件按需引入，避免多套设计系统混用。
 - 交互反馈：变更操作 → loading/禁用按钮 → Toast 成功/失败（错误含 code/request_id/可展开详情）；长任务显示 Job 进度条与日志抽屉；危险操作使用 ConfirmDialog（输入名称/勾选风险确认）；不可逆操作与数据删除用红色强调。
 - 表格与列表：服务端分页/游标；列可排序/筛选（白名单）；空状态引导；批量操作（后续）；加载骨架而非全屏 spinner。
-- 终端/日志：xterm.js 主题跟随明暗；日志尾部自动滚动可暂停、复制、下载；虚拟滚动。
+- 终端/日志：xterm.js 主题跟随明暗；日志尾部自动滚动可暂停、复制、下载；虚拟滚动；日志中心页面按 [logging.md](logging.md) 仅展示纯文本内容、限制行数/体积并支持固定路径日志归档下载。
 - 图表：ECharts 体积按需引入；实时指标节流；颜色对色盲友好；无数据/断连状态清晰。
 
 ## 7. 国际化、可访问性与安全

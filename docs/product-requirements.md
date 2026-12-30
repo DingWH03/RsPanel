@@ -62,6 +62,7 @@ Linux 服务器日常运维通常分散在 SSH、systemd、Nginx/OpenResty 配�
 | 数据库管理 | 必选 | MySQL/MariaDB、PostgreSQL、Redis 的安装/启停/状态、实例登记、数据库与账号创建/删除/授权、连接信息（凭据受保护）、连通性检查；备份恢复列入 v0.2 |
 | 容器与应用商店 | 必选 | Docker 引擎状态与安装引导、容器/镜像/网络/卷管理、Compose stack 部署、随包内置的声明式应用模板安装/升级/卸载、日志与终端直连（外部应用源/仓库同步与签名属 v0.2） |
 | 防火墙与安全 | 必选 | UFW/firewalld 规则查看与增删改、启用/禁用策略、SSH 端口与认证加固（持久化确认窗口与自动回滚）、fail2ban 状态与 jail 管理、基础安全基线检查 |
+| 日志中心与归档 | 必选（N1） | 面板/server/agent/ctl 固定磁盘 JSON 日志与 gzip 轮转归档；systemd 服务、站点、容器/Stack 日志统一查看/过滤/下载；SQL 仅保留少量审计/Job/告警记录并按保留策略清理；日志集中管理不写原始日志入数据库（见 [modules/logging.md](modules/logging.md)） |
 | 用户/RBAC/审计/告警 | 必选 | 首次初始化、登录/登出、TOTP 2FA、用户与角色管理、细粒度权限（主机范围预留）、API Token（默认只读 scopes + host scope）、操作审计/导出与保留清理、告警规则（主机指标阈值/事件/证书到期/Agent 离线）、邮件与 Webhook 通知 |
 | 插件系统 | 平台基础 | WASM Component Model 插件宿主、manifest/权限签名、安装/启停/卸载、KV 与受限宿主调用、基础 UI 扩展桥；高级能力与社区生态在 v0.2+ |
 | 计划任务与备份 | v0.2 | Cron 任务、本地/S3/WebDAV 备份与恢复（总体架构与数据模型已预留，见 [scheduler-backup.md](modules/scheduler-backup.md)） |
@@ -80,7 +81,7 @@ Linux 服务器日常运维通常分散在 SSH、systemd、Nginx/OpenResty 配�
 | 性能 | 单机常驻内存目标：server ≤ 80 MiB、agent ≤ 60 MiB（不含被监控主机自身负载）；常用 API p95 ≤ 150 ms（本地无阻塞操作），长任务 202 返回 ≤ 200 ms（与 [performance.md](performance.md) 一致）；监控采样对宿主 CPU 开销 ≤ 1%（4 核）；多机初值见 [multi-host.md](multi-host.md) §11 与 [performance.md](performance.md) |
 | 可靠性 | Agent 或数据库短暂不可用时服务优雅降级并返回明确错误；配置变更支持校验与回滚；任务失败可重试或人工介入，不留下半配置状态 |
 | 兼容性 | Debian/Ubuntu（deb/apt）、Fedora/RHEL 系（rpm/dnf）、Arch Linux（pacman）；x86_64 与 arm64；依赖 systemd。浏览器支持当前主流版本的 Chromium/Firefox/Safari |
-| 可观测性 | 结构化日志（tracing）、`request_id` 贯穿、Agent 操作审计上下文、健康检查（`/healthz`、`/readyz`）、Job 日志可追踪 |
+| 可观测性 | 结构化日志（tracing）落固定磁盘路径并压缩归档、`request_id` 贯穿、Agent 操作审计上下文、健康检查（`/healthz`、`/readyz`）、Job 日志可追踪；日志中心统一查看服务/站点/容器日志，原始日志不入 SQL |
 | 可访问性与国际化 | 界面支持简体中文与英文；键盘可达、焦点可见、对比度符合 WCAG AA 基本要求；服务端错误消息提供稳定错误码，前端本地化 |
 | 可维护性 | Cargo workspace 边界清晰；前后端契约由 OpenAPI 生成；数据库迁移可重复、可测试；文档与代码同步门禁 |
 
