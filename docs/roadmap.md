@@ -36,7 +36,7 @@
 |----------------------|--------------|------------------------------|
 | 面板总览与主机监控 | 仪表盘静态信息、`/proc` 实时指标、短时内存历史、服务器 1m/5m 指标持久化/降采样/保留、`host.metrics` SSE、SVG 历史曲线、主机/健康 API、进程列表/结束确认、systemd 服务操作/日志 | 进程/服务分页与注入测试/基准收尾 → ISSUE-009；开销/准确度基准记录见 ISSUE-025 |
 | 终端与文件 | PTY+UDS 帧+WS 桥接、xterm.js 页面、shell/cwd 白名单、并发上限、双端空闲/最大时长超时、WS Origin 校验、帧上限、流式分块上传/下载（Range/ETag/304/416）、原子写、归档/解压 API+UI | 跨发行版终端 E2E 与 openat2/cap-std 路径沙箱强化 → ISSUE-010/011 收尾（N3-1，review）；SSH/SFTP 远程文件不在 v0.1 |
-| 网站与反向代理/证书 | Nginx/OpenResty 探测/安装引导、站点静态/反代创建/列表/删除、`nginx -t`/reload、固定日志路径+logrotate、日志中心站点 Tab、证书入口 | 站点 PATCH/reapply、配置备份/版本/回滚/健康检查/漂移、扩展选项 → ISSUE-014（N3-2）；证书上传/解析/绑定、ACME HTTP-01 签发/续期/到期告警 → ISSUE-015（N3-2）；DNS-01/证书导出/WAF/重定向/缓存等 → v0.2+ |
+| 网站与反向代理/证书 | Nginx/OpenResty 探测/安装引导、站点 CRUD/PATCH/reapply、版本备份/回滚、漂移检测、受控选项、TLS/ACME 路径渲染、固定日志路径、证书上传解析/存储/绑定/删除保护、站点与证书页面 | 健康检查探测细化；ACME HTTP-01 账户/签发/续期/到期告警 → ISSUE-015 剩余（N3-2）；DNS-01/证书导出/WAF/重定向/缓存等 → v0.2+ |
 | 数据库 | 引擎能力探测、TCP 连通性测试、数据库页面 | 安装/纳管/启停/库/用户/授权/密码重置/凭据揭示审计/三发行版验证 → ISSUE-016（N3-3）；备份恢复/phpMyAdmin/pgAdmin/慢查询/远程纳管/Redis ACL → v0.2+ |
 | 容器与镜像 | Docker 探测/安装引导/默认日志轮转、容器列表/启停重启/Agent 动作/日志、镜像列表、容器页面 | 统计/exec/删除、镜像拉取/删除/清理、网络/卷、Docker 配置/镜像加速/registry 凭据 → ISSUE-012（N3-4）；Podman → v0.2+ |
 | 应用商店与 Compose | 内置模板预览目录、受管 Stack 占位列表、前端页面；独立仓库格式/多源/签名设计（ADR-0014：官方仓库+用户 Git 仓库源） | Compose Stack apply/up/down/logs、模板 manifest/变量 schema/渲染/部署/升级/卸载、官方仓库 2–3 模板 → ISSUE-013；独立仓库格式/多源同步/签名/目录 API/前端 → ISSUE-045（N3-4） |
@@ -104,8 +104,8 @@
 
 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
 |----|------|--------|------|------|----------|
-| ISSUE-014 | 网站与反向代理（Nginx/OpenResty 配置生命周期） | P1 | in-progress | sites-proxy | 后端探测/安装引导（已实现 `components.install` 安装启用 nginx）；站点 CRUD + apply（校验/写入/reload）；备份版本/健康检查/回滚、漂移检测与日志尾部待完成；前端页面 |
-| ISSUE-015 | 证书管理与 ACME HTTP-01 | P1 | todo | sites-proxy | 证书上传解析/匹配/存储；ACME 账户/签发/续期（含 staging 测试）；绑定站点与自动续期检查；测试 |
+| ISSUE-014 | 网站与反向代理（Nginx/OpenResty 配置生命周期） | P1 | review | sites-proxy | 已实现并含 UT/IT：站点 CRUD + PATCH + reapply + 版本/备份/回滚、漂移检测、受控选项、HTTP→HTTPS/ACME 路径/TLS 渲染、失败恢复、页面编辑/状态/版本回滚；剩余健康检查探测细化 |
+| ISSUE-015 | 证书管理与 ACME HTTP-01 | P1 | in-progress | sites-proxy | 已实现并含 UT/IT：证书 PEM/私钥大小与匹配校验、SAN/CN/有效期/指纹解析、Agent 受管存储 0600、列表/改名/自动续期/删除、站点证书域名覆盖校验与绑定、删除引用保护、证书页面；剩余 ACME 账户/HTTP-01 签发续期与到期告警 |
 | ISSUE-016 | 数据库引擎管理（MySQL/PostgreSQL/Redis） | P1 | in-progress | databases | 能力探测/安装 Job/纳管/启停；数据库/用户/授权/密码管理（无明文泄露路径）；连通性测试；前端页面；三发行版适配验证 |
 | ISSUE-017 | 防火墙、SSH 加固确认窗口、fail2ban 与安全基线 | P1 | review | security-firewall | 已实现并含 UT/IT：UFW/firewalld 结构化规则与快照/apply/启停回滚、SSH 白名单片段+持久化确认窗口本地回滚、fail2ban 受管 jail/解封/组件安装、7 项基线、权限/审计/SSE 与前端页面；真实发行版防火墙/SSH 变更仍建议隔离环境验收记录 |
 
@@ -152,7 +152,7 @@
 | 顺序 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
 |------|----|------|--------|------|------|----------|
 | N3-1 | ISSUE-010 / ISSUE-011 | 终端与文件收尾 | P1 | review | terminal-files/frontend | 已实现并含 UT/IT/IT：终端 shell/cwd 白名单、并发上限、双端超时、Origin 校验、帧上限、stream_id 清理；流式上传会话、Range/ETag 下载、归档/解压 API 与 UI；剩余跨发行版 E2E 与 openat2/cap-std 强化 |
-| N3-2 | ISSUE-014 / ISSUE-015 | 站点配置生命周期与证书 ACME | P1 | in-progress / todo | sites-proxy/frontend | 站点 PATCH/重新应用、配置备份/版本/回滚/健康检查/漂移检测、扩展选项；证书上传/匹配/存储、ACME HTTP-01 签发/续期/自动绑定与到期告警；测试 |
+| N3-2 | ISSUE-014 / ISSUE-015 | 站点配置生命周期与证书 ACME | P1 | review / in-progress | sites-proxy/frontend | 已实现并含 UT/IT：站点 PATCH/reapply/版本备份/回滚/漂移/受控选项、证书上传解析/匹配/存储/绑定/删除保护与页面；剩余 ACME HTTP-01 签发/续期/到期告警与健康检查细化 |
 | N3-3 | ISSUE-016 | 数据库引擎管理完整化 | P1 | in-progress | databases/frontend | 安装/纳管/启停/状态、数据库与用户/授权/重置密码/凭据揭示审计、连通性测试；数据库备份恢复对接 v0.2；三发行版适配验证 |
 | N3-4 | ISSUE-012 / ISSUE-013 / ISSUE-045 | 容器完整化与 Compose/应用商店 | P1 | in-progress | containers-apps/appstore/frontend | 容器统计/exec/删除、镜像拉取/删除/清理、网络/卷、Docker 配置/加速/凭据；Compose Stack apply/up/down/logs、模板 manifest/变量 schema/渲染/部署升级卸载；独立官方应用商店仓库 + 用户 Git 仓库源、签名/TOFU、固定快照缓存与源 API/页面（设计已确认，官方仓库/密钥仓库/示例模板已落地，待 RsPanel 实现） |
 

@@ -6,6 +6,7 @@
 
 ### Added
 
+- 站点生命周期与证书管理：站点 PATCH/reapply、版本登记与配置备份、漂移检测、回滚、受控 Nginx 选项与 TLS 渲染（证书路径/HTTPS 跳转/ACME 挑战路径）；证书上传（PEM 校验、证书/私钥匹配、SAN/有效期/指纹解析）、受管 0600 私钥存储、列表/改名/自动续期/删除、站点证书域名覆盖校验与引用保护；站点与证书管理页面。
 - 终端与文件闭环：终端 shell/cwd 白名单与环境清理、每用户并发上限、Server/Agent 双端空闲与最大时长超时（带退出原因）、WebSocket Origin 同源校验、64KiB 输入帧上限、会话 `stream_id` 修正与失效回收；文件分块流式上传（Agent upload 会话、ETag 冲突、超限/取消清理）、流式下载（Range/206/ETag/304/416）、`/files/archive` 与 `/files/extract` API 及前端压缩/解压按钮。
 - 日志中心增强：新增 SSE 实时日志流（面板日志按 inode+offset 增量读取并处理轮转，服务/站点/容器增量去重推送；前端 Tab 内实时追加）、`logs.panel.follow`/`logs.site.prune` Agent RPC、`site_logs` 清理联动、`access_events` 最近 7 天总量/失败/类型/每日统计 API 与柱状图。
 - 安全中心闭环：UFW/firewalld 统一规则模型与快照/apply/启停回滚；SSH 白名单配置写入受管片段并通过 `sshd -t`，待确认事务持久化、默认 60 秒确认窗口与 Agent 本地定时器自动回滚（重启恢复、reload 失败立即恢复、一次性 token 哈希校验）；fail2ban 状态/jail 白名单配置/解封与组件 Job 安装；7 项安全基线检查与修复建议；安全接口权限、成功/失败审计、SSE 安全事件与前端安全中心页面。

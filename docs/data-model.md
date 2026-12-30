@@ -219,6 +219,10 @@ erDiagram
 
 **`certificates`**：`id`、`host_id`（NOT NULL）、`name`、`domains_json`、`source`（`upload`/`acme`）、`issuer` NULL、`not_before`/`not_after` NULL、`key_secret_id` NULL（可选：私钥加密备份/导出引用；宿主证书文件事实源由 Agent 持有，不存路径）、`acme_config_json` NULL、`auto_renew`、`status`（`valid`/`expiring`/`expired`/`error`）、`observed_json` NULL（Agent 回传的受管相对部署信息/指纹/路径只读摘要）、`created_at`、`updated_at`。唯一 `uq_certificates_host_name(host_id, name)`；索引 `idx_certificates_host(host_id)`。证书文件由 Agent 放在自身配置的 `cert_dir/<cert_id>/`，控制面不保存绝对路径。
 
+**`site_versions`**（迁移 `0003_sites_certs`）：`id`、`site_id`、`version`（同站点唯一递增）、`config_hash`、`spec_json`（期望 SiteSpec）、`action`（`create`/`update`/`reapply`/`rollback`）、`created_by`、`created_at`。保留版本快照供回滚与审计。
+
+**`site_states`**：`site_id`（主键）、`certificate_id` NULL、`options_json`、`desired_config_hash` NULL、`observed_config_hash` NULL、`drift`、`updated_at`。存放站点期望/观察哈希、TLS 证书绑定与受控选项；宿主配置文件与备份仍由 Agent 持有。
+
 ### 3.7 数据库实例
 
 **`database_instances`**：`id`、`host_id`（NOT NULL，执行/托管节点）、`engine`（`mysql`/`mariadb`/`postgresql`/`redis`）、`version`、`name`、`listen_host`（数据库监听/连接地址，默认 `127.0.0.1`；避免与节点 `host_id` 歧义）、`port`、`service_name`、`managed`（`panel`/`existing`）、`status`、`admin_user`、`admin_secret_id`、`config_json`、`observed_json` NULL（数据目录/版本/状态只读摘要，由 Agent 回传）、`last_checked_at`、`last_error`、`created_at`、`updated_at`、`version`。唯一 `uq_database_instances_host_engine_port(host_id, engine, port)`。

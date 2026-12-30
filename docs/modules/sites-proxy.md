@@ -1,6 +1,6 @@
 # 网站与反向代理模块（sites-proxy）
 
-> 实现状态（v0.1.0 未发布）：已实现 Nginx/OpenResty 探测、静态/反向代理（`static`/`proxy`，兼容 `reverse_proxy` 别名）配置生成/校验/写入/重载与站点 CRUD 页面；默认写入发行版 `conf.d` 下 `rspanel-<name>.conf`（可由 `agent.toml` 的 `managed_include_dir` 覆盖）；ACME、证书上传/续期、漂移检测与备份回滚待完成。
+> 实现状态（v0.1.0 未发布）：已实现 Nginx/OpenResty 探测、静态/反向代理配置生成/校验/写入/重载与站点 CRUD/PATCH/reapply、版本备份/回滚、漂移检测、受控选项、TLS/HTTPS 跳转/ACME 路径渲染、证书上传解析/私钥匹配/受管存储/绑定/删除保护与站点/证书页面；ACME HTTP-01 签发续期与到期告警待完成。
 
 ## 1. 职责与边界
 

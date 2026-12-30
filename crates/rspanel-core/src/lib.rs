@@ -469,12 +469,14 @@ pub mod config {
     pub struct AgentSitesConfig {
         pub managed_include_dir: String,
         pub cert_dir: String,
+        pub backup_dir: String,
     }
     impl Default for AgentSitesConfig {
         fn default() -> Self {
             Self {
                 managed_include_dir: String::new(),
                 cert_dir: "/etc/rspanel/certs".into(),
+                backup_dir: "/var/lib/rspanel/agent/sites/backups".into(),
             }
         }
     }

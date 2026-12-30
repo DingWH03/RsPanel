@@ -37,12 +37,16 @@
 
 - [x] Nginx/OpenResty 探测与版本识别，受控组件安装（`components.install` nginx）与 `nginx -t` 校验
 - [x] 受管站点配置目录（默认发行版 `conf.d`，文件前缀 `rspanel-`，可用 `agent.toml` 覆盖）
-- [x] 静态站点与反向代理站点创建/列表/删除，域名/端口/上游/根目录校验，防注入
-- [x] 配置渲染、写入、`nginx -t` 校验、reload（失败清理）、站点元数据登记与审计
+- [x] 静态站点与反向代理站点创建/列表/详情/修改/删除，域名/端口/上游/根目录校验，防注入；受控扩展选项（`client_max_body_size`/`proxy_read_timeout`/`gzip`/`hsts`/`spa_fallback`）
+- [x] 站点配置生命周期：`PATCH` 更新并生成新版本、`reapply` 重新应用、配置备份到 `/var/lib/rspanel/agent/sites/backups/<site>/<ts>-v<n>/`、版本列表与回滚到任意历史版本（生成新版本）
+- [x] 配置漂移检测：站点状态 API 调 Agent 读取实际配置哈希对比期望哈希，标记 `synced`/`drifted`/`missing` 并更新页面状态
+- [x] 配置渲染（含 HTTP→HTTPS 跳转、ACME 挑战路径、SSL 证书路径、TLS 协议）、`nginx -t` 校验、reload；校验/重载失败自动恢复旧配置，站点元数据/状态/版本登记与审计
+- [x] 证书管理：上传 PEM 证书链与私钥（大小限制、`openssl` 解析 SAN/CN、有效期/签发者/指纹、私钥与证书公钥匹配校验）、列表/改名/自动续期开关/删除；私钥仅由 Agent 写入证书目录 `0600`，API/审计不回显私钥
+- [x] 站点绑定证书：SSL 站点必须选择证书，校验证书域名覆盖站点域名（支持单层通配符）；被站点引用的证书禁止删除；证书状态按到期时间标记 valid/expiring/expired
 - [x] 受管站点固定日志路径 `/var/log/nginx/rspanel-<site>-{access,error}.log`（OpenResty 对应目录）
 - [x] Agent 维护 `/etc/logrotate.d/rspanel-nginx`（daily、compress、保留 14 份）
 - [x] 站点日志通过日志中心按站点/类型查询
-- [x] 站点管理页面（创建/列表/删除/缺失依赖安装引导）；证书导航入口页面
+- [x] 站点管理页面（创建/列表/删除/缺失依赖安装引导；编辑/重新应用/状态/版本/回滚、证书选择、站点选项）；证书页面（上传/列表/删除/自动续期）
 
 ## 4. 数据库
 
@@ -153,7 +157,7 @@
 ## 14. 打包、安装与工程基础（工程交付）
 
 - [x] 19 个 Rust workspace crate 与依赖边界；三后端迁移 SQL（SQLite 已实测，PG/MySQL schema 就绪）
-- [x] OpenAPI 3.1 导出（`docs/api/openapi.json`，当前 104 条路径）与前端生成物漂移检查
+- [x] OpenAPI 3.1 导出（`docs/api/openapi.json`，当前 110 条路径）与前端生成物漂移检查
 - [x] React + TypeScript + Vite SPA，内嵌于 `rspanel-server`，SPA fallback 与静态缓存头
 - [x] systemd 单元、`rspanel` 系统用户/组（sysusers）、tmpfiles（含 `/var/log/rspanel`）、配置模板
 - [x] deb/rpm/pacman 打包脚本；本机 Debian arm64 `.deb` 安装/升级、systemd 启动、组件安装、日志中心与接口冒烟验证
@@ -162,4 +166,4 @@
 
 ## 说明
 
-- 未实现能力（如 SSE 实时日志流、站点 PATCH/回滚、ACME 证书、数据库纳管、Compose/应用部署、WASM 插件、系统工具箱、多机 M7/M8 等）不在本文件宣称；请按 [roadmap.md](roadmap.md) 的成熟产品功能分解总览与 N1–N4 任务推进，验收通过后移入本文件。
+- 未实现能力（如 ACME HTTP-01 签发续期、数据库纳管、Compose/应用部署、WASM 插件、系统工具箱、多机 M7/M8 等）不在本文件宣称；请按 [roadmap.md](roadmap.md) 的成熟产品功能分解总览与 N1–N4 任务推进，验收通过后移入本文件。

@@ -412,6 +412,8 @@ fn mutating_method(m: &str) -> bool {
             | "terminal.close"
             | "sites.apply"
             | "sites.remove"
+            | "sites.cert_upload"
+            | "sites.cert_delete"
             | "containers.action"
             | "containers.pull"
             | "components.install"
@@ -538,6 +540,17 @@ fn sec_err(e: rspanel_security::SecurityError) -> (i32, String, String) {
         E::ApplyFailedRolledBack(m) => (-32000, "apply_failed_rolled_back".into(), m),
         E::ReloadFailed(m) => (-32000, "reload_failed".into(), m),
         E::Command(m) => (-32000, "operation_failed".into(), m),
+        E::Io(e) => (-32000, "operation_failed".into(), e.to_string()),
+    }
+}
+
+fn sites_err(e: rspanel_sites::SitesError) -> (i32, String, String) {
+    use rspanel_sites::SitesError as E;
+    match e {
+        E::DependencyMissing(m) => (-32012, "dependency_missing".into(), m),
+        E::Validation(m) => (-32602, "invalid_argument".into(), m),
+        E::ConfigTest(m) => (-32010, "config_validation_failed".into(), m),
+        E::ApplyFailedRolledBack(m) => (-32000, "apply_failed_rolled_back".into(), m),
         E::Io(e) => (-32000, "operation_failed".into(), e.to_string()),
     }
 }
@@ -932,30 +945,69 @@ async fn dispatch_inner(state: &SharedState, method: &str, params: Value) -> Rpc
             let spec: rspanel_sites::SiteSpec =
                 serde_json::from_value(params.get("site").cloned().unwrap_or(Value::Null))
                     .map_err(|e| invalid(e.to_string()))?;
+            let version = params.get("version").and_then(Value::as_i64).unwrap_or(0);
             let dir = sites_managed_dir(state);
-            let res = match rspanel_sites::apply(&spec, &dir, true) {
-                Ok(r) => {
-                    ensure_nginx_logrotate();
-                    r
-                }
-                Err(rspanel_sites::SitesError::DependencyMissing(m)) => {
-                    return Err((-32012, "dependency_missing".into(), m));
-                }
-                Err(rspanel_sites::SitesError::Validation(m)) => {
-                    return Err((-32602, "invalid_argument".into(), m));
-                }
-                Err(rspanel_sites::SitesError::ConfigTest(m)) => {
-                    return Err((-32010, "config_validation_failed".into(), m));
-                }
-                Err(rspanel_sites::SitesError::Io(e)) => return Err(internal(e.to_string())),
-            };
+            let backup_dir = state.config.sites.backup_dir.clone();
+            let cert_dir = state.config.sites.cert_dir.clone();
+            let res = rspanel_sites::apply_versioned(
+                &spec,
+                &dir,
+                true,
+                Some(std::path::Path::new(&backup_dir)),
+                &cert_dir,
+                version,
+            )
+            .map_err(sites_err)?;
+            ensure_nginx_logrotate();
             Ok(serde_json::to_value(res).map_err(|e| internal(e.to_string()))?)
+        }
+        "sites.status" => {
+            let dir = sites_managed_dir(state);
+            let names: Vec<String> = params
+                .get("names")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let items: Vec<rspanel_sites::SiteStatusInfo> = names
+                .iter()
+                .map(|n| rspanel_sites::status(n, &dir))
+                .collect();
+            Ok(json!({ "items": items }))
         }
         "sites.remove" => {
             let name = str_param(&params, "name")?;
-            rspanel_sites::remove_site(name, &sites_managed_dir(state))
-                .map_err(|e| (-32000, "operation_failed".into(), e.to_string()))?;
+            rspanel_sites::remove_site(name, &sites_managed_dir(state)).map_err(sites_err)?;
             Ok(json!({ "name": name, "ok": true }))
+        }
+        "sites.cert_upload" => {
+            let cert_id = str_param(&params, "cert_id")?.to_string();
+            let cert_pem = str_param(&params, "cert_pem")?.to_string();
+            let key_pem = str_param(&params, "key_pem")?.to_string();
+            let cert_dir = state.config.sites.cert_dir.clone();
+            let info = tokio::task::spawn_blocking(move || {
+                rspanel_sites::upload_certificate(&cert_dir, &cert_id, &cert_pem, &key_pem)
+            })
+            .await
+            .map_err(|e| internal(format!("certificate upload task failed: {e}")))?
+            .map_err(sites_err)?;
+            Ok(serde_json::to_value(info).map_err(|e| internal(e.to_string()))?)
+        }
+        "sites.cert_delete" => {
+            let cert_id = str_param(&params, "cert_id")?.to_string();
+            let cert_dir = state.config.sites.cert_dir.clone();
+            let cert_id_for_task = cert_id.clone();
+            tokio::task::spawn_blocking(move || {
+                rspanel_sites::delete_certificate(&cert_dir, &cert_id_for_task)
+            })
+            .await
+            .map_err(|e| internal(format!("certificate delete task failed: {e}")))?
+            .map_err(sites_err)?;
+            Ok(json!({ "cert_id": cert_id, "ok": true }))
         }
         "databases.capabilities" => Ok(json!({ "engines": rspanel_database::capabilities() })),
         "databases.test_connection" => {

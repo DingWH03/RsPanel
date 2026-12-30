@@ -448,6 +448,18 @@ pub struct SiteDto {
     pub root_path: Option<String>,
     pub upstream: Option<String>,
     pub ssl_enabled: bool,
+    #[serde(default)]
+    pub certificate_id: Option<String>,
+    #[serde(default)]
+    pub options: Value,
+    #[serde(default)]
+    pub config_hash: Option<String>,
+    #[serde(default)]
+    pub observed_hash: Option<String>,
+    #[serde(default)]
+    pub drift: bool,
+    #[serde(default)]
+    pub desired_version: i64,
     pub status: String,
     pub last_error: Option<String>,
     pub created_at: i64,
@@ -469,7 +481,69 @@ pub struct CreateSiteRequest {
     pub upstream: Option<String>,
     #[serde(default)]
     pub ssl_enabled: bool,
+    #[serde(default)]
+    pub certificate_id: Option<String>,
+    #[serde(default)]
+    pub options: Option<Value>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct UpdateSiteRequest {
+    pub kind: Option<String>,
+    pub domains: Option<Vec<String>>,
+    pub listen_port: Option<u16>,
+    pub root_path: Option<String>,
+    pub upstream: Option<String>,
+    pub ssl_enabled: Option<bool>,
+    pub certificate_id: Option<String>,
+    pub options: Option<Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct SiteVersionDto {
+    pub id: String,
+    pub site_id: String,
+    pub version: i64,
+    pub config_hash: String,
+    pub action: String,
+    pub created_by: Option<String>,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct CertificateDto {
+    pub id: String,
+    pub host_id: String,
+    pub name: String,
+    pub domains: Vec<String>,
+    pub source: String,
+    pub issuer: Option<String>,
+    pub not_before: Option<i64>,
+    pub not_after: Option<i64>,
+    pub auto_renew: bool,
+    pub status: String,
+    #[serde(default)]
+    pub fingerprint: Option<String>,
+    pub has_private_key: bool,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct CreateCertificateRequest {
+    #[serde(default = "default_host")]
+    pub host_id: String,
+    pub name: String,
+    pub cert_pem: String,
+    pub key_pem: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct UpdateCertificateRequest {
+    pub name: Option<String>,
+    pub auto_renew: Option<bool>,
+}
+
 fn default_port() -> u16 {
     80
 }
@@ -940,9 +1014,15 @@ pub fn openapi_document() -> Value {
             "/api/v1/hosts/{host_id}/access-events/stats": {"get": op("Access event totals, failures by day and kind counts", "logs:read")},
             "/api/v1/hosts/{host_id}/logs/stream": {"get": op("SSE streaming log follow (panel/services/sites/containers)", "logs:read")},
             "/api/v1/hosts/{host_id}/ssh-sessions": {"get": op("List active SSH sessions (who -u)", "logs:read")},
-            "/api/v1/sites": {"get": op("List sites", "sites:read"), "post": post("Create/apply site", "sites:manage")},
-            "/api/v1/sites/{id}": {"delete": post("Delete site and rendered config", "sites:manage")},
+            "/api/v1/sites": {"get": op("List sites with certificate/version/drift summary", "sites:read"), "post": post("Create/apply site", "sites:manage")},
+            "/api/v1/sites/{id}": {"get": op("Get site details and versions", "sites:read"), "patch": post("Update site spec and re-apply", "sites:manage"), "delete": post("Delete site and rendered config", "sites:manage")},
+            "/api/v1/sites/{id}/reapply": {"post": post("Re-apply current desired site spec", "sites:manage")},
+            "/api/v1/sites/{id}/status": {"get": op("Check site drift against agent observed config hash", "sites:read")},
+            "/api/v1/sites/{id}/versions": {"get": op("List site config versions", "sites:read")},
+            "/api/v1/sites/{id}/rollback": {"post": post("Rollback site to a previous config version", "sites:manage")},
             "/api/v1/sites/{id}/logs": {"get": op("Query fixed-path site access/error logs", "logs:read")},
+            "/api/v1/certificates": {"get": op("List uploaded/ACME certificates", "sites:read"), "post": post("Upload certificate and private key", "sites:manage")},
+            "/api/v1/certificates/{id}": {"patch": post("Update certificate name/auto-renew", "sites:manage"), "delete": post("Delete certificate and files", "sites:manage")},
             "/api/v1/database-instances": {"get": op("List discovered DB capabilities/instances", "databases:read")},
             "/api/v1/database-instances/test-connection": {"post": post("Test TCP connectivity to a database endpoint", "databases:read")},
             "/api/v1/hosts/{host_id}/components": {"get": op("Detect optional components (nginx/docker/fail2ban) and service state", "host:read")},

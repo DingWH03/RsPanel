@@ -766,6 +766,99 @@
         "x-required-permission": "authenticated"
       }
     },
+    "/api/v1/certificates": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List uploaded/ACME certificates",
+        "x-required-permission": "sites:read"
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Upload certificate and private key",
+        "x-required-permission": "sites:manage"
+      }
+    },
+    "/api/v1/certificates/{id}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Delete certificate and files",
+        "x-required-permission": "sites:manage"
+      },
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update certificate name/auto-renew",
+        "x-required-permission": "sites:manage"
+      }
+    },
     "/api/v1/containers": {
       "get": {
         "responses": {
@@ -2214,7 +2307,7 @@
             "bearerAuth": []
           }
         ],
-        "summary": "List sites",
+        "summary": "List sites with certificate/version/drift summary",
         "x-required-permission": "sites:read"
       },
       "post": {
@@ -2264,6 +2357,49 @@
         ],
         "summary": "Delete site and rendered config",
         "x-required-permission": "sites:manage"
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get site details and versions",
+        "x-required-permission": "sites:read"
+      },
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update site spec and re-apply",
+        "x-required-permission": "sites:manage"
       }
     },
     "/api/v1/sites/{id}/logs": {
@@ -2286,6 +2422,100 @@
         ],
         "summary": "Query fixed-path site access/error logs",
         "x-required-permission": "logs:read"
+      }
+    },
+    "/api/v1/sites/{id}/reapply": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Re-apply current desired site spec",
+        "x-required-permission": "sites:manage"
+      }
+    },
+    "/api/v1/sites/{id}/rollback": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Rollback site to a previous config version",
+        "x-required-permission": "sites:manage"
+      }
+    },
+    "/api/v1/sites/{id}/status": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Check site drift against agent observed config hash",
+        "x-required-permission": "sites:read"
+      }
+    },
+    "/api/v1/sites/{id}/versions": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List site config versions",
+        "x-required-permission": "sites:read"
       }
     },
     "/api/v1/system/backup/export": {

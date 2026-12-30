@@ -389,9 +389,27 @@ async fn main() {
         )
         .route(
             "/api/v1/sites/{id}",
-            axum::routing::delete(handlers::sites_delete),
+            get(handlers::sites_get)
+                .patch(handlers::sites_update)
+                .delete(handlers::sites_delete),
+        )
+        .route("/api/v1/sites/{id}/reapply", post(handlers::sites_reapply))
+        .route("/api/v1/sites/{id}/status", get(handlers::sites_status))
+        .route("/api/v1/sites/{id}/versions", get(handlers::sites_versions))
+        .route(
+            "/api/v1/sites/{id}/rollback",
+            post(handlers::sites_rollback),
         )
         .route("/api/v1/sites/{id}/logs", get(handlers::site_logs))
+        .route(
+            "/api/v1/certificates",
+            get(handlers::certificates_list).post(handlers::certificates_create),
+        )
+        .route(
+            "/api/v1/certificates/{id}",
+            axum::routing::patch(handlers::certificates_update)
+                .delete(handlers::certificates_delete),
+        )
         .route("/api/v1/database-instances", get(handlers::databases_list))
         .route(
             "/api/v1/database-instances/test-connection",

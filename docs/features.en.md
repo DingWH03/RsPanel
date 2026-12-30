@@ -34,12 +34,16 @@ This file records **implemented and locally verified** user-facing capabilities.
 ## 3. Sites & Reverse Proxy
 - [x] Nginx/OpenResty detection/version, controlled component install (`components.install` nginx) with `nginx -t`
 - [x] Managed site config dir (default distro `conf.d`, `rspanel-` prefix, overridable via `agent.toml`)
-- [x] Static/reverse-proxy site create/list/delete with domain/port/upstream/root validation and injection guards
-- [x] Config render/write, `nginx -t`, reload (cleanup on failure), site metadata registration and audit
+- [x] Static/reverse-proxy site create/list/detail/update/delete with domain/port/upstream/root validation and injection guards; controlled options (`client_max_body_size`/`proxy_read_timeout`/`gzip`/`hsts`/`spa_fallback`)
+- [x] Site lifecycle: `PATCH` update creates new version, `reapply`, config backups under `/var/lib/rspanel/agent/sites/backups/<site>/<ts>-v<n>/`, version list and rollback (recorded as new version)
+- [x] Drift detection: status API asks Agent for observed config hash vs desired hash, reports `synced`/`drifted`/`missing` and updates UI
+- [x] Render (HTTP→HTTPS redirect, ACME challenge path, SSL cert paths, TLS protocols), `nginx -t`, reload; validation/reload failure restores previous config; metadata/status/versions/audit
+- [x] Certificate management: upload PEM chain+key (size limits, `openssl` SAN/CN/issuer/dates/fingerprint parsing, cert-key public key match), list/rename/auto-renew/delete; private key written by Agent only (`0600`), never echoed by API/audit
+- [x] Site certificate binding: SSL sites require certificate covering site domains (single-label wildcard supported); in-use certificate deletion blocked; status valid/expiring/expired by expiry
 - [x] Fixed managed site log paths `/var/log/nginx/rspanel-<site>-{access,error}.log` (OpenResty equivalent)
 - [x] Agent-managed `/etc/logrotate.d/rspanel-nginx` (daily, compress, 14 rotations)
 - [x] Site logs queryable in Log Center by site and kind
-- [x] Sites page (create/list/delete/missing-dependency install prompt); Certificates navigation placeholder
+- [x] Sites page (create/list/delete/missing-dependency install prompt; edit/reapply/status/versions/rollback, certificate select, options); Certificates page upload/list/delete/auto-renew
 
 ## 4. Databases
 - [x] MySQL/MariaDB, PostgreSQL, Redis capability detection (installed/version/client/service)
@@ -139,7 +143,7 @@ This file records **implemented and locally verified** user-facing capabilities.
 
 ## 14. Packaging, Installation & Engineering Foundation
 - [x] 19-crate Rust workspace and dependency boundaries; three-backend migration SQL (SQLite verified, PG/MySQL schema ready)
-- [x] OpenAPI 3.1 export (`docs/api/openapi.json`, 104 paths) and frontend generation drift check
+- [x] OpenAPI 3.1 export (`docs/api/openapi.json`, 110 paths) and frontend generation drift check
 - [x] React + TypeScript + Vite SPA embedded in `rspanel-server`, SPA fallback and static cache headers
 - [x] systemd units, `rspanel` system user/group (sysusers), tmpfiles (including `/var/log/rspanel`), config templates
 - [x] deb/rpm/pacman packaging scripts; local Debian arm64 `.deb` install/upgrade, systemd startup, component install, log center and API smoke verification
@@ -147,4 +151,4 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Local quality gates: cargo fmt/clippy/test, frontend lint/typecheck/test/build, OpenAPI generation check, docs link check, version consistency check
 
 ## Notes
-Unimplemented capabilities ( SSE live log tail, site PATCH/rollback, ACME certificates, database management, Compose/app deployment, WASM plugins, system toolbox, multi-host M7/M8, etc.) are tracked in [roadmap.md](roadmap.md) under the same feature domains and N1–N4 tasks, and move here only after acceptance.
+Unimplemented capabilities ( ACME HTTP-01 issuance/renewal, database management, Compose/app deployment, WASM plugins, system toolbox, multi-host M7/M8, etc.) are tracked in [roadmap.md](roadmap.md) under the same feature domains and N1–N4 tasks, and move here only after acceptance.
