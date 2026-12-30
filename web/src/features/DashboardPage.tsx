@@ -28,10 +28,33 @@ interface Overview {
 
 interface Health { host_id: string; status: string; agent_version?: string; protocol_version?: string; boot_id?: string }
 
+interface HistoryPoint { ts: number; value: number }
+interface HistorySeries { metric: string; unit: string; points: HistoryPoint[] }
+
+function Sparkline({ points }: { points: HistoryPoint[] }) {
+  if (points.length === 0) return <div className="muted">-</div>;
+  const values = points.map((p) => p.value);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min || 1;
+  const width = 260;
+  const height = 56;
+  const step = width / Math.max(1, points.length - 1);
+  const coords = points
+    .map((p, i) => `${(i * step).toFixed(1)},${(height - ((p.value - min) / span) * (height - 4) - 2).toFixed(1)}`)
+    .join(' ');
+  return (
+    <svg className="sparkline" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label="history sparkline">
+      <polyline points={coords} fill="none" stroke="var(--primary)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
 export function DashboardPage() {
   const { t } = useApp();
   const [data, setData] = useState<Overview | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
+  const [history, setHistory] = useState<HistorySeries[]>([]);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
 
@@ -52,11 +75,26 @@ export function DashboardPage() {
     }
   }, []);
 
+  const loadHistory = useCallback(async () => {
+    try {
+      const to = Date.now();
+      const data = await api<HistorySeries[]>(`/hosts/local/metrics?from=${to - 3_600_000}&to=${to}`);
+      setHistory(data);
+    } catch {
+      // history is supplementary; ignore fetch failure
+    }
+  }, []);
+
   useEffect(() => {
     void load();
+    void loadHistory();
     const timer = window.setInterval(() => void load(), 5000);
-    return () => window.clearInterval(timer);
-  }, [load]);
+    const historyTimer = window.setInterval(() => void loadHistory(), 10000);
+    return () => {
+      window.clearInterval(timer);
+      window.clearInterval(historyTimer);
+    };
+  }, [load, loadHistory]);
 
   const memPct = data ? (data.mem_used_bytes / Math.max(1, data.mem_total_bytes)) * 100 : 0;
 
@@ -100,6 +138,25 @@ export function DashboardPage() {
               <div className="muted">{data.process_count} processes · {formatTs(data.timestamp_ms)}</div>
             </div>
           </div>
+          <Card title={t('dashboard.history')}>
+            {history.length === 0 ? <div className="muted">{t('dashboard.historyEmpty')}</div> : (
+              <div className="sparkline-grid">
+                {history.map((series) => {
+                  const last = series.points[series.points.length - 1]?.value ?? 0;
+                  const label = series.metric === 'cpu.usage_pct' ? t('dashboard.cpu')
+                    : series.metric === 'mem.used_bytes' ? t('dashboard.mem')
+                    : series.metric === 'load.1m' ? t('dashboard.load') : series.metric;
+                  return (
+                    <div className="sparkline-card" key={series.metric}>
+                      <div className="sparkline-head"><span>{label}</span><strong>{series.unit === 'bytes' ? formatBytes(last) : `${last.toFixed(1)}${series.unit}`}</strong></div>
+                      <Sparkline points={series.points} />
+                      <div className="muted small">{series.points.length} points</div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
           <Card title={t('common.host')}>
             <div className="kv">
               <span>{t('dashboard.host')}</span><strong>{data.hostname}</strong>

@@ -34,7 +34,7 @@
 
 | 大功能（参照成熟产品） | 已实现小特性 | 未实现小特性 → 任务 / 迭代 |
 |----------------------|--------------|------------------------------|
-| 面板总览与主机监控 | 仪表盘静态信息、`/proc` 实时指标、短时内存历史、主机/健康 API、进程列表/结束确认、systemd 服务操作/日志 | 指标持久化 rollup/降采样/保留、SSE 实时指标与历史曲线 → ISSUE-008（N2-3）；进程/服务分页与注入测试收尾 → ISSUE-009 |
+| 面板总览与主机监控 | 仪表盘静态信息、`/proc` 实时指标、短时内存历史、服务器 1m/5m 指标持久化/降采样/保留、`host.metrics` SSE、SVG 历史曲线、主机/健康 API、进程列表/结束确认、systemd 服务操作/日志 | 进程/服务分页与注入测试/基准收尾 → ISSUE-009；开销/准确度基准记录见 ISSUE-025 |
 | 终端与文件 | PTY+UDS 帧+WS 桥接、xterm.js 页面、文件列表/读写/ETag/原子写/上传下载/mkdir/rename/remove/chmod、tar.gz 基础库、文件页面 | 终端超时/并发上限/Origin 校验/E2E → ISSUE-010（N3-1）；大文件流式上传下载/归档 UI/路径安全强化 → ISSUE-011（N3-1） |
 | 网站与反向代理/证书 | Nginx/OpenResty 探测/安装引导、站点静态/反代创建/列表/删除、`nginx -t`/reload、固定日志路径+logrotate、日志中心站点 Tab、证书入口 | 站点 PATCH/reapply、配置备份/版本/回滚/健康检查/漂移、扩展选项 → ISSUE-014（N3-2）；证书上传/解析/绑定、ACME HTTP-01 签发/续期/到期告警 → ISSUE-015（N3-2）；DNS-01/证书导出/WAF/重定向/缓存等 → v0.2+ |
 | 数据库 | 引擎能力探测、TCP 连通性测试、数据库页面 | 安装/纳管/启停/库/用户/授权/密码重置/凭据揭示审计/三发行版验证 → ISSUE-016（N3-3）；备份恢复/phpMyAdmin/pgAdmin/慢查询/远程纳管/Redis ACL → v0.2+ |
@@ -87,7 +87,7 @@
 
 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
 |----|------|--------|------|------|----------|
-| ISSUE-008 | 主机信息、指标采集与历史存储 | P1 | in-progress | host-monitoring | `/proc` 等采集、首采样处理、SSE 推送、rollup 持久化与清理、查询降采样；开销与准确度验证 |
+| ISSUE-008 | 主机信息、指标采集与历史存储 | P1 | review | host-monitoring | `/proc` 采集、SSE 推送、rollup 持久化与清理、查询降采样已实现并含 UT/IT；剩余开销/准确度基准记录 |
 | ISSUE-009 | 进程与 systemd 服务管理 | P1 | review | host-monitoring | 进程分页/排序/结束确认；服务列表/启停/日志；参数校验与命令注入测试；审计；前端页面 |
 | ISSUE-010 | Web 终端（PTY + WS） | P1 | in-progress | terminal-files | 终端会话创建/WS 双向/resize/关闭与 xterm.js 页面已实现；超时/并发上限/Origin 校验/端到端测试待完成 |
 | ISSUE-011 | 文件管理与流式传输 | P1 | in-progress | terminal-files | 路径安全（openat2/cap-std 策略）、列表/读写/原子写冲突/上传下载/重命名删除/归档/权限；攻击用例测试；前端页面 |
@@ -140,7 +140,7 @@
 |------|----|------|--------|------|------|----------|
 | N2-1 | ISSUE-005 | 认证与账户安全收尾 | P1 | review | users-rbac/frontend | 已实现并含 UT/IT：API Token、登录限速/锁定、密码修改、个人资料、会话管理、TOTP+恢复码（加密存储、启用/关闭、登录校验/防重放/恢复码一次性）、审计；前端个人资料页 TOTP/Token/会话/密码/资料管理 |
 | N2-2 | ISSUE-036 | 日志中心与连接监视增强 | P1 | todo | logging/security/frontend | 面板/服务/站点/容器日志实时跟随（SSE/WS、限速/断连清理）；Compose Stack 日志；站点/面板日志归档清理联动；当前 SSH 活跃会话/断开事件与登录失败统计；日志中心筛选/导出；测试 |
-| N2-3 | ISSUE-008 | 主机指标持久化与实时推送 | P1 | in-progress | host-monitoring/storage/frontend | 1s/5m rollup 入库、保留清理、降采样查询、SSE 实时指标（`host.metrics`）与仪表盘历史曲线；开销/准确度验证 |
+| N2-3 | ISSUE-008 | 主机指标持久化与实时推送 | P1 | review | host-monitoring/storage/frontend | 已实现并含 UT/IT：5s 采集写入 1m/5m rollup（CPU/内存/负载/磁盘按挂载点）、保留清理、from/to/metric/step 降采样查询、SSE `host.metrics` 广播、仪表盘 SVG 历史曲线、Agent 短时历史回退 |
 | N2-4 | ISSUE-018 | 告警规则评估与通知通道 | P1 | in-progress | audit-alerts/frontend | metric/event/cert_expiry/agent_offline 规则后台评估、持续窗口、冷却/恢复/去重、告警事件 SSE、SMTP/Webhook（HMAC/重试/SSRF 防护）、测试发送与事件/投递页面 |
 | N2-5 | ISSUE-017 | 防火墙、SSH 加固确认窗口、fail2ban 与基线 | P1 | in-progress | security-firewall/frontend | UFW/firewalld 规则增删改/启停/apply/回滚；SSH 白名单配置+持久化确认窗口自动回滚；fail2ban jail 管理；基线修复；审计/测试 |
 

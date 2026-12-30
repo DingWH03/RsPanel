@@ -110,14 +110,107 @@ pub async fn host_health(
     }
 }
 
+#[derive(Debug, Deserialize, Default)]
+pub struct MetricsQuery {
+    pub from: Option<i64>,
+    pub to: Option<i64>,
+    pub step: Option<u32>,
+    pub metric: Option<String>,
+}
+
+fn metric_unit(metric: &str) -> &'static str {
+    match metric {
+        "cpu.usage_pct" => "%",
+        "mem.used_bytes" | "disk.used_bytes" | "mem.total_bytes" | "mem.available_bytes" => "bytes",
+        _ => "",
+    }
+}
+
 pub async fn host_metrics(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     Path(host_id): Path<String>,
+    Query(q): Query<MetricsQuery>,
 ) -> Result<Json<Vec<MetricSeries>>, ApiError> {
     let auth = authenticate(&state, &headers).await?;
     require_perm(&auth, "host:read")?;
     ensure_local(&host_id)?;
+    let now = now_ms();
+    let to = q.to.unwrap_or(now);
+    let from = q.from.unwrap_or(to - 3_600_000);
+    let range = (to - from).max(0);
+    let bucket_ms = match q.step {
+        Some(step) => {
+            if step as i64 * 1000 >= 300_000 {
+                300_000
+            } else {
+                60_000
+            }
+        }
+        None => {
+            if range > 24 * 3_600_000 {
+                300_000
+            } else {
+                60_000
+            }
+        }
+    };
+    let metrics: Vec<String> = match &q.metric {
+        Some(m) => vec![m.clone()],
+        None => vec![
+            "cpu.usage_pct".into(),
+            "mem.used_bytes".into(),
+            "load.1m".into(),
+        ],
+    };
+    let mut series = Vec::new();
+    for metric in &metrics {
+        if metric == "disk.used_bytes" {
+            let rows = state
+                .store
+                .query_metric_rollups(&host_id, metric, bucket_ms, from, to, 5000)
+                .await
+                .map_err(db_err)?;
+            let mut by_dim: std::collections::BTreeMap<String, Vec<MetricPoint>> =
+                std::collections::BTreeMap::new();
+            for row in rows {
+                by_dim.entry(row.dimension).or_default().push(MetricPoint {
+                    ts: row.ts,
+                    value: row.avg,
+                });
+            }
+            for (dim, points) in by_dim {
+                series.push(MetricSeries {
+                    metric: format!("{metric}:{dim}"),
+                    unit: metric_unit(metric).into(),
+                    points,
+                });
+            }
+            continue;
+        }
+        let rows = state
+            .store
+            .query_metric_rollups(&host_id, metric, bucket_ms, from, to, 5000)
+            .await
+            .map_err(db_err)?;
+        if !rows.is_empty() {
+            series.push(MetricSeries {
+                metric: metric.clone(),
+                unit: metric_unit(metric).into(),
+                points: rows
+                    .into_iter()
+                    .map(|r| MetricPoint {
+                        ts: r.ts,
+                        value: r.avg,
+                    })
+                    .collect(),
+            });
+        }
+    }
+    if !series.is_empty() {
+        return Ok(Json(series));
+    }
+    // Fallback to short-lived in-agent history when no rollups are stored yet.
     let value = agent_call(&state, "host.metrics.range", json!({})).await?;
     let snaps: Vec<HostOverview> = value
         .get("snapshots")
@@ -158,6 +251,75 @@ pub async fn host_metrics(
             points: load,
         },
     ]))
+}
+
+/// Periodically persist host metrics into 1m/5m rollups and broadcast realtime SSE events.
+pub async fn run_metrics_collector(state: Arc<AppState>) {
+    let mut interval = tokio::time::interval(Duration::from_secs(5));
+    loop {
+        interval.tick().await;
+        let Ok(value) = state.agent.call("host.metrics.snapshot", json!({})).await else {
+            continue;
+        };
+        let Ok(overview) = serde_json::from_value::<HostOverview>(value.clone()) else {
+            continue;
+        };
+        let ts = now_ms();
+        let metrics: Vec<(&str, String, f64)> = vec![
+            ("cpu.usage_pct", String::new(), overview.cpu_usage_pct),
+            (
+                "mem.used_bytes",
+                String::new(),
+                overview.mem_used_bytes as f64,
+            ),
+            ("load.1m", String::new(), overview.load.one),
+        ];
+        for (metric, dim, val) in metrics {
+            for bucket in [60_000i64, 300_000i64] {
+                let bucket_ts = ts - ts.rem_euclid(bucket);
+                let _ = state
+                    .store
+                    .record_metric_rollup(&overview.host_id, metric, &dim, bucket, bucket_ts, val)
+                    .await;
+            }
+        }
+        for disk in &overview.disks {
+            for bucket in [60_000i64, 300_000i64] {
+                let bucket_ts = ts - ts.rem_euclid(bucket);
+                let _ = state
+                    .store
+                    .record_metric_rollup(
+                        &overview.host_id,
+                        "disk.used_bytes",
+                        &disk.mount,
+                        bucket,
+                        bucket_ts,
+                        disk.used_bytes as f64,
+                    )
+                    .await;
+            }
+        }
+        let _ = state
+            .store
+            .update_host_status(
+                &overview.host_id,
+                "online",
+                Some(&json!({
+                    "hostname": overview.hostname,
+                    "os": overview.os,
+                    "arch": overview.arch
+                })),
+                None,
+                ts,
+            )
+            .await;
+        state.events.publish(EventEnvelope {
+            topic: "host".into(),
+            event_type: "host.metrics".into(),
+            ts,
+            payload: value,
+        });
+    }
 }
 
 #[derive(Debug, Deserialize, Default)]

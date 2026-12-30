@@ -167,6 +167,7 @@ async fn main() {
         login_limiter: std::sync::Mutex::new(HashMap::new()),
     });
     jobs::spawn(state.clone());
+    tokio::spawn(handlers::run_metrics_collector(state.clone()));
 
     // Background retention pruning (SQL minimal logs + panel log archives).
     {

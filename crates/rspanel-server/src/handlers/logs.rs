@@ -265,6 +265,7 @@ pub struct CleanupStats {
     pub job_logs: u64,
     pub jobs: u64,
     pub access_events: u64,
+    pub metric_rollups: u64,
 }
 
 pub async fn run_sql_retention(state: &AppState) -> Result<CleanupStats, ApiError> {
@@ -291,11 +292,22 @@ pub async fn run_sql_retention(state: &AppState) -> Result<CleanupStats, ApiErro
         .prune_access_events_before(now - ret.access_event_days as i64 * day)
         .await
         .map_err(db_err)?;
+    let metric_1m = state
+        .store
+        .prune_metric_rollups_before(60_000, now - ret.metric_1m_days as i64 * day)
+        .await
+        .map_err(db_err)?;
+    let metric_5m = state
+        .store
+        .prune_metric_rollups_before(300_000, now - ret.metric_5m_days as i64 * day)
+        .await
+        .map_err(db_err)?;
     Ok(CleanupStats {
         audit_logs: audit,
         job_logs,
         jobs,
         access_events,
+        metric_rollups: metric_1m + metric_5m,
     })
 }
 
@@ -303,12 +315,19 @@ pub async fn run_sql_retention(state: &AppState) -> Result<CleanupStats, ApiErro
 pub async fn run_retention_cleanup(state: &AppState) {
     match run_sql_retention(state).await {
         Ok(stats) => {
-            if stats.audit_logs + stats.job_logs + stats.jobs + stats.access_events > 0 {
+            if stats.audit_logs
+                + stats.job_logs
+                + stats.jobs
+                + stats.access_events
+                + stats.metric_rollups
+                > 0
+            {
                 tracing::info!(
                     audit_logs = stats.audit_logs,
                     job_logs = stats.job_logs,
                     jobs = stats.jobs,
                     access_events = stats.access_events,
+                    metric_rollups = stats.metric_rollups,
                     "retention cleanup completed"
                 );
             }

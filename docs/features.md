@@ -9,6 +9,10 @@
 - [x] 登录后仪表盘：主机名、OS、内核、架构、运行时间、CPU 核/型号
 - [x] `/proc` 实时指标：CPU 使用率、负载 1/5/15m、内存/交换、磁盘容量/使用率、网络接口/速率、进程数
 - [x] Agent 侧短时指标历史 + 指标区间 API；仪表盘 5 秒轮询刷新
+- [x] Server 指标持久化：后台每 5 秒采集快照写入 `metric_rollups` 的 1m/5m 桶（cpu.usage_pct、mem.used_bytes、load.1m、disk.used_bytes 按挂载点），记录 count/avg/min/max/last
+- [x] 指标历史查询 API 支持 `from`/`to`/`metric`/`step`（1h 内默认 1m，>24h 默认 5m 桶，最多 5000 点），无持久数据时回退 Agent 短时历史
+- [x] 指标保留清理：1m 桶按 `metric_1m_days`、5m 桶按 `metric_5m_days` 在后台保留任务中删除
+- [x] SSE `host` 主题广播 `host.metrics` 实时快照；仪表盘展示最近 1 小时 CPU/内存/负载 SVG 历史曲线
 - [x] 主机列表/健康状态/在线离线展示（`/hosts`、`/hosts/local/health`、`/hosts/local/overview`）
 - [x] 进程列表（排序/过滤/限制）与结束进程（TERM/KILL，确认参数 + 审计）
 - [x] systemd 服务列表、start/stop/restart/reload/enable/disable 操作（Job + 审计），服务日志尾部

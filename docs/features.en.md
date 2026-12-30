@@ -8,6 +8,10 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Dashboard: hostname, OS, kernel, arch, uptime, CPU model/count
 - [x] `/proc` live metrics: CPU usage, load 1/5/15m, memory/swap, disk usage, network interfaces/rates, process count
 - [x] Short in-agent metric history + metric range API; dashboard 5s refresh
+- [x] Server metric persistence: background collector every 5s writes 1m/5m buckets to `metric_rollups` (cpu.usage_pct, mem.used_bytes, load.1m, disk.used_bytes by mount), tracking count/avg/min/max/last
+- [x] Metrics history API supports `from`/`to`/`metric`/`step` (1m bucket within 1h, 5m bucket for >24h, max 5000 points); falls back to short in-agent history when no rollups exist
+- [x] Metric retention cleanup: 1m buckets by `metric_1m_days`, 5m buckets by `metric_5m_days` in background retention task
+- [x] SSE `host` topic broadcasts `host.metrics` realtime snapshots; dashboard renders last-hour CPU/memory/load SVG sparklines
 - [x] Host list/health/online-offline status (`/hosts`, `/hosts/local/health`, `/hosts/local/overview`)
 - [x] Process list (sort/filter/limit) and kill process (TERM/KILL, confirmation + audit)
 - [x] systemd service list and start/stop/restart/reload/enable/disable (Job + audit), service log tail

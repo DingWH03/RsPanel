@@ -154,6 +154,19 @@ pub struct AccessEventRow {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MetricRollupRow {
+    pub metric: String,
+    pub dimension: String,
+    pub bucket_ms: i64,
+    pub ts: i64,
+    pub count: i64,
+    pub avg: f64,
+    pub min: f64,
+    pub max: f64,
+    pub last: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JobRow {
     pub id: String,
     pub host_id: String,
@@ -1250,6 +1263,107 @@ impl Store {
         Ok(res.rows_affected())
     }
 
+    // ---- metric rollups ----
+    pub async fn record_metric_rollup(
+        &self,
+        host_id: &str,
+        metric: &str,
+        dimension: &str,
+        bucket_ms: i64,
+        ts: i64,
+        value: f64,
+    ) -> Result<()> {
+        let row = sqlx::query("SELECT count, avg, min, max FROM metric_rollups WHERE host_id = ? AND metric = ? AND dimension = ? AND bucket_ms = ? AND ts = ?")
+            .bind(host_id)
+            .bind(metric)
+            .bind(dimension)
+            .bind(bucket_ms)
+            .bind(ts)
+            .fetch_optional(&self.pool)
+            .await?;
+        if let Some(r) = row {
+            let old_count: i64 = r.try_get("count")?;
+            let old_avg: f64 = r.try_get("avg")?;
+            let old_min: f64 = r.try_get("min")?;
+            let old_max: f64 = r.try_get("max")?;
+            let count = old_count + 1;
+            let avg = (old_avg * old_count as f64 + value) / count as f64;
+            let min = old_min.min(value);
+            let max = old_max.max(value);
+            sqlx::query("UPDATE metric_rollups SET count = ?, avg = ?, min = ?, max = ?, last = ? WHERE host_id = ? AND metric = ? AND dimension = ? AND bucket_ms = ? AND ts = ?")
+                .bind(count)
+                .bind(avg)
+                .bind(min)
+                .bind(max)
+                .bind(value)
+                .bind(host_id)
+                .bind(metric)
+                .bind(dimension)
+                .bind(bucket_ms)
+                .bind(ts)
+                .execute(&self.pool)
+                .await?;
+        } else {
+            sqlx::query("INSERT INTO metric_rollups (host_id, metric, dimension, bucket_ms, ts, count, avg, min, max, last) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)")
+                .bind(host_id)
+                .bind(metric)
+                .bind(dimension)
+                .bind(bucket_ms)
+                .bind(ts)
+                .bind(value)
+                .bind(value)
+                .bind(value)
+                .bind(value)
+                .execute(&self.pool)
+                .await?;
+        }
+        Ok(())
+    }
+
+    pub async fn query_metric_rollups(
+        &self,
+        host_id: &str,
+        metric: &str,
+        bucket_ms: i64,
+        from_ts: i64,
+        to_ts: i64,
+        limit: i64,
+    ) -> Result<Vec<MetricRollupRow>> {
+        let rows = sqlx::query("SELECT metric, dimension, bucket_ms, ts, count, avg, min, max, last FROM metric_rollups WHERE host_id = ? AND metric = ? AND bucket_ms = ? AND ts >= ? AND ts <= ? ORDER BY ts ASC LIMIT ?")
+            .bind(host_id)
+            .bind(metric)
+            .bind(bucket_ms)
+            .bind(from_ts)
+            .bind(to_ts)
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await?;
+        rows.iter()
+            .map(|r| {
+                Ok(MetricRollupRow {
+                    metric: r.try_get("metric")?,
+                    dimension: r.try_get("dimension")?,
+                    bucket_ms: r.try_get("bucket_ms")?,
+                    ts: r.try_get("ts")?,
+                    count: r.try_get("count")?,
+                    avg: r.try_get("avg")?,
+                    min: r.try_get("min")?,
+                    max: r.try_get("max")?,
+                    last: r.try_get("last")?,
+                })
+            })
+            .collect()
+    }
+
+    pub async fn prune_metric_rollups_before(&self, bucket_ms: i64, before_ts: i64) -> Result<u64> {
+        let res = sqlx::query("DELETE FROM metric_rollups WHERE bucket_ms = ? AND ts < ?")
+            .bind(bucket_ms)
+            .bind(before_ts)
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected())
+    }
+
     // ---- jobs ----
     fn map_job(r: &sqlx::any::AnyRow) -> Result<JobRow> {
         Ok(JobRow {
@@ -1967,6 +2081,52 @@ mod tests {
         assert!(sid.is_none() && codes.is_none() && step.is_none());
         store.delete_secret("sec1").await.unwrap();
         assert!(store.get_secret("sec1").await.unwrap().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[tokio::test]
+    async fn metric_rollups_accumulate_query_and_prune() {
+        let dir = std::env::temp_dir().join(format!(
+            "rspanel-storage-metric-test-{}",
+            uuid::Uuid::now_v7()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let url = format!("sqlite://{}", dir.join("metric.db").display());
+        let store = Store::connect(&url, 2).await.unwrap();
+        store.migrate().await.unwrap();
+        let bucket = 60_000i64;
+        let ts = 1_700_000_040_000i64 / bucket * bucket;
+        store
+            .record_metric_rollup("local", "cpu.usage_pct", "", bucket, ts, 10.0)
+            .await
+            .unwrap();
+        store
+            .record_metric_rollup("local", "cpu.usage_pct", "", bucket, ts, 30.0)
+            .await
+            .unwrap();
+        let rows = store
+            .query_metric_rollups("local", "cpu.usage_pct", bucket, ts, ts, 100)
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].count, 2);
+        assert_eq!(rows[0].avg, 20.0);
+        assert_eq!(rows[0].min, 10.0);
+        assert_eq!(rows[0].max, 30.0);
+        assert_eq!(rows[0].last, 30.0);
+        assert_eq!(
+            store
+                .prune_metric_rollups_before(bucket, ts + 1)
+                .await
+                .unwrap(),
+            1
+        );
+        assert!(
+            store
+                .query_metric_rollups("local", "cpu.usage_pct", bucket, ts, ts, 100)
+                .await
+                .unwrap()
+                .is_empty()
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
