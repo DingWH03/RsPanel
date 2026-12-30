@@ -4,7 +4,7 @@
 
 ## 1. 目标与边界
 
-- **官方商店独立成仓**：应用模板不硬编码在 RsPanel 主仓库；官方仓库 `https://github.com/DingWH03/rspanel-appstore`（分支 `main`，已创建）同时作为模板示例与官方应用商店，遵循同一套开放格式；签名私钥存于独立私有仓库 `DingWH03/rspanel-appstore-keys`（仅维护者访问，不入公开仓库）。
+- **官方商店独立成仓**：应用模板不硬编码在 RsPanel 主仓库；官方仓库 `https://github.com/DingWH03/rspanel-appstore`（分支 `main`，已创建）同时作为模板示例与官方应用商店，遵循同一套开放格式；签名私钥存于独立私有仓库 `DingWH03/keys` 的 `rspanel-appstore/` 目录（可集中存放其他用途密钥，仅维护者访问，不入公开仓库）。
 - **用户可自带应用商店**：管理员可在面板中添加任意符合格式的 Git 仓库 HTTPS 链接（可指定分支/标签/提交）作为额外应用源；例如 fork 官方仓库后修改为自己的模板库，或企业内部私有仓库。
 - **仓库只承载声明式数据**：`manifest.yaml`、`compose.yaml.tmpl`、说明/图标、生成的索引与签名；不执行仓库中的任何脚本、hook、二进制或模板代码。保留现有 ADR-0007 的「应用 = 受管 Compose Stack + 受控变量/安全校验」边界。
 - **可复现与可离线**：每次同步解析到不可变快照（commit SHA + 文件 SHA-256 + 签名状态），安装/升级固定引用已缓存快照；同步失败保留上一有效快照，不破坏已有安装。
@@ -136,7 +136,7 @@ limits:
 
 - 签名针对 `index.json` 原始字节，验证时先比对 `index_sha256` 与指纹，再用固定公钥验签；索引内所有模板文件再由 SHA-256 传递信任。
 - `rspanel-store.yaml` 的 `signing` 记录 `algorithm`、`key_id`、`public_key`（base64 DER SPKI）与 `fingerprint`；仓库内公钥仅作展示，客户端信任来自内置/管理员固定的指纹。
-- 官方私钥存于私有仓库（当前为 `DingWH03/rspanel-appstore-keys`，含签名脚本与密钥元数据），绝不放公开仓库或主程序源码；官方发布通过该仓库签名脚本生成 `rspanel-store.sig`。
+- 官方私钥存于私有仓库（当前为 `DingWH03/keys`，含签名脚本与密钥元数据），绝不放公开仓库或主程序源码；官方发布通过该仓库签名脚本生成 `rspanel-store.sig`。
 - RsPanel 发布内置官方公钥指纹列表（支持双指纹轮换）；官方当前 key：`key_id=official-2026`、`fingerprint=sha256:692a1a739107fd67e15a23de3a5d978fe64e00af27ddca58ee53288f418c2c8b`。管理员可禁用官方源但在 UI 中不能静默替换其固定指纹。
 
 ### 2.5 模板 `manifest.yaml`

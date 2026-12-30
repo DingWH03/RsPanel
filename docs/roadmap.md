@@ -98,7 +98,7 @@
 |----|------|--------|------|------|----------|
 | ISSUE-012 | Docker 引擎探测与安装引导、容器/镜像/网络/卷管理 | P1 | in-progress | containers-apps | 能力探测与引导安装 Job（已实现 `components.install` 引导安装/启用/校验）；容器列表/操作/日志/统计/exec；镜像/网络/卷；确认与审计；测试 |
 | ISSUE-013 | Compose Stack 与声明式应用商店 | P1 | in-progress | containers-apps | 受管 stack 目录、compose 校验/apply/up/down/logs；模板 manifest/变量 schema/渲染安全/升级/卸载数据保留；官方应用商店仓库模板 2–3 个；前端页面 |
-| ISSUE-045 | 应用商店独立仓库格式、多源同步与签名信任 | P1 | in-progress | appstore/containers-apps/server | 设计已确认（ADR-0014 Accepted）；官方公开仓库 `DingWH03/rspanel-appstore`、私有签名密钥仓库 `DingWH03/rspanel-appstore-keys`（key `official-2026`，指纹 `sha256:692a1a739107fd67e15a23de3a5d978fe64e00af27ddca58ee53288f418c2c8b`）、schema/校验脚本/索引签名/3 个示例模板与负向校验已落地；剩余 RsPanel 侧 `app-store.sync` Job、源管理、缓存/API/前端与测试 |
+| ISSUE-045 | 应用商店独立仓库格式、多源同步与签名信任 | P1 | in-progress | appstore/containers-apps/server | 设计已确认（ADR-0014 Accepted）；官方公开仓库 `DingWH03/rspanel-appstore`、私有签名密钥仓库 `DingWH03/keys` 的 `rspanel-appstore/` 目录（key `official-2026`，指纹 `sha256:692a1a739107fd67e15a23de3a5d978fe64e00af27ddca58ee53288f418c2c8b`）、schema/校验脚本/索引签名/3 个示例模板与负向校验已落地；剩余 RsPanel 侧 `app-store.sync` Job、源管理、缓存/API/前端与测试 |
 
 ### M4 网站、数据库与安全
 
