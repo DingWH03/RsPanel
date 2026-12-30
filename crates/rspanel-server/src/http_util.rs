@@ -457,6 +457,7 @@ pub fn map_agent_error(err: AgentClientError, host_id: &str) -> ApiError {
                 "config_validation_failed" => {
                     (StatusCode::UNPROCESSABLE_ENTITY, "config_validation_failed")
                 }
+                "connection_failed" => (StatusCode::UNPROCESSABLE_ENTITY, "connection_failed"),
                 "apply_failed_rolled_back" => {
                     (StatusCode::UNPROCESSABLE_ENTITY, "apply_failed_rolled_back")
                 }

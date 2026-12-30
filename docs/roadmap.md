@@ -37,7 +37,7 @@
 | 面板总览与主机监控 | 仪表盘静态信息、`/proc` 实时指标、短时内存历史、服务器 1m/5m 指标持久化/降采样/保留、`host.metrics` SSE、SVG 历史曲线、主机/健康 API、进程列表/结束确认、systemd 服务操作/日志 | 进程/服务分页与注入测试/基准收尾 → ISSUE-009；开销/准确度基准记录见 ISSUE-025 |
 | 终端与文件 | PTY+UDS 帧+WS 桥接、xterm.js 页面、shell/cwd 白名单、并发上限、双端空闲/最大时长超时、WS Origin 校验、帧上限、流式分块上传/下载（Range/ETag/304/416）、原子写、归档/解压 API+UI | 跨发行版终端 E2E 与 openat2/cap-std 路径沙箱强化 → ISSUE-010/011 收尾（N3-1，review）；SSH/SFTP 远程文件不在 v0.1 |
 | 网站与反向代理/证书 | Nginx/OpenResty 探测/安装引导、站点 CRUD/PATCH/reapply、版本备份/回滚、漂移检测、受控选项、TLS/ACME 路径渲染、固定日志路径、证书上传解析/存储/绑定/删除保护、站点与证书页面 | 健康检查探测细化；ACME HTTP-01 账户/签发/续期/到期告警 → ISSUE-015 剩余（N3-2）；DNS-01/证书导出/WAF/重定向/缓存等 → v0.2+ |
-| 数据库 | 引擎能力探测、TCP 连通性测试、数据库页面 | 安装/纳管/启停/库/用户/授权/密码重置/凭据揭示审计/三发行版验证 → ISSUE-016（N3-3）；备份恢复/phpMyAdmin/pgAdmin/慢查询/远程纳管/Redis ACL → v0.2+ |
+| 数据库 | 引擎能力探测、TCP 连通性测试；安装 Job/纳管/启停/数据库/用户/授权/回收/重置密码/凭据加密与揭示审计/前端页面；Redis 信息/密码修改；`database_accounts` 迁移 0006 | 真实三发行版/三引擎适配验收记录 → ISSUE-024；备份恢复/phpMyAdmin/pgAdmin/慢查询/远程纳管/Redis ACL → v0.2+ |
 | 容器与镜像 | Docker 探测/安装引导/默认日志轮转、容器列表/启停重启/Agent 动作/日志、镜像列表、容器页面 | 统计/exec/删除、镜像拉取/删除/清理、网络/卷、Docker 配置/镜像加速/registry 凭据 → ISSUE-012（N3-4）；Podman → v0.2+ |
 | 应用商店与 Compose | 独立仓库格式/多源/签名（ADR-0014）、官方源/自定义源同步与目录；Compose Stack 受管目录与 apply/up/down/restart/remove/logs、漂移检测、共享 `rspanel-stack` 校验/渲染；应用变量/secret 加密存储、安装/升级/回滚/卸载、前端页面与日志中心 Tab | 私有源凭据/定时自动同步/快照清理 → ISSUE-045/A4/A5；真实 Docker 宿主端到端验收 → ISSUE-024 |
 | 安全与防火墙 | 防火墙/SSH/fail2ban 只读状态、安全基线检查、页面；登录/SSH 事件监视；UFW/firewalld 统一规则/快照/apply/启停回滚；SSH 白名单片段+确认窗口持久化自动回滚；fail2ban 受管 jail/解封/组件安装；7 项基线与修复建议；安全审计与 SSE | SSH 公钥/基线自动修复/系统更新/SELinux/nftables 独立后端 → v0.2+；ISSUE-017 进入 review |
@@ -106,7 +106,7 @@
 |----|------|--------|------|------|----------|
 | ISSUE-014 | 网站与反向代理（Nginx/OpenResty 配置生命周期） | P1 | review | sites-proxy | 已实现并含 UT/IT：站点 CRUD + PATCH + reapply + 版本/备份/回滚、漂移检测、受控选项、HTTP→HTTPS/ACME 路径/TLS 渲染、失败恢复、页面编辑/状态/版本回滚；剩余健康检查探测细化 |
 | ISSUE-015 | 证书管理与 ACME HTTP-01 | P1 | review | sites-proxy | 已实现并含 UT/IT：证书 PEM/私钥大小与匹配校验、SAN/CN/有效期/指纹解析、Agent 受管存储 0600、列表/改名/自动续期/删除、站点证书域名覆盖校验与绑定/删除保护；ACME v2 HTTP-01 客户端（账户密钥持久化、ES256 JWS、订单/授权/挑战/CSR/finalize、挑战文件清理、`sites.cert_issue` Job、签发/手动续期 API、绑定站点自动 SSL apply、后台到期前自动续期调度与去重、失败状态/旧证书保留、证书页面与 mock ACME 单测/服务端 IT）；到期告警复用 `cert_expiry`；剩余真实 Let's Encrypt staging/生产域名验证与 challenge 清理现场记录 |
-| ISSUE-016 | 数据库引擎管理（MySQL/PostgreSQL/Redis） | P1 | in-progress | databases | 能力探测/安装 Job/纳管/启停；数据库/用户/授权/密码管理（无明文泄露路径）；连通性测试；前端页面；三发行版适配验证 |
+| ISSUE-016 | 数据库引擎管理（MySQL/PostgreSQL/Redis） | P1 | review | databases | 已落地并含 UT/IT：能力探测与 TCP 测试；`databases.install` Job（包映射/启动/初始化管理员/MariaDB socket、PostgreSQL runuser psql、Redis RESP requirepass+CONFIG REWRITE）；纳管已有实例（test_auth 验证）；启停/重启；数据库/用户/授权/回收/密码重置（白名单 SQL + 0600 defaults 文件/stdin/PGPASSWORD/RESP）；`database_accounts` 迁移 0006；管理员/用户凭据加密与审计 reveal（no-store、缺权限拒绝）；前端安装/纳管/实例/数据库/用户管理；剩余真实 MariaDB/PostgreSQL/Redis 三发行版安装/纳管/操作端到端验收记录 → ISSUE-024 |
 | ISSUE-017 | 防火墙、SSH 加固确认窗口、fail2ban 与安全基线 | P1 | review | security-firewall | 已实现并含 UT/IT：UFW/firewalld 结构化规则与快照/apply/启停回滚、SSH 白名单片段+持久化确认窗口本地回滚、fail2ban 受管 jail/解封/组件安装、7 项基线、权限/审计/SSE 与前端页面；真实发行版防火墙/SSH 变更仍建议隔离环境验收记录 |
 
 ### M5 告警、插件、打包
@@ -153,7 +153,7 @@
 |------|----|------|--------|------|------|----------|
 | N3-1 | ISSUE-010 / ISSUE-011 | 终端与文件收尾 | P1 | review | terminal-files/frontend | 已实现并含 UT/IT/IT：终端 shell/cwd 白名单、并发上限、双端超时、Origin 校验、帧上限、stream_id 清理；流式上传会话、Range/ETag 下载、归档/解压 API 与 UI；剩余跨发行版 E2E 与 openat2/cap-std 强化 |
 | N3-2 | ISSUE-014 / ISSUE-015 | 站点配置生命周期与证书 ACME | P1 | review | sites-proxy/frontend | 已实现并含 UT/IT：站点 PATCH/reapply/版本备份/回滚/漂移/受控选项、证书上传解析/匹配/存储/绑定/删除保护；ACME HTTP-01 签发/手动续期/绑定站点/定时自动续期/挑战清理与证书页面已落地，到期告警复用 `cert_expiry`；剩余站点健康检查探测细化与真实 ACME 域名验收记录 |
-| N3-3 | ISSUE-016 | 数据库引擎管理完整化 | P1 | in-progress | databases/frontend | 安装/纳管/启停/状态、数据库与用户/授权/重置密码/凭据揭示审计、连通性测试；数据库备份恢复对接 v0.2；三发行版适配验证 |
+| N3-3 | ISSUE-016 | 数据库引擎管理完整化 | P1 | review | databases/frontend | 已实现并含 UT/IT：安装 Job/纳管/启停/状态、数据库与用户/授权/回收/重置密码/凭据揭示审计、连通性测试、前端页面；剩余真实三发行版/三引擎适配验收记录；数据库备份恢复对接 v0.2 |
 | N3-4 | ISSUE-012 / ISSUE-013 / ISSUE-045 | 容器完整化与 Compose/应用商店 | P1 | review | containers-apps/appstore/frontend | 容器统计/exec/删除、镜像拉取/删除/清理、网络/卷、Docker 配置/加速/凭据；Compose Stack apply/up/down/restart/remove/logs、模板 manifest/变量 schema/渲染/部署升级/失败回滚/卸载与前端日志中心已实现并通过 UT/IT；独立官方应用商店仓库 + 用户 Git 仓库源、签名/TOFU、固定快照缓存与源 API/页面已实现；剩余私有源认证（A5）、auto_sync 调度/快照清理（A4）与真实 Docker 宿主端到端验收记录（ISSUE-024） |
 
 ### N4 插件、发布与硬化

@@ -161,6 +161,7 @@ async fn execute(state: &AppState, job: JobRow) {
         "app-stack.apply" => crate::appstacks::execute_apply_job(state, &job).await,
         "app-stack.action" => crate::appstacks::execute_action_job(state, &job).await,
         "sites.cert_issue" => crate::acme::execute_cert_issue_job(state, &job).await,
+        "databases.install" => crate::databases::execute_install_job(state, &job).await,
         "components.install" => state
             .agent
             .with_timeout(Duration::from_secs(900))

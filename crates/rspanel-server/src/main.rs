@@ -3,6 +3,7 @@ mod acme;
 mod alerts;
 mod appstacks;
 mod appstore;
+mod databases;
 mod handlers;
 mod http_util;
 mod jobs;
@@ -427,8 +428,49 @@ async fn main() {
         )
         .route("/api/v1/database-instances", get(handlers::databases_list))
         .route(
+            "/api/v1/database-instances/install",
+            post(handlers::databases_install),
+        )
+        .route(
+            "/api/v1/database-instances/adopt",
+            post(handlers::databases_adopt),
+        )
+        .route(
             "/api/v1/database-instances/test-connection",
             post(handlers::databases_test_connection),
+        )
+        .route(
+            "/api/v1/database-instances/{id}",
+            get(handlers::database_instance_get).delete(handlers::database_instance_delete),
+        )
+        .route(
+            "/api/v1/database-instances/{id}/actions",
+            post(handlers::database_instance_action),
+        )
+        .route(
+            "/api/v1/database-instances/{id}/databases",
+            get(handlers::database_databases_list).post(handlers::database_database_create),
+        )
+        .route(
+            "/api/v1/database-instances/{id}/databases/{name}",
+            axum::routing::delete(handlers::database_database_delete),
+        )
+        .route(
+            "/api/v1/database-instances/{id}/users",
+            get(handlers::database_users_list).post(handlers::database_user_create),
+        )
+        .route(
+            "/api/v1/database-instances/{id}/users/{user}",
+            axum::routing::patch(handlers::database_user_update)
+                .delete(handlers::database_user_delete),
+        )
+        .route(
+            "/api/v1/database-instances/{id}/reveal-credential",
+            post(handlers::database_reveal_credential),
+        )
+        .route(
+            "/api/v1/database-instances/{id}/test-connection",
+            post(handlers::database_instance_test_connection),
         )
         .route(
             "/api/v1/hosts/{host_id}/components",

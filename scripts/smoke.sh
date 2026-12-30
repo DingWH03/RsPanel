@@ -299,6 +299,28 @@ assert official, sources
 assert official[0]["trust_mode"] == "pinned_key" and official[0]["pinned_fingerprint"], official[0]
 status, _, stacks, _, _ = c.request("GET", "/api/v1/app-stacks", expect=200)
 assert isinstance(stacks.get("items"), list), stacks
+db_data = c.request("GET", "/api/v1/database-instances?host_id=local", expect=200)[2]
+assert isinstance(db_data.get("engines"), list) and isinstance(db_data.get("items"), list), db_data
+bad_db = c.request(
+    "POST",
+    "/api/v1/database-instances/install",
+    {"engine": "sqlite"},
+    expect=400,
+)[2]
+assert bad_db.get("code") == "invalid_argument", bad_db
+bad_adopt = c.request(
+    "POST",
+    "/api/v1/database-instances/adopt",
+    {
+        "engine": "mysql",
+        "port": 3306,
+        "listen_host": "127.0.0.1",
+        "admin_user": "root",
+        "admin_password": "x",
+    },
+    expect=400,
+)[2]
+assert bad_adopt.get("code") == "invalid_argument", bad_adopt
 print("smoke: core API and agent checks ok")
 
 # App store local source sync + catalog.

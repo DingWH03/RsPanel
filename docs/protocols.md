@@ -165,7 +165,7 @@
 | `terminal` | `terminal.open`、`terminal.close`（数据走 WS） | [terminal-files](modules/terminal-files.md) |
 | `files` | `files.stat/list/read/write/mkdir/rename/remove/copy/chmod/chown/archive/extract`（内容流 `/files/v1/content`） | [terminal-files](modules/terminal-files.md) |
 | `sites` | `sites.list_servers/install_server/server_action/apply/remove/status/logs/cert_upload/cert_issue/cert_list` | [sites-proxy](modules/sites-proxy.md) |
-| `databases` | `databases.capabilities/install/instances/apply/instance_action/create_database/create_user/grant/delete_database/delete_user/test_connection/change_password` | [databases](modules/databases.md) |
+| `databases` | `databases.capabilities/test_connection/test_auth/install/instance_action/list_databases/create_database/drop_database/list_users/create_user/drop_user/grant/change_password` | [databases](modules/databases.md) |
 | `containers` | `containers.capabilities/status/install_engine/list/action/logs/stats/exec_open/images.*/networks.*/volumes.*/stacks.*` | [containers-apps](modules/containers-apps.md) |
 | `security` | `security.firewall.*`、`security.ssh.*`、`security.fail2ban.*`、`security.baseline.check` | [security-firewall](modules/security-firewall.md) |
 | `operations` | `operations.status`、`operations.list`（重连对账/围栏查询） | [privileged-agent](modules/privileged-agent.md) |
@@ -208,7 +208,7 @@
 | `host.metrics.read` | `host.metrics.snapshot` / `host.metrics.range` | 读取指定主机指标 |
 | `containers.read` | `containers.status` / `containers.list` / `containers.stats` | 读取容器状态/摘要 |
 | `sites.read` | `sites.list_servers` / `sites.status` | 读取站点/服务器状态 |
-| `databases.read` | `databases.capabilities` / `databases.instances` | 读取数据库实例能力/状态 |
+| `databases.read` | `databases.capabilities` / `databases.test_auth` / `databases.list_databases` / `databases.list_users` | 读取数据库能力/认证/库与用户列表 |
 
 > 不向插件开放终端、文件读写、包管理、主机服务变更等高风险能力；后续扩展需新 ADR。统一能力 ID 映射由 `CapabilityCatalog` 维护；禁止使用 `host.metrics:read`、`containers.list.read`、`container.read` 等非规范写法。
 

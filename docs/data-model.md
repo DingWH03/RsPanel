@@ -227,7 +227,7 @@ erDiagram
 
 **`database_instances`**：`id`、`host_id`（NOT NULL，执行/托管节点）、`engine`（`mysql`/`mariadb`/`postgresql`/`redis`）、`version`、`name`、`listen_host`（数据库监听/连接地址，默认 `127.0.0.1`；避免与节点 `host_id` 歧义）、`port`、`service_name`、`managed`（`panel`/`existing`）、`status`、`admin_user`、`admin_secret_id`、`config_json`、`observed_json` NULL（数据目录/版本/状态只读摘要，由 Agent 回传）、`last_checked_at`、`last_error`、`created_at`、`updated_at`、`version`。唯一 `uq_database_instances_host_engine_port(host_id, engine, port)`。
 
-**`database_accounts`**：`id`、`instance_id`（FK CASCADE）、`username`、`kind`（`database`/`user`）、`database_name` NULL、`privileges_json` NULL、`secret_id` NULL、`created_at`；索引 `(instance_id, kind)`。
+**`database_accounts`**（迁移 `0006_database_accounts.sql`）：`id`、`instance_id`（逻辑级联删除）、`username`、`kind`（`database`/`user`）、`database_name` NULL、`privileges_json` NULL（用户行存 `{"host":"localhost","grants":[{"database":"app","privileges":["SELECT"]}]}`）、`secret_id` NULL（用户密码密文引用，AAD=`database_account:<instance_id>:<account_id>`）、`created_at`；索引 `(instance_id, kind)`。实例管理员密码存 `secrets`（AAD=`database_instance:<instance_id>:admin`），实例行只存 `admin_secret_id`。
 
 ### 3.8 容器、应用与栈
 
@@ -235,7 +235,7 @@ erDiagram
 
 **`app_stack_variables`**（迁移 `0005_app_stacks.sql`）：`stack_id`、`var_key`（逻辑代码中为变量 key）、`value_json` NULL（非敏感归一化值）或 `secret_id` NULL（`secrets` 引用，AAD=`app_stack:<stack_id>:<var_key>`）、`updated_at`；主键 `(stack_id, var_key)`；索引 `idx_app_stack_variables_stack(stack_id)`。删除 stack 时由服务端级联清理变量行与 secret 密文行。
 
-**`schema_migrations`**：`version`（主键）、`applied_at`；每个迁移只执行一次。旧库首次升级时若检测到 `users` 表已存在则自动标记 0001–0004 已应用，再依次执行 0005+；新库按版本执行全部迁移（详见迁移入口 `Store::migrate`）。
+**`schema_migrations`**：`version`（主键）、`applied_at`；每个迁移只执行一次。旧库首次升级时若检测到 `users` 表已存在则自动标记 0001–0004 已应用，再依次执行 0005+（当前至 0006）；新库按版本执行全部迁移（详见迁移入口 `Store::migrate`）。
 
 **`app_sources`**（ADR-0014 / ISSUE-045）：`id`、`name`、`kind`（`official`/`custom`）、`url`、`git_ref` NULL、`trust_mode`（`pinned_key`/`tofu`/`allow_unsigned`）、`pinned_fingerprint` NULL、`pending_fingerprint` NULL、`auth_secret_id` NULL（私有源 HTTPS 凭据引用）、`enabled`、`auto_sync`、`sync_interval_hours`、`last_sync_at` NULL、`last_commit` NULL、`last_index_sha256` NULL、`last_error` NULL、`created_by` NULL、`created_at`、`updated_at`、`version`。唯一 `uq_app_sources_kind_url_ref(kind, url, git_ref)`。
 

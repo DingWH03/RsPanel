@@ -48,9 +48,12 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Sites page (create/list/delete/missing-dependency install prompt; edit/reapply/status/versions/rollback, certificate select, options); Certificates page upload/list/delete/auto-renew, ACME request form/site binding/manual renewal/Job notice
 
 ## 4. Databases
-- [x] MySQL/MariaDB, PostgreSQL, Redis capability detection (installed/version/client/service)
-- [x] Database instance API and TCP connectivity test (API + page)
-- [x] Database page showing detected engine capabilities
+- [x] MySQL/MariaDB, PostgreSQL, Redis capability detection (installed/version/client/service) and TCP connectivity test
+- [x] Engine install Job `databases.install`: apt/dnf/pacman package mapping (MariaDB/PostgreSQL/Redis), systemd enable/start, port readiness wait, admin account initialization (MariaDB local socket creates TCP admin account; PostgreSQL local `runuser -u postgres psql` creates/updates superuser password and optional initdb; Redis sets `requirepass` through the built-in RESP client and runs `CONFIG REWRITE`); admin password encrypted in `secrets`, never in Job params; failures mark status `error`
+- [x] Adopt existing instances: Agent `databases.test_auth` validates MySQL/PostgreSQL/Redis admin credentials and version before registering `managed=existing`; duplicate port/name checks; start/stop/restart with systemd state readback
+- [x] Database/account management: MySQL/PostgreSQL list/create/drop databases (`confirm_name`), list/create/drop users (`confirm=true`), grant/revoke with whitelisted privilege mapping (PostgreSQL includes table/default privileges), password reset; Redis supports connectivity/info/password change and `DBSIZE` but no dangerous flush; created databases/users are recorded in `database_accounts` (three-backend migration `0006_database_accounts.sql`)
+- [x] Credential safety and reveal: instance admin and managed user passwords are XChaCha20-Poly1305 encrypted (AAD bound to instance/account), list/detail only expose `has_password`; `reveal-credential` requires `databases:read` + `secrets:reveal`, returns `Cache-Control: no-store` and is audited; SQL/commands pass via temporary 0600 defaults-extra-file, stdin SQL, `PGPASSWORD` child environment or built-in RESP protocol to avoid command-line/log leaks; failed auth maps to sanitized errors
+- [x] Database page: engine capabilities, instance list and install/adopt forms, start/stop/restart/forget, verify admin auth, reveal admin credential, database list/create/drop, user list/create/delete/reset password/grant and revoke forms
 
 ## 5. Containers & Images
 - [x] Docker detection and controlled install/enable/health check (`components.install`; apt/dnf/pacman mapping; existing `daemon.json` preserved)

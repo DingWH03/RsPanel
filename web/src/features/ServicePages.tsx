@@ -5,18 +5,78 @@ import { Card, Empty, ErrorBox, PageHeader, Table } from '../components/ui';
 import { InstallComponentButton } from '../components/InstallComponentButton';
 import { formatTs } from '../lib/format';
 
+interface DatabaseCapability {
+  engine: string; installed: boolean; version?: string | null; client?: string | null; service?: string | null;
+}
+interface DatabaseInstance {
+  id: string; host_id: string; engine: string; version?: string | null; name: string;
+  listen_host: string; port: number; service_name?: string | null; managed: string; status: string;
+  admin_user?: string | null; has_password: boolean; observed?: Record<string, unknown> | null;
+  last_checked_at?: number | null; last_error?: string | null; created_at: number; updated_at: number;
+}
+interface DatabaseAccount {
+  id: string; username: string; kind: string; database_name?: string | null;
+  privileges?: { host?: string; grants?: Array<{ database: string; privileges: string[] }> } | null;
+  has_password: boolean; created_at: number;
+}
+interface DatabaseInstanceDetail extends DatabaseInstance { accounts: DatabaseAccount[] }
+interface DbEntry { name: string; keys?: number }
+interface DbUserEntry {
+  username: string; host: string; managed_id?: string; has_password?: boolean;
+  grants?: Array<{ database: string; privileges: string[] }>;
+}
+
 export function DatabasesPage() {
   const { t } = useApp();
-  const [data, setData] = useState<{ engines: Array<{ id: string; name: string; installed: boolean; service?: string | null }>; items: unknown[] } | null>(null);
+  const [engines, setEngines] = useState<DatabaseCapability[]>([]);
+  const [instances, setInstances] = useState<DatabaseInstance[]>([]);
   const [error, setError] = useState<unknown>(null);
+  const [message, setMessage] = useState('');
   const [host, setHost] = useState('127.0.0.1');
   const [port, setPort] = useState(3306);
   const [result, setResult] = useState('');
+  const [installForm, setInstallForm] = useState({
+    engine: 'mysql', name: '', port: '', listen_host: '127.0.0.1', admin_user: '', admin_password: '',
+  });
+  const [adoptForm, setAdoptForm] = useState({
+    engine: 'mysql', name: '', listen_host: '127.0.0.1', port: '3306',
+    admin_user: '', admin_password: '', service_name: '',
+  });
+  const [detail, setDetail] = useState<DatabaseInstanceDetail | null>(null);
+  const [dbs, setDbs] = useState<DbEntry[]>([]);
+  const [users, setUsers] = useState<DbUserEntry[]>([]);
+  const [dbForm, setDbForm] = useState({ name: '', charset: '', collation: '', owner: '' });
+  const [userForm, setUserForm] = useState({
+    username: '', password: '', user_host: 'localhost', grant_db: '', grant_privs: 'ALL',
+  });
+  const [grantForm, setGrantForm] = useState({ username: '', user_host: 'localhost', database: '', privileges: 'ALL', revoke: false });
+  const [revealed, setRevealed] = useState<{ username: string; password: string; host: string; port: number } | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    try { setData(await api('/database-instances')); setError(null); } catch (err) { setError(err); }
+    try {
+      const data = await api<{ engines: DatabaseCapability[]; items: DatabaseInstance[] }>('/database-instances?host_id=local');
+      setEngines(data.engines || []);
+      setInstances(data.items || []);
+      setError(null);
+    } catch (err) { setError(err); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+
+  async function waitJob(jobId: string, label: string) {
+    setMessage(`${label}: ${jobId.slice(0, 8)}`);
+    for (let i = 0; i < 180; i++) {
+      await new Promise((resolve) => window.setTimeout(resolve, 1000));
+      try {
+        const job = await api<{ status: string; message?: string | null }>(`/jobs/${jobId}`);
+        if (job.status === 'succeeded' || job.status === 'failed' || job.status === 'cancelled') {
+          setMessage(`${label}: ${job.status}${job.message ? ` · ${job.message}` : ''}`);
+          break;
+        }
+      } catch (err) { setError(err); break; }
+    }
+    void load();
+  }
 
   async function test() {
     setError(null); setResult('');
@@ -26,20 +86,290 @@ export function DatabasesPage() {
     } catch (err) { setError(err); }
   }
 
+  async function installDb(e: FormEvent) {
+    e.preventDefault();
+    setError(null); setMessage(''); setBusy(true);
+    try {
+      const body: Record<string, unknown> = {
+        host_id: 'local', engine: installForm.engine, listen_host: installForm.listen_host,
+      };
+      if (installForm.name.trim()) body.name = installForm.name.trim();
+      if (installForm.port.trim()) body.port = Number(installForm.port);
+      if (installForm.admin_user.trim()) body.admin_user = installForm.admin_user.trim();
+      if (installForm.admin_password) body.admin_password = installForm.admin_password;
+      const job = await api<{ id: string }>('/database-instances/install', { method: 'POST', body: JSON.stringify(body) });
+      void waitJob(job.id, t('databases.install'));
+    } catch (err) { setError(err); } finally { setBusy(false); }
+  }
+
+  async function adoptDb(e: FormEvent) {
+    e.preventDefault();
+    setError(null); setMessage(''); setBusy(true);
+    try {
+      const body: Record<string, unknown> = {
+        host_id: 'local', engine: adoptForm.engine, listen_host: adoptForm.listen_host,
+        port: Number(adoptForm.port), admin_password: adoptForm.admin_password,
+      };
+      if (adoptForm.name.trim()) body.name = adoptForm.name.trim();
+      if (adoptForm.admin_user.trim()) body.admin_user = adoptForm.admin_user.trim();
+      if (adoptForm.service_name.trim()) body.service_name = adoptForm.service_name.trim();
+      const created = await api<DatabaseInstance>( '/database-instances/adopt', { method: 'POST', body: JSON.stringify(body) });
+      setMessage(t('databases.adopted'));
+      setAdoptForm({ ...adoptForm, name: '', admin_password: '' });
+      await load();
+      await openDetail(created);
+    } catch (err) { setError(err); } finally { setBusy(false); }
+  }
+
+  async function act(inst: DatabaseInstance, action: string) {
+    setError(null); setMessage('');
+    try {
+      await api(`/database-instances/${inst.id}/actions`, { method: 'POST', body: JSON.stringify({ action }) });
+      setMessage(`${inst.name}: ${action} ✓`);
+      await load();
+      if (detail?.id === inst.id) await openDetail(inst);
+    } catch (err) { setError(err); }
+  }
+
+  async function forget(inst: DatabaseInstance) {
+    if (!window.confirm(`${t('databases.forgetConfirm')} ${inst.name}?`)) return;
+    setError(null); setMessage('');
+    try {
+      await api(`/database-instances/${inst.id}?forget=true`, { method: 'DELETE' });
+      setMessage(t('databases.forgotten'));
+      if (detail?.id === inst.id) { setDetail(null); setDbs([]); setUsers([]); setRevealed(null); }
+      await load();
+    } catch (err) { setError(err); }
+  }
+
+  async function openDetail(inst: DatabaseInstance) {
+    setError(null); setRevealed(null);
+    try {
+      const d = await api<DatabaseInstanceDetail>(`/database-instances/${inst.id}`);
+      setDetail(d);
+      try {
+        const dbData = await api<{ items: DbEntry[] }>(`/database-instances/${inst.id}/databases`);
+        setDbs(dbData.items || []);
+      } catch (err) { setDbs([]); setError(err); }
+      try {
+        const userData = await api<{ items: DbUserEntry[] }>(`/database-instances/${inst.id}/users`);
+        setUsers(userData.items || []);
+      } catch (err) { setUsers([]); setError(err); }
+    } catch (err) { setError(err); }
+  }
+
+  async function refreshDetail() {
+    if (!detail) return;
+    await openDetail(detail);
+  }
+
+  async function createDb(e: FormEvent) {
+    e.preventDefault();
+    if (!detail) return;
+    setError(null); setMessage('');
+    try {
+      await api(`/database-instances/${detail.id}/databases`, {
+        method: 'POST',
+        body: JSON.stringify({
+          name: dbForm.name,
+          charset: dbForm.charset || undefined,
+          collation: dbForm.collation || undefined,
+          owner: dbForm.owner || undefined,
+        }),
+      });
+      setMessage(`${t('databases.createDatabase')}: ${dbForm.name} ✓`);
+      setDbForm({ name: '', charset: '', collation: '', owner: '' });
+      await refreshDetail();
+    } catch (err) { setError(err); }
+  }
+
+  async function dropDb(name: string) {
+    if (!detail || !window.confirm(`${t('databases.dropConfirm')} ${name}?`)) return;
+    setError(null); setMessage('');
+    try {
+      await api(`/database-instances/${detail.id}/databases/${encodeURIComponent(name)}?confirm_name=${encodeURIComponent(name)}`, { method: 'DELETE' });
+      setMessage(`${name} ${t('databases.dropped')}`);
+      await refreshDetail();
+    } catch (err) { setError(err); }
+  }
+
+  async function createUser(e: FormEvent) {
+    e.preventDefault();
+    if (!detail) return;
+    setError(null); setMessage('');
+    try {
+      const grants = userForm.grant_db.trim()
+        ? [{ database: userForm.grant_db.trim(), privileges: userForm.grant_privs.split(/[,\s]+/).filter(Boolean) }]
+        : [];
+      await api(`/database-instances/${detail.id}/users`, {
+        method: 'POST',
+        body: JSON.stringify({
+          username: userForm.username,
+          password: userForm.password,
+          user_host: userForm.user_host || 'localhost',
+          grants,
+        }),
+      });
+      setMessage(`${t('databases.createUser')}: ${userForm.username} ✓`);
+      setUserForm({ ...userForm, username: '', password: '', grant_db: '' });
+      await refreshDetail();
+    } catch (err) { setError(err); }
+  }
+
+  async function alterUser(username: string, host: string, body: Record<string, unknown>) {
+    if (!detail) return;
+    await api(`/database-instances/${detail.id}/users/${encodeURIComponent(username)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ user_host: host, ...body }),
+    });
+  }
+
+  async function resetUserPassword(username: string, host: string) {
+    const pw = window.prompt(`${t('databases.resetPassword')} ${username}@${host}`);
+    if (!pw) return;
+    setError(null); setMessage('');
+    try {
+      await alterUser(username, host, { password: pw });
+      setMessage(`${username}: ${t('databases.passwordChanged')}`);
+      await refreshDetail();
+    } catch (err) { setError(err); }
+  }
+
+  async function deleteUser(username: string, host: string) {
+    if (!detail || !window.confirm(`${t('databases.deleteUserConfirm')} ${username}@${host}?`)) return;
+    setError(null); setMessage('');
+    try {
+      await api(`/database-instances/${detail.id}/users/${encodeURIComponent(username)}?confirm=true&host=${encodeURIComponent(host)}`, { method: 'DELETE' });
+      setMessage(`${username} ${t('databases.userDeleted')}`);
+      await refreshDetail();
+    } catch (err) { setError(err); }
+  }
+
+  async function submitGrant(e: FormEvent) {
+    e.preventDefault();
+    if (!detail) return;
+    setError(null); setMessage('');
+    try {
+      const grants = [{ database: grantForm.database, privileges: grantForm.privileges.split(/[,\s]+/).filter(Boolean) }];
+      await alterUser(grantForm.username, grantForm.user_host || 'localhost', grantForm.revoke ? { revoke: grants } : { grants });
+      setMessage(`${grantForm.username}: ${grantForm.revoke ? t('databases.revoke') : t('databases.grant')} ✓`);
+      await refreshDetail();
+    } catch (err) { setError(err); }
+  }
+
+  async function revealAdmin() {
+    if (!detail) return;
+    setError(null);
+    try {
+      const data = await api<{ username: string; password: string; host: string; port: number }>(
+        `/database-instances/${detail.id}/reveal-credential`, { method: 'POST', body: JSON.stringify({ kind: 'admin' }) },
+      );
+      setRevealed(data);
+    } catch (err) { setError(err); }
+  }
+
+  async function testAuth() {
+    if (!detail) return;
+    setError(null); setMessage('');
+    try {
+      const res = await api<{ version?: string | null }>(`/database-instances/${detail.id}/test-connection`, { method: 'POST' });
+      setMessage(`${t('databases.testAuth')}: ok${res.version ? ` (${res.version})` : ''}`);
+    } catch (err) { setError(err); }
+  }
+
   return (
     <>
       <PageHeader title={t('databases.title')} actions={<button className="btn" onClick={() => void load()}>{t('common.refresh')}</button>} />
       <ErrorBox error={error} />
+      {message && <div className="alert alert-info">{message}</div>}
       {result && <div className="alert alert-ok">{result}</div>}
       <Card title={t('databases.engines')}>
-        {data ? (
-          <Table head={['Engine', 'Installed', 'Service']}>
-            {data.engines.length === 0 && <tr><td colSpan={3}><Empty /></td></tr>}
-            {data.engines.map((e) => (
-              <tr key={e.id}><td>{e.name}</td><td>{e.installed ? 'yes' : 'no'}</td><td>{e.service || '-'}</td></tr>
-            ))}
-          </Table>
-        ) : <div className="muted">{t('common.loading')}</div>}
+        <Table head={[t('databases.engine'), t('databases.installed'), t('databases.version'), t('databases.service')]}>
+          {engines.length === 0 && <tr><td colSpan={4}><Empty /></td></tr>}
+          {engines.map((e) => (
+            <tr key={e.engine}>
+              <td>{e.engine}</td>
+              <td>{e.installed ? 'yes' : 'no'}</td>
+              <td className="muted small">{e.version || '-'}</td>
+              <td>{e.service || '-'}</td>
+            </tr>
+          ))}
+        </Table>
+      </Card>
+      <Card title={t('databases.instances')} actions={<button className="btn btn-sm" onClick={() => void load()}>{t('common.refresh')}</button>}>
+        <Table head={[t('common.name'), t('databases.engine'), t('databases.managed'), t('common.status'), `${t('databases.hostPort')}`, t('common.actions')]}>
+          {instances.length === 0 && <tr><td colSpan={6}><Empty /></td></tr>}
+          {instances.map((i) => (
+            <tr key={i.id}>
+              <td><strong>{i.name}</strong><div className="muted small">{i.version || '-'} · {i.service_name || '-'}</div></td>
+              <td>{i.engine}</td>
+              <td><span className="badge">{i.managed}</span></td>
+              <td>{i.status}{i.last_error && <div className="muted small">{i.last_error}</div>}</td>
+              <td className="mono small">{i.listen_host}:{i.port}</td>
+              <td className="row-actions">
+                <button className="btn btn-sm btn-primary" onClick={() => void openDetail(i)}>{t('common.detail')}</button>
+                <button className="btn btn-sm" onClick={() => void act(i, 'start')}>{t('databases.start')}</button>
+                <button className="btn btn-sm" onClick={() => void act(i, 'stop')}>{t('databases.stop')}</button>
+                <button className="btn btn-sm" onClick={() => void act(i, 'restart')}>{t('databases.restart')}</button>
+                <button className="btn btn-sm btn-danger" onClick={() => void forget(i)}>{t('databases.forget')}</button>
+              </td>
+            </tr>
+          ))}
+        </Table>
+      </Card>
+      <Card title={t('databases.install')}>
+        <form className="form-grid" onSubmit={installDb}>
+          <label>{t('databases.engine')}
+            <select value={installForm.engine} onChange={(e) => setInstallForm({ ...installForm, engine: e.target.value })}>
+              <option value="mysql">MySQL / MariaDB</option>
+              <option value="postgresql">PostgreSQL</option>
+              <option value="redis">Redis</option>
+            </select>
+          </label>
+          <label>{t('common.name')}
+            <input value={installForm.name} placeholder={t('common.optional')} onChange={(e) => setInstallForm({ ...installForm, name: e.target.value })} />
+          </label>
+          <label>{t('databases.port')}
+            <input type="number" value={installForm.port} placeholder="3306 / 5432 / 6379" onChange={(e) => setInstallForm({ ...installForm, port: e.target.value })} />
+          </label>
+          <label>{t('databases.adminUser')}
+            <input value={installForm.admin_user} placeholder="root / postgres / default" onChange={(e) => setInstallForm({ ...installForm, admin_user: e.target.value })} />
+          </label>
+          <label>{t('databases.adminPassword')}
+            <input type="password" autoComplete="new-password" value={installForm.admin_password} placeholder={t('databases.passwordAuto')} onChange={(e) => setInstallForm({ ...installForm, admin_password: e.target.value })} />
+          </label>
+          <div><button className="btn btn-primary" disabled={busy}>{t('databases.install')}</button></div>
+        </form>
+      </Card>
+      <Card title={t('databases.adopt')}>
+        <form className="form-grid" onSubmit={adoptDb}>
+          <label>{t('databases.engine')}
+            <select value={adoptForm.engine} onChange={(e) => setAdoptForm({ ...adoptForm, engine: e.target.value })}>
+              <option value="mysql">MySQL / MariaDB</option>
+              <option value="postgresql">PostgreSQL</option>
+              <option value="redis">Redis</option>
+            </select>
+          </label>
+          <label>{t('common.name')}
+            <input value={adoptForm.name} placeholder={t('common.optional')} onChange={(e) => setAdoptForm({ ...adoptForm, name: e.target.value })} />
+          </label>
+          <label>{t('databases.listenHost')}
+            <input value={adoptForm.listen_host} onChange={(e) => setAdoptForm({ ...adoptForm, listen_host: e.target.value })} required />
+          </label>
+          <label>{t('databases.port')}
+            <input type="number" value={adoptForm.port} onChange={(e) => setAdoptForm({ ...adoptForm, port: e.target.value })} required />
+          </label>
+          <label>{t('databases.adminUser')}
+            <input value={adoptForm.admin_user} placeholder="root / postgres / default" onChange={(e) => setAdoptForm({ ...adoptForm, admin_user: e.target.value })} />
+          </label>
+          <label>{t('databases.adminPassword')}
+            <input type="password" autoComplete="new-password" value={adoptForm.admin_password} onChange={(e) => setAdoptForm({ ...adoptForm, admin_password: e.target.value })} required />
+          </label>
+          <label>{t('databases.service')}
+            <input value={adoptForm.service_name} placeholder={t('common.optional')} onChange={(e) => setAdoptForm({ ...adoptForm, service_name: e.target.value })} />
+          </label>
+          <div><button className="btn btn-primary" disabled={busy}>{t('databases.adopt')}</button></div>
+        </form>
       </Card>
       <Card title={t('databases.test')}>
         <div className="inline-form">
@@ -48,6 +378,85 @@ export function DatabasesPage() {
           <button className="btn btn-primary" onClick={() => void test()}>{t('databases.test')}</button>
         </div>
       </Card>
+      {detail && (
+        <Card title={`${detail.name} · ${detail.engine} ${detail.listen_host}:${detail.port}`} actions={<button className="btn btn-sm" onClick={() => setDetail(null)}>{t('common.cancel')}</button>}>
+          <div className="inline-form">
+            <span className="badge">{detail.managed}</span>
+            <span className="badge">{detail.status}</span>
+            <span className="muted small">{t('databases.adminUser')}: {detail.admin_user}</span>
+            <button className="btn btn-sm" onClick={() => void testAuth()}>{t('databases.testAuth')}</button>
+            <button className="btn btn-sm" onClick={() => void revealAdmin()}>{t('databases.reveal')}</button>
+            <button className="btn btn-sm" onClick={() => void refreshDetail()}>{t('common.refresh')}</button>
+          </div>
+          {revealed && (
+            <div className="alert alert-warn">
+              <strong>{t('databases.revealTitle')}</strong> ({revealed.username}@{revealed.host}:{revealed.port}) · <span className="mono">{revealed.password}</span>
+              <div className="muted small">{t('databases.revealWarning')}</div>
+              <button className="btn btn-sm" onClick={() => setRevealed(null)}>{t('common.cancel')}</button>
+            </div>
+          )}
+          <h4>{t('databases.databases')}</h4>
+          <Table head={[t('common.name'), '']}>
+            {dbs.length === 0 && <tr><td colSpan={2}><Empty /></td></tr>}
+            {dbs.map((d) => (
+              <tr key={d.name}>
+                <td>{d.name}{d.keys !== undefined && <span className="muted small"> ({d.keys} keys)</span>}</td>
+                <td className="row-actions">
+                  {!['redis'].includes(detail.engine) && <button className="btn btn-sm btn-danger" onClick={() => void dropDb(d.name)}>{t('databases.dropDatabase')}</button>}
+                </td>
+              </tr>
+            ))}
+          </Table>
+          {detail.engine !== 'redis' && (
+            <form className="form-grid" onSubmit={createDb}>
+              <label>{t('databases.databaseName')}<input value={dbForm.name} onChange={(e) => setDbForm({ ...dbForm, name: e.target.value })} required /></label>
+              <label>{t('databases.charset')}<input value={dbForm.charset} placeholder={t('common.optional')} onChange={(e) => setDbForm({ ...dbForm, charset: e.target.value })} /></label>
+              <label>{t('databases.collation')}<input value={dbForm.collation} placeholder={t('common.optional')} onChange={(e) => setDbForm({ ...dbForm, collation: e.target.value })} /></label>
+              <label>{t('databases.owner')}<input value={dbForm.owner} placeholder={t('common.optional')} onChange={(e) => setDbForm({ ...dbForm, owner: e.target.value })} /></label>
+              <div><button className="btn btn-primary">{t('databases.createDatabase')}</button></div>
+            </form>
+          )}
+          <h4>{t('databases.users')}</h4>
+          <Table head={[t('databases.username'), t('databases.userHost'), t('databases.grants'), t('common.actions')]}>
+            {users.length === 0 && <tr><td colSpan={4}><Empty /></td></tr>}
+            {users.map((u) => (
+              <tr key={`${u.username}@${u.host}`}>
+                <td>{u.username}{u.managed_id && <span className="badge">{t('databases.managed')}</span>}</td>
+                <td>{u.host}</td>
+                <td className="muted small">{u.grants && u.grants.length > 0 ? u.grants.map((g) => `${g.database}: ${g.privileges.join(', ')}`).join('; ') : '-'}</td>
+                <td className="row-actions">
+                  {detail.engine !== 'redis' && (
+                    <>
+                      <button className="btn btn-sm" onClick={() => void resetUserPassword(u.username, u.host)}>{t('databases.resetPassword')}</button>
+                      <button className="btn btn-sm btn-danger" onClick={() => void deleteUser(u.username, u.host)}>{t('common.delete')}</button>
+                    </>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </Table>
+          {detail.engine !== 'redis' && (
+            <>
+              <form className="form-grid" onSubmit={createUser}>
+                <label>{t('databases.username')}<input value={userForm.username} onChange={(e) => setUserForm({ ...userForm, username: e.target.value })} required /></label>
+                <label>{t('databases.adminPassword')}<input type="password" autoComplete="new-password" value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} required /></label>
+                <label>{t('databases.userHost')}<input value={userForm.user_host} onChange={(e) => setUserForm({ ...userForm, user_host: e.target.value })} required /></label>
+                <label>{t('databases.grantDatabase')}<input value={userForm.grant_db} placeholder={t('common.optional')} onChange={(e) => setUserForm({ ...userForm, grant_db: e.target.value })} /></label>
+                <label>{t('databases.grantPrivileges')}<input value={userForm.grant_privs} onChange={(e) => setUserForm({ ...userForm, grant_privs: e.target.value })} /></label>
+                <div><button className="btn btn-primary">{t('databases.createUser')}</button></div>
+              </form>
+              <form className="form-grid" onSubmit={submitGrant}>
+                <label>{t('databases.username')}<input value={grantForm.username} onChange={(e) => setGrantForm({ ...grantForm, username: e.target.value })} required /></label>
+                <label>{t('databases.userHost')}<input value={grantForm.user_host} onChange={(e) => setGrantForm({ ...grantForm, user_host: e.target.value })} required /></label>
+                <label>{t('databases.grantDatabase')}<input value={grantForm.database} onChange={(e) => setGrantForm({ ...grantForm, database: e.target.value })} required /></label>
+                <label>{t('databases.grantPrivileges')}<input value={grantForm.privileges} onChange={(e) => setGrantForm({ ...grantForm, privileges: e.target.value })} required /></label>
+                <label className="checkbox"><input type="checkbox" checked={grantForm.revoke} onChange={(e) => setGrantForm({ ...grantForm, revoke: e.target.checked })} /> {t('databases.revoke')}</label>
+                <div><button className="btn btn-primary">{grantForm.revoke ? t('databases.revoke') : t('databases.grant')}</button></div>
+              </form>
+            </>
+          )}
+        </Card>
+      )}
     </>
   );
 }

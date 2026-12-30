@@ -224,6 +224,41 @@ pub struct AppCatalogCacheRow {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DatabaseInstanceRow {
+    pub id: String,
+    pub host_id: String,
+    pub engine: String,
+    pub version: Option<String>,
+    pub name: String,
+    pub listen_host: String,
+    pub port: u16,
+    pub service_name: Option<String>,
+    pub managed: String,
+    pub status: String,
+    pub admin_user: Option<String>,
+    pub admin_secret_id: Option<String>,
+    pub config: Option<serde_json::Value>,
+    pub observed: Option<serde_json::Value>,
+    pub last_checked_at: Option<i64>,
+    pub last_error: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub row_version: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DatabaseAccountRow {
+    pub id: String,
+    pub instance_id: String,
+    pub username: String,
+    pub kind: String,
+    pub database_name: Option<String>,
+    pub privileges: Option<serde_json::Value>,
+    pub secret_id: Option<String>,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppStackRow {
     pub id: String,
     pub host_id: String,
@@ -508,7 +543,7 @@ impl Store {
     }
 
     pub async fn migrate(&self) -> Result<()> {
-        let migrations: [(i64, &str); 5] = match self.kind {
+        let migrations: [(i64, &str); 6] = match self.kind {
             DbKind::Sqlite => [
                 (1, include_str!("../migrations/sqlite/0001_init.sql")),
                 (
@@ -518,6 +553,10 @@ impl Store {
                 (3, include_str!("../migrations/sqlite/0003_sites_certs.sql")),
                 (4, include_str!("../migrations/sqlite/0004_app_store.sql")),
                 (5, include_str!("../migrations/sqlite/0005_app_stacks.sql")),
+                (
+                    6,
+                    include_str!("../migrations/sqlite/0006_database_accounts.sql"),
+                ),
             ],
             DbKind::Postgres => [
                 (1, include_str!("../migrations/postgres/0001_init.sql")),
@@ -534,6 +573,10 @@ impl Store {
                     5,
                     include_str!("../migrations/postgres/0005_app_stacks.sql"),
                 ),
+                (
+                    6,
+                    include_str!("../migrations/postgres/0006_database_accounts.sql"),
+                ),
             ],
             DbKind::MySql => [
                 (1, include_str!("../migrations/mysql/0001_init.sql")),
@@ -544,6 +587,10 @@ impl Store {
                 (3, include_str!("../migrations/mysql/0003_sites_certs.sql")),
                 (4, include_str!("../migrations/mysql/0004_app_store.sql")),
                 (5, include_str!("../migrations/mysql/0005_app_stacks.sql")),
+                (
+                    6,
+                    include_str!("../migrations/mysql/0006_database_accounts.sql"),
+                ),
             ],
         };
         // Migration version table (A1): each migration is executed exactly once.
@@ -2574,6 +2621,203 @@ impl Store {
             .collect()
     }
 
+    // ---- database instances / accounts ----
+    fn map_database_instance(r: &sqlx::any::AnyRow) -> Result<DatabaseInstanceRow> {
+        Ok(DatabaseInstanceRow {
+            id: r.try_get("id")?,
+            host_id: r.try_get("host_id")?,
+            engine: r.try_get("engine")?,
+            version: r.try_get("version")?,
+            name: r.try_get("name")?,
+            listen_host: r.try_get("listen_host")?,
+            port: r.try_get::<i64, _>("port")? as u16,
+            service_name: r.try_get("service_name")?,
+            managed: r.try_get("managed")?,
+            status: r.try_get("status")?,
+            admin_user: r.try_get("admin_user")?,
+            admin_secret_id: r.try_get("admin_secret_id")?,
+            config: r
+                .try_get::<Option<String>, _>("config_json")?
+                .and_then(|s| serde_json::from_str(&s).ok()),
+            observed: r
+                .try_get::<Option<String>, _>("observed_json")?
+                .and_then(|s| serde_json::from_str(&s).ok()),
+            last_checked_at: r.try_get("last_checked_at")?,
+            last_error: r.try_get("last_error")?,
+            created_at: r.try_get("created_at")?,
+            updated_at: r.try_get("updated_at")?,
+            row_version: r.try_get("row_version")?,
+        })
+    }
+
+    pub async fn list_database_instances(
+        &self,
+        host_id: Option<&str>,
+    ) -> Result<Vec<DatabaseInstanceRow>> {
+        let rows = if let Some(host) = host_id {
+            sqlx::query(
+                "SELECT * FROM database_instances WHERE host_id = ? ORDER BY created_at DESC",
+            )
+            .bind(host)
+            .fetch_all(&self.pool)
+            .await?
+        } else {
+            sqlx::query("SELECT * FROM database_instances ORDER BY created_at DESC")
+                .fetch_all(&self.pool)
+                .await?
+        };
+        rows.iter().map(Self::map_database_instance).collect()
+    }
+    pub async fn get_database_instance(&self, id: &str) -> Result<Option<DatabaseInstanceRow>> {
+        let row = sqlx::query("SELECT * FROM database_instances WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        row.as_ref().map(Self::map_database_instance).transpose()
+    }
+    pub async fn find_database_instance(
+        &self,
+        host_id: &str,
+        engine: &str,
+        port: u16,
+    ) -> Result<Option<DatabaseInstanceRow>> {
+        let row = sqlx::query(
+            "SELECT * FROM database_instances WHERE host_id = ? AND engine = ? AND port = ?",
+        )
+        .bind(host_id)
+        .bind(engine)
+        .bind(port as i64)
+        .fetch_optional(&self.pool)
+        .await?;
+        row.as_ref().map(Self::map_database_instance).transpose()
+    }
+    pub async fn insert_database_instance(&self, d: &DatabaseInstanceRow) -> Result<()> {
+        sqlx::query("INSERT INTO database_instances (id, host_id, engine, version, name, listen_host, port, service_name, managed, status, admin_user, admin_secret_id, config_json, observed_json, last_checked_at, last_error, created_at, updated_at, row_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(&d.id)
+            .bind(&d.host_id)
+            .bind(&d.engine)
+            .bind(&d.version)
+            .bind(&d.name)
+            .bind(&d.listen_host)
+            .bind(d.port as i64)
+            .bind(&d.service_name)
+            .bind(&d.managed)
+            .bind(&d.status)
+            .bind(&d.admin_user)
+            .bind(&d.admin_secret_id)
+            .bind(d.config.as_ref().map(|v| v.to_string()))
+            .bind(d.observed.as_ref().map(|v| v.to_string()))
+            .bind(d.last_checked_at)
+            .bind(&d.last_error)
+            .bind(d.created_at)
+            .bind(d.updated_at)
+            .bind(d.row_version)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+    pub async fn update_database_instance(&self, d: &DatabaseInstanceRow) -> Result<bool> {
+        let res = sqlx::query("UPDATE database_instances SET engine = ?, version = ?, name = ?, listen_host = ?, port = ?, service_name = ?, managed = ?, status = ?, admin_user = ?, admin_secret_id = ?, config_json = ?, observed_json = ?, last_checked_at = ?, last_error = ?, updated_at = ?, row_version = row_version + 1 WHERE id = ?")
+            .bind(&d.engine)
+            .bind(&d.version)
+            .bind(&d.name)
+            .bind(&d.listen_host)
+            .bind(d.port as i64)
+            .bind(&d.service_name)
+            .bind(&d.managed)
+            .bind(&d.status)
+            .bind(&d.admin_user)
+            .bind(&d.admin_secret_id)
+            .bind(d.config.as_ref().map(|v| v.to_string()))
+            .bind(d.observed.as_ref().map(|v| v.to_string()))
+            .bind(d.last_checked_at)
+            .bind(&d.last_error)
+            .bind(d.updated_at)
+            .bind(&d.id)
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected() > 0)
+    }
+    pub async fn delete_database_instance(&self, id: &str) -> Result<()> {
+        sqlx::query("DELETE FROM database_accounts WHERE instance_id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        sqlx::query("DELETE FROM database_instances WHERE id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+    fn map_database_account(r: &sqlx::any::AnyRow) -> Result<DatabaseAccountRow> {
+        Ok(DatabaseAccountRow {
+            id: r.try_get("id")?,
+            instance_id: r.try_get("instance_id")?,
+            username: r.try_get("username")?,
+            kind: r.try_get("kind")?,
+            database_name: r.try_get("database_name")?,
+            privileges: r
+                .try_get::<Option<String>, _>("privileges_json")?
+                .and_then(|s| serde_json::from_str(&s).ok()),
+            secret_id: r.try_get("secret_id")?,
+            created_at: r.try_get("created_at")?,
+        })
+    }
+    pub async fn list_database_accounts(
+        &self,
+        instance_id: &str,
+    ) -> Result<Vec<DatabaseAccountRow>> {
+        let rows = sqlx::query(
+            "SELECT * FROM database_accounts WHERE instance_id = ? ORDER BY created_at ASC",
+        )
+        .bind(instance_id)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter().map(Self::map_database_account).collect()
+    }
+    pub async fn get_database_account(&self, id: &str) -> Result<Option<DatabaseAccountRow>> {
+        let row = sqlx::query("SELECT * FROM database_accounts WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        row.as_ref().map(Self::map_database_account).transpose()
+    }
+    pub async fn insert_database_account(&self, a: &DatabaseAccountRow) -> Result<()> {
+        sqlx::query("INSERT INTO database_accounts (id, instance_id, username, kind, database_name, privileges_json, secret_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(&a.id)
+            .bind(&a.instance_id)
+            .bind(&a.username)
+            .bind(&a.kind)
+            .bind(&a.database_name)
+            .bind(a.privileges.as_ref().map(|v| v.to_string()))
+            .bind(&a.secret_id)
+            .bind(a.created_at)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+    pub async fn update_database_account(&self, a: &DatabaseAccountRow) -> Result<bool> {
+        let res = sqlx::query(
+            "UPDATE database_accounts SET username = ?, kind = ?, database_name = ?, privileges_json = ?, secret_id = ? WHERE id = ?",
+        )
+        .bind(&a.username)
+        .bind(&a.kind)
+        .bind(&a.database_name)
+        .bind(a.privileges.as_ref().map(|v| v.to_string()))
+        .bind(&a.secret_id)
+        .bind(&a.id)
+        .execute(&self.pool)
+        .await?;
+        Ok(res.rows_affected() > 0)
+    }
+    pub async fn delete_database_account(&self, id: &str) -> Result<bool> {
+        let res = sqlx::query("DELETE FROM database_accounts WHERE id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected() > 0)
+    }
+
     // ---- app store sources / snapshots / cache ----
     fn map_app_source(r: &sqlx::any::AnyRow) -> Result<AppSourceRow> {
         Ok(AppSourceRow {
@@ -3835,6 +4079,95 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn database_instances_and_accounts_crud() {
+        let dir = std::env::temp_dir().join(format!("rspanel-storage-db-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let url = format!("sqlite://{}", dir.join("dbres.db").display());
+        let store = Store::connect(&url, 2).await.unwrap();
+        store.migrate().await.unwrap();
+        store.migrate().await.unwrap();
+        let now = now_ms();
+        let row = DatabaseInstanceRow {
+            id: "d1".into(),
+            host_id: "local".into(),
+            engine: "postgresql".into(),
+            version: None,
+            name: "pg-main".into(),
+            listen_host: "127.0.0.1".into(),
+            port: 5432,
+            service_name: Some("postgresql".into()),
+            managed: "panel".into(),
+            status: "installing".into(),
+            admin_user: Some("postgres".into()),
+            admin_secret_id: Some("sec-admin".into()),
+            config: None,
+            observed: None,
+            last_checked_at: None,
+            last_error: None,
+            created_at: now,
+            updated_at: now,
+            row_version: 1,
+        };
+        store.insert_database_instance(&row).await.unwrap();
+        assert_eq!(
+            store
+                .list_database_instances(Some("local"))
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(
+            store
+                .find_database_instance("local", "postgresql", 5432)
+                .await
+                .unwrap()
+                .is_some()
+        );
+        let mut updated = row.clone();
+        updated.status = "running".into();
+        updated.version = Some("16".into());
+        updated.observed = Some(serde_json::json!({"service_name":"postgresql"}));
+        assert!(store.update_database_instance(&updated).await.unwrap());
+        let got = store.get_database_instance("d1").await.unwrap().unwrap();
+        assert_eq!(got.status, "running");
+        assert_eq!(got.row_version, 2);
+        let account = DatabaseAccountRow {
+            id: "a1".into(),
+            instance_id: "d1".into(),
+            username: "appuser".into(),
+            kind: "user".into(),
+            database_name: Some("appdb".into()),
+            privileges: Some(serde_json::json!({"host":"localhost","grants":[]})),
+            secret_id: Some("sec-user".into()),
+            created_at: now,
+        };
+        store.insert_database_account(&account).await.unwrap();
+        let accounts = store.list_database_accounts("d1").await.unwrap();
+        assert_eq!(accounts.len(), 1);
+        assert_eq!(accounts[0].username, "appuser");
+        let mut account2 = account.clone();
+        account2.secret_id = Some("sec-user-2".into());
+        assert!(store.update_database_account(&account2).await.unwrap());
+        assert_eq!(
+            store
+                .get_database_account("a1")
+                .await
+                .unwrap()
+                .unwrap()
+                .secret_id
+                .as_deref(),
+            Some("sec-user-2")
+        );
+        assert!(store.delete_database_account("a1").await.unwrap());
+        store.insert_database_account(&account).await.unwrap();
+        store.delete_database_instance("d1").await.unwrap();
+        assert!(store.get_database_instance("d1").await.unwrap().is_none());
+        assert!(store.list_database_accounts("d1").await.unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,4 +1,5 @@
-//! Database engine capability detection and connection testing.
+//! Database engine capability detection, lifecycle and SQL/Redis operations.
+pub mod ops;
 use rspanel_proto::DatabaseCapabilityDto;
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::process::Command;
@@ -11,15 +12,23 @@ pub enum DbError {
     Unsupported(String),
     #[error("connection failed: {0}")]
     Connection(String),
+    #[error("dependency missing: {0}")]
+    DependencyMissing(String),
+    #[error("validation failed: {0}")]
+    Validation(String),
+    #[error("command failed: {0}")]
+    Command(String),
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
 }
 pub type Result<T> = std::result::Result<T, DbError>;
 
-fn command_exists(name: &str) -> bool {
+pub(crate) fn command_exists(name: &str) -> bool {
     std::env::var_os("PATH")
         .map(|paths| std::env::split_paths(&paths).any(|p| p.join(name).is_file()))
         .unwrap_or(false)
 }
-fn version_of(bin: &str, arg: &str) -> Option<String> {
+pub(crate) fn version_of(bin: &str, arg: &str) -> Option<String> {
     if !command_exists(bin) {
         return None;
     }

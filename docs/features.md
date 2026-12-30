@@ -52,9 +52,12 @@
 
 ## 4. 数据库
 
-- [x] MySQL/MariaDB、PostgreSQL、Redis 能力探测（已安装/版本/客户端/服务）
-- [x] 数据库实例列表 API 与 TCP 连通性测试（接口 + 页面）
-- [x] 数据库页面展示检测到的引擎能力
+- [x] MySQL/MariaDB、PostgreSQL、Redis 能力探测（已安装/版本/客户端/服务）与 TCP 连通性测试
+- [x] 引擎安装 Job `databases.install`：apt/dnf/pacman 包映射（MariaDB/PostgreSQL/Redis）、systemd 启用启动、端口等待、管理员账号初始化（MariaDB 本地 socket 创建 TCP 管理账号；PostgreSQL 本地 `runuser -u postgres psql` 创建/更新 superuser 密码与可选 initdb；Redis 通过内置 RESP 客户端设置 `requirepass` 并 `CONFIG REWRITE`）；管理员密码加密存 `secrets`，Job 参数不含密码；失败标记 `error`
+- [x] 纳管已有实例（adopt）：Agent `databases.test_auth` 验证 MySQL/PostgreSQL/Redis 管理员凭据与版本后登记 `managed=existing`；重复端口/名称冲突校验；支持启停/重启（systemd 服务状态读回）
+- [x] 数据库/账号管理：MySQL/PostgreSQL 列出/创建/删除数据库（`confirm_name`）、列出/创建/删除用户（`confirm=true`）、授权/回收（权限白名单映射，PostgreSQL 含表级与默认权限）、密码重置；Redis 提供连通性/信息/密码修改与 `DBSIZE`，不开放危险清空；已创建数据库/用户登记 `database_accounts`（三后端迁移 `0006_database_accounts.sql`）
+- [x] 凭据安全与揭示：实例管理员与托管用户密码均以 XChaCha20-Poly1305 加密存储（AAD 绑定实例/账号），列表/详情仅返回 `has_password`；`reveal-credential` 需 `databases:read` + `secrets:reveal`，返回 `Cache-Control: no-store` 并审计；SQL/命令通过临时 0600 defaults-extra-file、stdin SQL、`PGPASSWORD` 子进程环境或内置 RESP 协议传递，避免命令行/日志泄露；凭据验证失败映射脱敏错误
+- [x] 数据库页面：引擎能力、实例列表与安装/纳管表单、启停/重启/移除登记、验证管理员连接、显示管理员凭据、数据库列表/创建/删除、用户列表/创建/删除/重置密码/授权与回收表单
 
 ## 5. 容器与镜像
 

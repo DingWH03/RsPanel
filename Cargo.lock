@@ -1653,6 +1653,7 @@ dependencies = [
 name = "rspanel-database"
 version = "0.1.0"
 dependencies = [
+ "rspanel-pkg",
  "rspanel-proto",
  "serde",
  "serde_json",

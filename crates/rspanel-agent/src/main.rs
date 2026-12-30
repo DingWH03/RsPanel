@@ -423,6 +423,14 @@ fn mutating_method(m: &str) -> bool {
             | "containers.stacks.restart"
             | "containers.stacks.remove"
             | "components.install"
+            | "databases.install"
+            | "databases.instance_action"
+            | "databases.create_database"
+            | "databases.drop_database"
+            | "databases.create_user"
+            | "databases.drop_user"
+            | "databases.grant"
+            | "databases.change_password"
             | "logs.panel.prune"
             | "logs.site.prune"
             | "security.firewall.apply"
@@ -545,6 +553,18 @@ fn sec_err(e: rspanel_security::SecurityError) -> (i32, String, String) {
         E::NotFound(m) => (-32004, "not_found".into(), m),
         E::ApplyFailedRolledBack(m) => (-32000, "apply_failed_rolled_back".into(), m),
         E::ReloadFailed(m) => (-32000, "reload_failed".into(), m),
+        E::Command(m) => (-32000, "operation_failed".into(), m),
+        E::Io(e) => (-32000, "operation_failed".into(), e.to_string()),
+    }
+}
+
+fn db_err(e: rspanel_database::DbError) -> (i32, String, String) {
+    use rspanel_database::DbError as E;
+    match e {
+        E::Unsupported(m) => (-32012, "not_supported".into(), m),
+        E::Connection(m) => (-32000, "connection_failed".into(), m),
+        E::DependencyMissing(m) => (-32012, "dependency_missing".into(), m),
+        E::Validation(m) => (-32602, "invalid_argument".into(), m),
         E::Command(m) => (-32000, "operation_failed".into(), m),
         E::Io(e) => (-32000, "operation_failed".into(), e.to_string()),
     }
@@ -1071,6 +1091,312 @@ async fn dispatch_inner(state: &SharedState, method: &str, params: Value) -> Rpc
             rspanel_database::test_connection(host, port, 1000)
                 .map_err(|e| (-32000, "connection_failed".into(), e.to_string()))?;
             Ok(json!({ "host": host, "port": port, "ok": true }))
+        }
+        "databases.test_auth" => {
+            let engine = str_param(&params, "engine")?.to_string();
+            let host = str_param(&params, "host")?.to_string();
+            let port = params
+                .get("port")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| invalid("missing port"))? as u16;
+            let username = str_param(&params, "username")?.to_string();
+            let password = params
+                .get("password")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            tokio::task::spawn_blocking(move || {
+                rspanel_database::ops::test_auth(&engine, &host, port, &username, &password)
+            })
+            .await
+            .map_err(|e| internal(format!("database test task failed: {e}")))?
+            .map_err(db_err)
+        }
+        "databases.install" => {
+            let engine = str_param(&params, "engine")?.to_string();
+            let port = params
+                .get("port")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| invalid("missing port"))? as u16;
+            let admin_user = str_param(&params, "admin_user")?.to_string();
+            let admin_password = str_param(&params, "admin_password")?.to_string();
+            tokio::task::spawn_blocking(move || {
+                rspanel_database::ops::install_engine(&engine, port, &admin_user, &admin_password)
+            })
+            .await
+            .map_err(|e| internal(format!("database install task failed: {e}")))?
+            .map_err(db_err)
+        }
+        "databases.instance_action" => {
+            let service_name = str_param(&params, "service_name")?.to_string();
+            let action = str_param(&params, "action")?.to_string();
+            tokio::task::spawn_blocking(move || {
+                rspanel_database::ops::instance_action(&service_name, &action)
+            })
+            .await
+            .map_err(|e| internal(format!("database action task failed: {e}")))?
+            .map_err(db_err)
+        }
+        "databases.list_databases" => {
+            let engine = str_param(&params, "engine")?.to_string();
+            let host = str_param(&params, "host")?.to_string();
+            let port = params
+                .get("port")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| invalid("missing port"))? as u16;
+            let admin_user = str_param(&params, "admin_user")?.to_string();
+            let admin_password = str_param(&params, "admin_password")?.to_string();
+            tokio::task::spawn_blocking(move || {
+                rspanel_database::ops::list_databases(
+                    &engine,
+                    &host,
+                    port,
+                    &admin_user,
+                    &admin_password,
+                )
+            })
+            .await
+            .map_err(|e| internal(format!("database list task failed: {e}")))?
+            .map_err(db_err)
+        }
+        "databases.create_database" => {
+            let engine = str_param(&params, "engine")?.to_string();
+            let host = str_param(&params, "host")?.to_string();
+            let port = params
+                .get("port")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| invalid("missing port"))? as u16;
+            let admin_user = str_param(&params, "admin_user")?.to_string();
+            let admin_password = str_param(&params, "admin_password")?.to_string();
+            let name = str_param(&params, "name")?.to_string();
+            let charset = params
+                .get("charset")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let collation = params
+                .get("collation")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let owner = params
+                .get("owner")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            tokio::task::spawn_blocking(move || {
+                rspanel_database::ops::create_database(
+                    &engine,
+                    &host,
+                    port,
+                    &admin_user,
+                    &admin_password,
+                    &name,
+                    charset.as_deref(),
+                    collation.as_deref(),
+                    owner.as_deref(),
+                )
+            })
+            .await
+            .map_err(|e| internal(format!("database create task failed: {e}")))?
+            .map_err(db_err)
+        }
+        "databases.drop_database" => {
+            let engine = str_param(&params, "engine")?.to_string();
+            let host = str_param(&params, "host")?.to_string();
+            let port = params
+                .get("port")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| invalid("missing port"))? as u16;
+            let admin_user = str_param(&params, "admin_user")?.to_string();
+            let admin_password = str_param(&params, "admin_password")?.to_string();
+            let name = str_param(&params, "name")?.to_string();
+            tokio::task::spawn_blocking(move || {
+                rspanel_database::ops::drop_database(
+                    &engine,
+                    &host,
+                    port,
+                    &admin_user,
+                    &admin_password,
+                    &name,
+                )
+            })
+            .await
+            .map_err(|e| internal(format!("database drop task failed: {e}")))?
+            .map_err(db_err)
+        }
+        "databases.list_users" => {
+            let engine = str_param(&params, "engine")?.to_string();
+            let host = str_param(&params, "host")?.to_string();
+            let port = params
+                .get("port")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| invalid("missing port"))? as u16;
+            let admin_user = str_param(&params, "admin_user")?.to_string();
+            let admin_password = str_param(&params, "admin_password")?.to_string();
+            tokio::task::spawn_blocking(move || {
+                rspanel_database::ops::list_users(
+                    &engine,
+                    &host,
+                    port,
+                    &admin_user,
+                    &admin_password,
+                )
+            })
+            .await
+            .map_err(|e| internal(format!("database users task failed: {e}")))?
+            .map_err(db_err)
+        }
+        "databases.create_user" => {
+            let engine = str_param(&params, "engine")?.to_string();
+            let host = str_param(&params, "host")?.to_string();
+            let port = params
+                .get("port")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| invalid("missing port"))? as u16;
+            let admin_user = str_param(&params, "admin_user")?.to_string();
+            let admin_password = str_param(&params, "admin_password")?.to_string();
+            let username = str_param(&params, "username")?.to_string();
+            let password = str_param(&params, "password")?.to_string();
+            let user_host = params
+                .get("user_host")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("localhost")
+                .to_string();
+            let grants: Vec<rspanel_database::ops::GrantSpec> = params
+                .get("grants")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|e| invalid(format!("invalid grants: {e}")))?
+                .unwrap_or_default();
+            tokio::task::spawn_blocking(move || {
+                rspanel_database::ops::create_user(
+                    &engine,
+                    &host,
+                    port,
+                    &admin_user,
+                    &admin_password,
+                    &username,
+                    &password,
+                    &user_host,
+                    &grants,
+                )
+            })
+            .await
+            .map_err(|e| internal(format!("database create user task failed: {e}")))?
+            .map_err(db_err)
+        }
+        "databases.drop_user" => {
+            let engine = str_param(&params, "engine")?.to_string();
+            let host = str_param(&params, "host")?.to_string();
+            let port = params
+                .get("port")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| invalid("missing port"))? as u16;
+            let admin_user = str_param(&params, "admin_user")?.to_string();
+            let admin_password = str_param(&params, "admin_password")?.to_string();
+            let username = str_param(&params, "username")?.to_string();
+            let user_host = params
+                .get("user_host")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("localhost")
+                .to_string();
+            tokio::task::spawn_blocking(move || {
+                rspanel_database::ops::drop_user(
+                    &engine,
+                    &host,
+                    port,
+                    &admin_user,
+                    &admin_password,
+                    &username,
+                    &user_host,
+                )
+            })
+            .await
+            .map_err(|e| internal(format!("database drop user task failed: {e}")))?
+            .map_err(db_err)
+        }
+        "databases.grant" => {
+            let engine = str_param(&params, "engine")?.to_string();
+            let host = str_param(&params, "host")?.to_string();
+            let port = params
+                .get("port")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| invalid("missing port"))? as u16;
+            let admin_user = str_param(&params, "admin_user")?.to_string();
+            let admin_password = str_param(&params, "admin_password")?.to_string();
+            let username = str_param(&params, "username")?.to_string();
+            let user_host = params
+                .get("user_host")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("localhost")
+                .to_string();
+            let database = str_param(&params, "database")?.to_string();
+            let privileges: Vec<String> = params
+                .get("privileges")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .ok_or_else(|| invalid("missing privileges array"))?;
+            let revoke = params
+                .get("revoke")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            tokio::task::spawn_blocking(move || {
+                rspanel_database::ops::grant(
+                    &engine,
+                    &host,
+                    port,
+                    &admin_user,
+                    &admin_password,
+                    &username,
+                    &user_host,
+                    &database,
+                    &privileges,
+                    revoke,
+                )
+            })
+            .await
+            .map_err(|e| internal(format!("database grant task failed: {e}")))?
+            .map_err(db_err)
+        }
+        "databases.change_password" => {
+            let engine = str_param(&params, "engine")?.to_string();
+            let host = str_param(&params, "host")?.to_string();
+            let port = params
+                .get("port")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| invalid("missing port"))? as u16;
+            let admin_user = str_param(&params, "admin_user")?.to_string();
+            let admin_password = str_param(&params, "admin_password")?.to_string();
+            let username = str_param(&params, "username")?.to_string();
+            let user_host = params
+                .get("user_host")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("localhost")
+                .to_string();
+            let new_password = str_param(&params, "new_password")?.to_string();
+            tokio::task::spawn_blocking(move || {
+                rspanel_database::ops::change_password(
+                    &engine,
+                    &host,
+                    port,
+                    &admin_user,
+                    &admin_password,
+                    &username,
+                    &user_host,
+                    &new_password,
+                )
+            })
+            .await
+            .map_err(|e| internal(format!("database password task failed: {e}")))?
+            .map_err(db_err)
         }
         "containers.status" => Ok(
             serde_json::to_value(rspanel_container::status(&state.host_id))

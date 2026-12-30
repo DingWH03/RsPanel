@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 rspanel-proto.workspace = true
+rspanel-pkg.workspace = true
 thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true

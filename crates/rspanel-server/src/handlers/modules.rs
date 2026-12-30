@@ -1164,53 +1164,6 @@ pub async fn certificates_delete(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-pub async fn databases_list(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, ApiError> {
-    let auth = authenticate(&state, &headers).await?;
-    require_perm(&auth, "databases:read")?;
-    let value = agent_call(&state, "databases.capabilities", json!({})).await?;
-    Ok(Json(
-        json!({ "engines": value.get("engines").cloned().unwrap_or_else(|| json!([])), "items": [] }),
-    ))
-}
-
-pub async fn databases_test_connection(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    Json(req): Json<Value>,
-) -> Result<Json<Value>, ApiError> {
-    let auth = authenticate(&state, &headers).await?;
-    require_perm(&auth, "databases:read")?;
-    check_csrf(&auth, &headers)?;
-    let host = req
-        .get("host")
-        .and_then(Value::as_str)
-        .unwrap_or("127.0.0.1");
-    let port = req.get("port").and_then(Value::as_u64).unwrap_or(3306);
-    let value = agent_call(
-        &state,
-        "databases.test_connection",
-        json!({"host": host, "port": port}),
-    )
-    .await?;
-    audit(
-        &state,
-        Some(&auth),
-        "databases.test_connection",
-        Some("local"),
-        Some("database"),
-        Some(&format!("{host}:{port}")),
-        "success",
-        None,
-        None,
-        Some(&headers),
-    )
-    .await;
-    Ok(Json(value))
-}
-
 pub async fn containers_status(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
