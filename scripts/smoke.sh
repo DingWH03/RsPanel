@@ -242,6 +242,9 @@ def build_store_repo():
         ],
     ):
         subprocess.run(args, cwd=repo, check=True)
+    # The server runs as the unprivileged rspanel user and must be able to
+    # clone/read the temporary source (also avoids git safe.directory refusal).
+    run_root(["chown", "-R", "rspanel:rspanel", repo])
     return repo
 
 

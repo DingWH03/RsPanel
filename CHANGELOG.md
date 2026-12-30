@@ -43,6 +43,7 @@
 
 ### Changed
 
+- 前端构建/测试依赖安全升级：`vite` 5→6.4.6、`vitest` 2→5.1.2、`@vitejs/plugin-react` 4.7、`react-router-dom` 6→7.18.8，`pnpm audit --audit-level high` 无高危/严重告警；`web/package.json` 增加 `packageManager: pnpm@9.15.4` 供 GitHub Actions `pnpm/action-setup` 使用。
 - 对外项目名称统一为 **RsPanel**；技术标识符（`rspanel-*`、`/etc/rspanel`、`rspanel.dev` 等）保持小写技术命名。
 - 统一文件能力命名空间为 `files.*`、API 应用路径为 `/app-stacks` 与 `/app-store/*`、指标名 `cpu.usage_pct`、插件能力格式 `capability:<id>@<scope>`、插件 UI 路由 `/plugin-ui/<plugin_id>/<version>/...`（短期 ticket，无 Cookie 依赖）。
 - 安装包默认启用并启动 `rspanel-agent`/`rspanel-server`；`/run/rspanel` 由 tmpfiles 创建为 `0750 root:rspanel`；`agent.toml` 为 `root:root 0600`、`server.toml` 为 `root:rspanel 0640`（含密码时 0600）。
