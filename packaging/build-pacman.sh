@@ -30,6 +30,8 @@ arch = $ARCH
 license = MIT
 depend = systemd
 depend = ca-certificates
+optdepend = nginx: optional web server for Sites
+optdepend = docker: optional container runtime for Containers and App Store
 PKGINFO
 
 cat > "$STAGE/.INSTALL" <<'INSTALL'

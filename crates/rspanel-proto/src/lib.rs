@@ -865,6 +865,8 @@ pub fn openapi_document() -> Value {
             "/api/v1/sites/{id}": {"delete": post("Delete site and rendered config", "sites:manage")},
             "/api/v1/database-instances": {"get": op("List discovered DB capabilities/instances", "databases:read")},
             "/api/v1/database-instances/test-connection": {"post": post("Test TCP connectivity to a database endpoint", "databases:read")},
+            "/api/v1/hosts/{host_id}/components": {"get": op("Detect optional components (nginx/docker) and service state", "host:read")},
+            "/api/v1/hosts/{host_id}/components/install": {"post": post("Install/enable whitelisted component (nginx/docker) as Job", "sites:manage|containers:manage")},
             "/api/v1/containers/status": {"get": op("Container backend status", "containers:read")},
             "/api/v1/containers": {"get": op("List containers", "containers:read")},
             "/api/v1/containers/{id}/actions": {"post": post("Container start/stop/restart action", "containers:manage")},

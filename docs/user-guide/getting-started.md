@@ -29,6 +29,10 @@ Go to **Host → Terminal**, open a new session and run commands interactively. 
 
 Go to **Host → Files**. You can browse directories, upload/download files, edit small text files, rename/copy/move/delete entries, change permissions, and compress/extract archives. Write operations require the `files:write` permission. Large uploads are streamed and never fully buffered in memory.
 
+### Install optional dependencies (Docker / Nginx)
+
+RsPanel packages do **not** force-install Docker or Nginx. When you open **Containers**, **App Store** or **Sites** and the required component is missing, the page shows an install prompt with a one-click **Install & enable** button. The panel runs the distro package manager through its privileged agent as an auditable background Job, enables the systemd service, validates it (`nginx -t` / `docker info`) and refreshes the page. Existing installations are reused; existing `/etc/docker/daemon.json` or Nginx configuration is not overwritten.
+
 ### Create a website or reverse proxy
 
 1. Ensure a web server (OpenResty or Nginx) is installed from **Sites** (the panel offers an install action when detected capabilities allow it).

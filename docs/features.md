@@ -44,6 +44,9 @@
 - 告警规则/通知通道存储 CRUD 与事件查询 API/页面；告警评估与通知发送器尚未接入调度（v0.1.0）
 - 插件 manifest/权限/签名策略校验、UI ticket HMAC 签发与校验库，插件列表与 UI ticket 接口/页面；WASM 运行时与安装管理未启用（v0.1.0）
 
+### 可选组件供应与一键安装
+- 可选组件检测 API 与受控白名单安装（`nginx`、`docker`）：按发行版映射包名（apt/dnf/pacman），通过 Agent 异步 Job 安装、启用 systemd 服务并执行健康校验（`nginx -t` / `docker info`）；Docker 首次安装写入默认日志轮转 `daemon.json`（已有配置不覆盖）；前端在站点/容器/应用页面缺少依赖时显示引导安装按钮与任务进度（v0.1.0）
+
 ### 设置、打包与安装
 - 系统设置读取/更新（站点名、语言、保留天数白名单与审计）与页面（v0.1.0）
 - systemd 单元、sysusers、tmpfiles、deb/rpm/pacman 打包脚本与优先级/配置保留逻辑（v0.1.0）

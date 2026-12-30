@@ -28,6 +28,8 @@ export const API_PATHS = [
   "/api/v1/files/rename",
   "/api/v1/files/stat",
   "/api/v1/hosts",
+  "/api/v1/hosts/{host_id}/components",
+  "/api/v1/hosts/{host_id}/components/install",
   "/api/v1/hosts/{host_id}/health",
   "/api/v1/hosts/{host_id}/metrics",
   "/api/v1/hosts/{host_id}/overview",

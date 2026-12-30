@@ -50,14 +50,14 @@
 
 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
 |----|------|--------|------|------|----------|
-| ISSUE-012 | Docker 引擎探测与安装引导、容器/镜像/网络/卷管理 | P1 | in-progress | containers-apps | 能力探测与引导安装 Job；容器列表/操作/日志/统计/exec；镜像/网络/卷；确认与审计；测试 |
+| ISSUE-012 | Docker 引擎探测与安装引导、容器/镜像/网络/卷管理 | P1 | in-progress | containers-apps | 能力探测与引导安装 Job（已实现 `components.install` 引导安装/启用/校验）；容器列表/操作/日志/统计/exec；镜像/网络/卷；确认与审计；测试 |
 | ISSUE-013 | Compose Stack 与声明式应用商店 | P1 | in-progress | containers-apps | 受管 stack 目录、compose 校验/apply/up/down/logs；模板 manifest/变量 schema/渲染安全/升级/卸载数据保留；内置模板 2–3 个；前端页面 |
 
 ### M4 网站、数据库与安全
 
 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
 |----|------|--------|------|------|----------|
-| ISSUE-014 | 网站与反向代理（Nginx/OpenResty 配置生命周期） | P1 | in-progress | sites-proxy | 后端探测/安装引导；站点 CRUD + apply（校验/备份/替换/reload/健康检查/回滚）；漂移检测；日志尾部；前端页面 |
+| ISSUE-014 | 网站与反向代理（Nginx/OpenResty 配置生命周期） | P1 | in-progress | sites-proxy | 后端探测/安装引导（已实现 `components.install` 安装启用 nginx）；站点 CRUD + apply（校验/写入/reload）；备份版本/健康检查/回滚、漂移检测与日志尾部待完成；前端页面 |
 | ISSUE-015 | 证书管理与 ACME HTTP-01 | P1 | todo | sites-proxy | 证书上传解析/匹配/存储；ACME 账户/签发/续期（含 staging 测试）；绑定站点与自动续期检查；测试 |
 | ISSUE-016 | 数据库引擎管理（MySQL/PostgreSQL/Redis） | P1 | in-progress | databases | 能力探测/安装 Job/纳管/启停；数据库/用户/授权/密码管理（无明文泄露路径）；连通性测试；前端页面；三发行版适配验证 |
 | ISSUE-017 | 防火墙、SSH 加固确认窗口、fail2ban 与安全基线 | P1 | in-progress | security-firewall | UFW/firewalld 规则抽象/apply/回滚；SSH 白名单配置+延迟确认自动回滚（Agent 本地定时器）；fail2ban；基线检查；前端页面 |

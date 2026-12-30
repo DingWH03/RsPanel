@@ -19,6 +19,7 @@
 - 实现告警规则评估辅助库、插件 manifest/权限/签名策略/UI ticket HMAC 库与 5 段 cron 解析基础库。
 - 实现 deb/rpm/pacman 打包脚本、systemd 单元、sysusers、tmpfiles 与 `/etc/rspanel` 默认配置模板，并在本机 Debian 12 arm64 完成 `.deb` 安装与 systemd 启动验证。
 - 生成 `docs/api/openapi.json` 与前端 API 生成物；同步已实现功能清单、路线图状态与打包说明。
+- 新增可选组件引导安装：面板不再强制要求 Docker/Nginx，缺少依赖时在站点/容器/应用页面提示并可通过受控 Job 安装启用（发行版包管理器映射、健康校验、Docker 默认日志轮转配置且不覆盖已有 daemon.json）；`pkg.install` 任意包安装仍保持禁用。
 
 ### Changed
 

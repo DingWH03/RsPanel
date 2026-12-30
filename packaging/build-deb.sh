@@ -23,6 +23,7 @@ Architecture: $DEB_ARCH
 Maintainer: RsPanel Maintainers <maintainers@rspanel.dev>
 Installed-Size: $INSTALLED_SIZE
 Depends: systemd, ca-certificates
+Suggests: nginx, docker.io
 Homepage: https://github.com/DingWH03/RsPanel
 Description: RsPanel server control plane, privileged agent and CLI
  RsPanel is a modern Linux server management panel with a non-privileged

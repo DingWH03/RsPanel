@@ -44,6 +44,9 @@ This file records **implemented and locally verified** user-facing capabilities 
 - Alert rule/channel CRUD storage and event query API/page; evaluator/notification dispatch not yet wired (v0.1.0)
 - Plugin manifest/permission/signature policy validation, HMAC UI ticket library, plugin list/UI-ticket API and page; WASM runtime/installation not enabled (v0.1.0)
 
+### Optional Component Provisioning
+- Component detection API and whitelisted one-click installation (`nginx`, `docker`): distro package mapping (apt/dnf/pacman), asynchronous Agent Job, systemd enablement and health checks (`nginx -t` / `docker info`); Docker first-install writes default log-rotation `daemon.json` without overwriting existing config; frontend prompts and progress on Sites/Containers/Apps pages when a dependency is missing (v0.1.0)
+
 ### Settings, Packaging & Installation
 - System settings read/update (site name, language, retention whitelist + audit) and page (v0.1.0)
 - systemd units, sysusers, tmpfiles, deb/rpm/pacman build scripts with config preservation (v0.1.0)

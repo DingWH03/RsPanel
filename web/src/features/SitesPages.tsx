@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api/client';
 import { useApp } from '../app/context';
 import { Card, Empty, ErrorBox, PageHeader, Table } from '../components/ui';
+import { InstallComponentButton } from '../components/InstallComponentButton';
 
 interface SiteDto {
   id: string; host_id: string; name: string; kind: string; domains: string[];
@@ -14,6 +15,7 @@ export function SitesPage() {
   const [sites, setSites] = useState<SiteDto[]>([]);
   const [error, setError] = useState<unknown>(null);
   const [message, setMessage] = useState('');
+  const [webServer, setWebServer] = useState<{ installed: boolean; running: boolean; version?: string | null } | null>(null);
   const [form, setForm] = useState({ name: '', kind: 'static', domains: '', listen_port: 80, root_path: '/var/www/html', upstream: '', ssl_enabled: false });
 
   const load = useCallback(async () => {
@@ -24,7 +26,16 @@ export function SitesPage() {
     } catch (err) { setError(err); }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  const loadComponents = useCallback(async () => {
+    try {
+      const data = await api<{ items: Array<{ id: string; installed: boolean; running: boolean; version?: string | null }> }>('/hosts/local/components');
+      setWebServer(data.items.find((i) => i.id === 'nginx') ?? null);
+    } catch {
+      setWebServer(null);
+    }
+  }, []);
+
+  useEffect(() => { void load(); void loadComponents(); }, [load, loadComponents]);
 
   async function create(e: FormEvent) {
     e.preventDefault();
@@ -57,6 +68,12 @@ export function SitesPage() {
       <PageHeader title={t('sites.title')} actions={<button className="btn" onClick={() => void load()}>{t('common.refresh')}</button>} />
       <ErrorBox error={error} />
       {message && <div className="alert alert-ok">{message}</div>}
+      {webServer && (!webServer.installed || !webServer.running) && (
+        <div className="alert alert-warn">
+          <p>{t('components.nginxMissing')}</p>
+          <InstallComponentButton component="nginx" label={t('components.installNginx')} onInstalled={() => void loadComponents()} />
+        </div>
+      )}
       <Card title={t('sites.create')}>
         <form className="form-grid" onSubmit={create}>
           <label>{t('common.name')}<input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></label>
@@ -71,7 +88,7 @@ export function SitesPage() {
           <label>{t('sites.rootPath')}<input value={form.root_path} onChange={(e) => setForm({ ...form, root_path: e.target.value })} /></label>
           <label>{t('sites.upstream')}<input placeholder="http://127.0.0.1:3000" value={form.upstream} onChange={(e) => setForm({ ...form, upstream: e.target.value })} /></label>
           <label className="checkbox"><input type="checkbox" checked={form.ssl_enabled} onChange={(e) => setForm({ ...form, ssl_enabled: e.target.checked })} /> {t('sites.ssl')}</label>
-          <div><button className="btn btn-primary">{t('sites.create')}</button></div>
+          <div><button className="btn btn-primary" disabled={!webServer?.installed || !webServer?.running}>{t('sites.create')}</button></div>
         </form>
       </Card>
       <Card>

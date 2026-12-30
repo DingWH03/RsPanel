@@ -28,6 +28,8 @@ URL: https://github.com/DingWH03/RsPanel
 AutoReqProv: no
 Requires: systemd
 Requires: ca-certificates
+Suggests: nginx
+Suggests: docker
 
 %description
 RsPanel is a modern Linux server management panel with a non-privileged

@@ -5,11 +5,13 @@ use axum::response::{IntoResponse, Response};
 use rspanel_core::ids::{new_id, now_ms};
 use rspanel_plugin as plugin;
 use rspanel_proto::*;
-use rspanel_storage::{AlertChannelRow, AlertEventRow, AlertRuleRow, AuditRow, SiteRow};
+use rspanel_storage::{AlertChannelRow, AlertEventRow, AlertRuleRow, AuditRow, JobRow, SiteRow};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
+use std::time::Duration;
 
+use crate::handlers::job_row_to_dto;
 use crate::http_util::*;
 use crate::state::AppState;
 
@@ -264,6 +266,161 @@ pub async fn images_list(
         }
         Err(e) => Err(e),
     }
+}
+
+pub async fn components_list(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(host_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "host:read")?;
+    ensure_local(&host_id)?;
+    let value = agent_call(&state, "components.status", json!({})).await?;
+    Ok(Json(value))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct InstallComponentRequest {
+    pub component: String,
+}
+
+pub async fn components_install(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(host_id): Path<String>,
+    Json(req): Json<InstallComponentRequest>,
+) -> Result<Response, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    ensure_local(&host_id)?;
+    let component = req.component.trim().to_ascii_lowercase();
+    let required_perm = match component.as_str() {
+        "nginx" => "sites:manage",
+        "docker" => "containers:manage",
+        _ => return Err(ApiError::bad_request("component must be nginx or docker")),
+    };
+    require_perm(&auth, required_perm)?;
+    check_csrf(&auth, &headers)?;
+    let job_id = new_id();
+    let op_id = new_id();
+    let fencing = uuid::Uuid::now_v7().to_string();
+    let now = now_ms();
+    let row = JobRow {
+        id: job_id.clone(),
+        host_id: host_id.clone(),
+        kind: "components.install".into(),
+        target_type: Some("component".into()),
+        target_id: Some(component.clone()),
+        status: "queued".into(),
+        progress: Some(0),
+        message: Some(format!("install component {component}")),
+        result_json: None,
+        error_json: None,
+        created_by: Some(auth.user_id.clone()),
+        created_at: now,
+        started_at: None,
+        finished_at: None,
+    };
+    state.store.create_job(&row).await.map_err(db_err)?;
+    audit(
+        &state,
+        Some(&auth),
+        "components.install",
+        Some(&host_id),
+        Some("component"),
+        Some(&component),
+        "success",
+        None,
+        Some(json!({"component": component, "job_id": job_id})),
+        Some(&headers),
+    )
+    .await;
+    let dto = job_row_to_dto(&row);
+    let state2 = state.clone();
+    let job_id_task = job_id.clone();
+    let component_task = component.clone();
+    let host_task = host_id.clone();
+    let actor = auth.username.clone();
+    tokio::spawn(async move {
+        let _ = state2
+            .store
+            .update_job(
+                &job_id_task,
+                "running",
+                Some(10),
+                Some("installing component"),
+                None,
+                None,
+            )
+            .await;
+        let _ = state2
+            .store
+            .append_job_log(
+                &job_id_task,
+                "system",
+                &format!("installing component {component_task}"),
+            )
+            .await;
+        let res = state2
+            .agent
+            .with_timeout(Duration::from_secs(900))
+            .call_with_meta(
+                "components.install",
+                json!({"component": component_task}),
+                Some(&job_id_task),
+                Some(&op_id),
+                Some(&fencing),
+            )
+            .await;
+        let (status, result, err, msg) = match res {
+            Ok(v) => {
+                let note = v
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("component ready")
+                    .to_string();
+                ("succeeded", Some(v), None, Some(note))
+            }
+            Err(e) => (
+                "failed",
+                None,
+                Some(json!({"code": e.code(), "message": e.to_string()})),
+                Some(e.to_string()),
+            ),
+        };
+        if let Some(m) = &msg {
+            let _ = state2.store.append_job_log(&job_id_task, "system", m).await;
+        }
+        let _ = state2
+            .store
+            .update_job(
+                &job_id_task,
+                status,
+                Some(100),
+                msg.as_deref(),
+                result.as_ref(),
+                err.as_ref(),
+            )
+            .await;
+        let _ = state2.events.send(EventEnvelope {
+            topic: "job".into(),
+            event_type: "job.finished".into(),
+            ts: now_ms(),
+            payload: json!({
+                "job_id": job_id_task,
+                "host_id": host_task,
+                "status": status,
+                "kind": "components.install",
+                "component": component_task,
+                "actor": actor
+            }),
+        });
+    });
+    let mut resp = (StatusCode::ACCEPTED, Json(dto)).into_response();
+    if let Ok(v) = axum::http::header::HeaderValue::from_str(&format!("/api/v1/jobs/{job_id}")) {
+        resp.headers_mut().insert(axum::http::header::LOCATION, v);
+    }
+    Ok(resp)
 }
 
 #[derive(Debug, Deserialize)]

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { useApp } from '../app/context';
 import { Card, Empty, ErrorBox, PageHeader, Table } from '../components/ui';
+import { InstallComponentButton } from '../components/InstallComponentButton';
 
 export function DatabasesPage() {
   const { t } = useApp();
@@ -50,7 +51,7 @@ export function DatabasesPage() {
   );
 }
 
-interface ContainerStatus { available: boolean; backend?: string; message?: string }
+interface ContainerStatus { host_id: string; installed: boolean; running: boolean; version?: string | null; compose_available: boolean; message?: string | null }
 interface ContainerSummary { id: string; name: string; image: string; state: string; status: string }
 interface ImageSummary { id: string; repository: string; tag: string; size: string }
 
@@ -66,8 +67,12 @@ export function ContainersPage() {
     try {
       const st = await api<ContainerStatus>('/containers/status');
       setStatus(st);
-      const list = await api<{ items: ContainerSummary[]; message?: string }>('/containers');
-      setItems(list.items);
+      if (st.installed && st.running) {
+        const list = await api<{ items: ContainerSummary[]; message?: string }>('/containers');
+        setItems(list.items);
+      } else {
+        setItems([]);
+      }
       setError(null);
     } catch (err) { setError(err); }
   }, []);
@@ -94,9 +99,16 @@ export function ContainersPage() {
       <ErrorBox error={error} />
       {message && <div className="alert alert-ok">{message}</div>}
       {status && (
-        <div className={`alert ${status.available ? 'alert-ok' : 'alert-warn'}`}>
-          {t('containers.status')}: {status.available ? `available (${status.backend || 'docker'})` : `not available${status.message ? ` — ${status.message}` : ''}`}
-        </div>
+        status.installed && status.running ? (
+          <div className="alert alert-ok">
+            {t('containers.status')}: Docker {status.version || 'available'}{status.compose_available ? ' · compose ✓' : ''}
+          </div>
+        ) : (
+          <div className="alert alert-warn">
+            <p>{status.installed ? t('components.dockerStopped') : t('components.dockerMissing')}</p>
+            <InstallComponentButton component="docker" label={t('components.installDocker')} onInstalled={() => void load()} />
+          </div>
+        )
       )}
       <Card title="Containers">
         <Table head={[t('common.name'), 'Image', t('common.status'), '']}>
@@ -127,16 +139,19 @@ export function AppsPage() {
   const { t } = useApp();
   const [catalog, setCatalog] = useState<Array<{ id: string; name: string; version: string; description: string; category: string }>>([]);
   const [stacks, setStacks] = useState<unknown[]>([]);
+  const [docker, setDocker] = useState<ContainerStatus | null>(null);
   const [error, setError] = useState<unknown>(null);
 
   const load = useCallback(async () => {
     try {
-      const [c, s] = await Promise.all([
+      const [c, s, d] = await Promise.all([
         api<{ items: Array<{ id: string; name: string; version: string; description: string; category: string }> }>('/app-store/catalog'),
         api<{ items: unknown[] }>('/app-stacks'),
+        api<ContainerStatus>('/containers/status'),
       ]);
       setCatalog(c.items);
       setStacks(s.items);
+      setDocker(d);
       setError(null);
     } catch (err) { setError(err); }
   }, []);
@@ -146,6 +161,12 @@ export function AppsPage() {
     <>
       <PageHeader title={t('apps.title')} actions={<button className="btn" onClick={() => void load()}>{t('common.refresh')}</button>} />
       <ErrorBox error={error} />
+      {docker && (!docker.installed || !docker.running) && (
+        <div className="alert alert-warn">
+          <p>{docker.installed ? t('components.dockerStopped') : t('components.dockerMissing')}</p>
+          <InstallComponentButton component="docker" label={t('components.installDocker')} onInstalled={() => void load()} />
+        </div>
+      )}
       <Card title={t('apps.catalog')}>
         <div className="tile-grid">
           {catalog.map((item) => (

@@ -223,6 +223,14 @@ async fn main() {
             post(handlers::databases_test_connection),
         )
         .route(
+            "/api/v1/hosts/{host_id}/components",
+            get(handlers::components_list),
+        )
+        .route(
+            "/api/v1/hosts/{host_id}/components/install",
+            post(handlers::components_install),
+        )
+        .route(
             "/api/v1/containers/status",
             get(handlers::containers_status),
         )

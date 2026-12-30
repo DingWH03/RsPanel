@@ -21,6 +21,7 @@ packaging/
 - Packaging preserves existing `/etc/rspanel/*.toml` on upgrade (`conffiles` / `%config(noreplace)` / Arch `.INSTALL` backup handling).
 - `/run/rspanel` is created by tmpfiles (`0750 root:rspanel`); the socket itself is created by `rspanel-agent` with mode `0660 root:rspanel`. The agent runs as root; `rspanel-server` runs as unprivileged `rspanel`.
 - Systemd installation enables and starts `rspanel-agent` and `rspanel-server`; before the first-run setup token is generated the server stays in a safe uninitialized waiting state.
+- Docker and Nginx are optional: packages only `Suggests` / `optdepend` them, and the panel installs/enables them on demand through the whitelisted `components.install` Job.
 
 Example:
 

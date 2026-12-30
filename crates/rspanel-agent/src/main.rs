@@ -265,12 +265,16 @@ async fn health_handler(
     let caps = json!({
         "systemd": host::command_exists("systemctl"),
         "pkg": rspanel_pkg::detect(),
-        "sites": rspanel_sites::detect_servers(Some(&state.config.sites.managed_include_dir)),
+        "sites": rspanel_sites::detect_servers(if state.config.sites.managed_include_dir.trim().is_empty() { None } else { Some(&state.config.sites.managed_include_dir) }),
+        "components": {
+            "nginx": rspanel_pkg::component_status("nginx").ok(),
+            "docker": rspanel_container::status(&state.host_id)
+        },
         "databases": rspanel_database::capabilities(),
         "container": rspanel_container::status(&state.host_id),
         "firewall": rspanel_security::firewall(),
         "methods": {
-            "host": 1, "files": 1, "terminal": 1, "pkg": 1, "sites": 1, "databases": 1, "containers": 1, "security": 1
+            "host": 1, "files": 1, "terminal": 1, "pkg": 1, "components": 1, "sites": 1, "databases": 1, "containers": 1, "security": 1
         }
     });
     Json(AgentHealth {
@@ -326,6 +330,7 @@ fn mutating_method(m: &str) -> bool {
             | "sites.remove"
             | "containers.action"
             | "containers.pull"
+            | "components.install"
     )
 }
 
@@ -413,6 +418,21 @@ fn host_err(e: host::HostError) -> (i32, String, String) {
         host::HostError::Io(e) => (-32000, "internal".into(), e.to_string()),
     }
 }
+fn pkg_err(e: rspanel_pkg::PkgError) -> (i32, String, String) {
+    match e {
+        rspanel_pkg::PkgError::Unsupported => (
+            -32012,
+            "dependency_missing".into(),
+            "no supported package manager available".into(),
+        ),
+        rspanel_pkg::PkgError::UnknownComponent(m) => (-32602, "invalid_argument".into(), m),
+        rspanel_pkg::PkgError::NotAvailable(m) => (-32012, "dependency_missing".into(), m),
+        rspanel_pkg::PkgError::InvalidName(m) => (-32602, "invalid_argument".into(), m),
+        rspanel_pkg::PkgError::Command(m) => (-32000, "operation_failed".into(), m),
+        rspanel_pkg::PkgError::Io(e) => (-32000, "operation_failed".into(), e.to_string()),
+    }
+}
+
 fn str_param<'a>(params: &'a Value, key: &str) -> Result<&'a str, (i32, String, String)> {
     params
         .get(key)
@@ -649,6 +669,50 @@ async fn dispatch_inner(state: &SharedState, method: &str, params: Value) -> Rpc
             let out = rspanel_pkg::list_installed()
                 .map_err(|e| (-32000, "operation_failed".into(), e.to_string()))?;
             Ok(json!({ "raw": out }))
+        }
+        "components.status" => {
+            let nginx = rspanel_pkg::component_status("nginx").map_err(pkg_err)?;
+            let docker = rspanel_container::status(&state.host_id);
+            Ok(json!({
+                "items": [
+                    {
+                        "id": "nginx",
+                        "name": nginx.name,
+                        "installed": nginx.installed,
+                        "running": nginx.running,
+                        "version": nginx.version,
+                        "service": nginx.service,
+                        "managed_include_dir": sites_managed_dir(state),
+                        "message": nginx.message
+                    },
+                    {
+                        "id": "docker",
+                        "name": "Docker",
+                        "installed": docker.installed,
+                        "running": docker.running,
+                        "version": docker.version,
+                        "service": "docker",
+                        "compose_available": docker.compose_available,
+                        "message": docker.message
+                    }
+                ]
+            }))
+        }
+        "components.install" => {
+            let component = str_param(&params, "component")?.to_string();
+            if !rspanel_pkg::valid_component(&component) {
+                return Err((
+                    -32602,
+                    "invalid_argument".into(),
+                    format!("unsupported component: {component}"),
+                ));
+            }
+            let result =
+                tokio::task::spawn_blocking(move || rspanel_pkg::ensure_component(&component))
+                    .await
+                    .map_err(|e| internal(format!("install task failed: {e}")))?
+                    .map_err(pkg_err)?;
+            Ok(serde_json::to_value(result).map_err(|e| internal(e.to_string()))?)
         }
         "sites.list_servers" => Ok(
             json!({ "servers": rspanel_sites::detect_servers(Some(&state.config.sites.managed_include_dir)) }),

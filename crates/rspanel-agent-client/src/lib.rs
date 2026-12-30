@@ -66,6 +66,15 @@ impl AgentClient {
         &self.socket
     }
 
+    /// Clone this client with a different per-request timeout (for long-running jobs).
+    pub fn with_timeout(&self, timeout: Duration) -> Self {
+        Self {
+            socket: self.socket.clone(),
+            host_id: self.host_id.clone(),
+            timeout: timeout.max(Duration::from_millis(500)),
+        }
+    }
+
     pub async fn call(&self, method: &str, params: Value) -> Result<Value, AgentClientError> {
         self.call_with_meta(method, params, None, None, None).await
     }

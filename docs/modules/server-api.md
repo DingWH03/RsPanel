@@ -97,3 +97,5 @@ crates/rspanel-server/src/
 - Job 状态机/取消/重启恢复/日志截断/并发限流有测试；SSE 断线重连与 `Last-Event-ID` 行为可验证。
 - `/healthz`、`/readyz` 与 Agent 离线降级行为符合 [detailed-design.md](../detailed-design.md) §13。
 - OpenAPI 导出与前端类型生成脚本可运行且 CI 校验无漂移。
+
+> 补充（v0.1.0）：新增 `GET /api/v1/hosts/{host_id}/components`（`host:read`）与 `POST /api/v1/hosts/{host_id}/components/install`（`sites:manage` / `containers:manage`，202 + Job、审计与 SSE `job.finished`）。

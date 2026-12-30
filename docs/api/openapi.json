@@ -724,6 +724,53 @@
         "x-required-permission": "hosts:read"
       }
     },
+    "/api/v1/hosts/{host_id}/components": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Detect optional components (nginx/docker) and service state",
+        "x-required-permission": "host:read"
+      }
+    },
+    "/api/v1/hosts/{host_id}/components/install": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Install/enable whitelisted component (nginx/docker) as Job",
+        "x-required-permission": "sites:manage|containers:manage"
+      }
+    },
     "/api/v1/hosts/{host_id}/health": {
       "get": {
         "responses": {

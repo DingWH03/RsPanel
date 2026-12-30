@@ -163,3 +163,5 @@ healthcheck:
 
 - 外部应用仓库签名体系/在线同步（`app-store.sync`、`app_catalog_cache`）、模板升级迁移动作（受限/WASM/受控 hook）、自定义单容器创建、镜像仓库凭据管理、registry mirror 管理、Compose 项目日志流式/SSE、Podman 适配、应用备份集成（均列入 roadmap v0.2+）。
 - 多机：容器/stack 操作按 `host_id` 路由到目标主机 Agent（M7+ 经 Gateway 流），单主机离线返回 `503 host_offline` 且不影响其他主机；见 [multi-host.md](../multi-host.md)。
+
+> 补充（v0.1.0）：已实现 Docker 能力探测与受控组件安装 `components.install`（白名单 `docker`，映射 apt/dnf/pacman 发行版包，异步 Job、systemd 启用与 `docker info` 健康校验；首次安装可写入默认日志轮转 `/etc/docker/daemon.json`，已有配置保留；不将 `rspanel` 用户加入 docker 组）。

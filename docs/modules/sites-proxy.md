@@ -153,3 +153,5 @@ server {
 - 同一主机内域名+端口唯一；跨主机允许相同域名（如负载均衡），创建时给出跨主机提示但不阻断；证书按主机独立管理，不共享私钥文件。
 - 证书续期调度器在 server 侧按主机触发 Job；所有站点/证书 API、审计、SSE 事件与 Job 携带 `host_id`；单主机离线只影响该主机操作并返回 `503 host_offline`，`/readyz` 仍为 200。
 - 详细多机设计见 [multi-host.md](../multi-host.md)。
+
+> 补充（v0.1.0）：已实现 Web 服务器受控组件安装 `components.install`（白名单 `nginx`，发行版包 `nginx`，异步 Job、systemd 启用与 `nginx -t` 校验），前端在未检测到 Nginx/OpenResty 时提供一键安装引导；默认受管目录为发行版 `conf.d`（文件前缀 `rspanel-`），现有 Nginx 直接纳管。

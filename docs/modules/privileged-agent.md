@@ -85,3 +85,5 @@
 - 命令注入测试：文件名/参数包含 `;`、`$()`、换行、`--` 开头等不会被执行/误解析。
 - 能力发现/版本协商/重连/Agent 重启恢复测试。
 - 无通用 shell/exec 方法暴露；新增 RPC 方法评审检查是否引入任意命令/路径写入能力。
+
+> 补充（v0.1.0）：Agent 暴露 `components.status` 与 `components.install`，仅接受白名单组件（`nginx`/`docker`），由 `rspanel-pkg` 映射发行版包并调用包管理器；长耗时安装由 Server 以 Job + 延长超时调用，Agent 记录操作日志。任意包名安装（`pkg.install`）仍禁用。

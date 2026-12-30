@@ -1624,6 +1624,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "thiserror 2.0.27",
+ "uuid",
 ]
 
 [[package]]
