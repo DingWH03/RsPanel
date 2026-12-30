@@ -17,7 +17,7 @@
 | M3 容器与应用商店 | Docker 管理、Compose stack、应用模板与目录、内置模板、前端页面 | in-progress（Docker 探测/列表/启停与模板预览已实现；Compose/Stack 部署与镜像管理动作待完成） |
 | M4 网站/数据库/安全 | Nginx/OpenResty 站点与 ACME、数据库引擎管理、防火墙/SSH 加固/fail2ban/基线、前端页面 | in-progress（站点 apply、引擎探测/连通性测试、安全只读概览已实现；ACME、数据库纳管、安全变更与 SSH 确认回滚待完成） |
 | M5 告警/插件/打包 | 告警规则与 SMTP/Webhook、审计导出/保留、WASM 插件宿主 MVP、deb/rpm/pacman 与 systemd 打包、release 草稿流程 | in-progress（告警 CRUD、插件清单/权限/UI ticket、三格式打包脚本与 systemd 已实现；告警评估发送、WASM 运行时、审计导出/清理、rpm/pacman 实测待完成） |
-| N1 下一轮迭代（v0.1 功能补齐） | 统一日志系统与固定磁盘归档、日志中心、Job/审计清理、面板设置与运维、系统工具箱 | todo |
+| N1 下一轮迭代（v0.1 功能补齐） | 统一日志系统与固定磁盘归档、日志中心、Job/审计清理、面板设置与运维、系统工具箱 | in-progress（ISSUE-033 日志/归档/access_events 已完成；ISSUE-007/019/034/035 待完成） |
 | M6 v0.1 硬化与发布 | 安全审查、跨发行版/架构矩阵验证、性能基准、文档收口、CHANGELOG/发布 | todo |
 | M7 多机基础（v0.2） | 出站 mTLS Agent Gateway、主机注册/审批/证书生命周期、`host_id` 全链路与远程传输、Job 围栏对账、Agent-only 包与滚动升级、多机前端主机选择器 | todo |
 | M8 多机运营（v0.3） | 主机组与批量操作、主机范围 RBAC/Token/插件授权、多机监控聚合与告警主机选择器、容量/安全硬化 | todo |
@@ -79,7 +79,7 @@
 
 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
 |----|------|--------|------|------|----------|
-| ISSUE-033 | 统一日志系统、固定磁盘归档与日志中心 | P1 | todo | logging/server/agent/frontend | 面板日志固定路径 `/var/log/rspanel/{server,agent,ctl}/`（JSON 行、轮转、gzip 归档、保留/总量清理）；systemd 服务经 journald、站点固定 `/var/log/nginx/rspanel-<site>-*.log` + logrotate、容器/Stack 经 `docker logs`/`compose logs`；SQL 仅保留审计/Job/告警少量结构化日志并分批清理；`logs:read`/`logs:manage`、日志中心 `/logs`、下载/清理审计、脱敏/路径/输出上限测试；详见 [logging.md](modules/logging.md) |
+| ISSUE-033 | 统一日志系统、固定磁盘归档与日志中心 | P1 | review | logging/server/agent/frontend | 面板日志固定路径 `/var/log/rspanel/{server,agent,ctl}/`（JSON 行、轮转、gzip 归档、保留/总量清理）；systemd 服务经 journald、站点固定 `/var/log/nginx/rspanel-<site>-*.log` + logrotate、容器/Stack 经 `docker logs`/`compose logs`；SQL 仅保留审计/Job/告警少量结构化日志并分批清理；`logs:read`/`logs:manage`、日志中心 `/logs`、下载/清理审计、脱敏/路径/输出上限测试；详见 [logging.md](modules/logging.md) |
 | ISSUE-034 | 面板设置与运维（安全入口、HTTPS/绑定域名、面板备份与升级引导） | P1 | todo | server/frontend/users-rbac | 安全入口路径、绑定域名/HTTPS、可信代理配置；面板元数据库+配置的最小备份导出与恢复（主密钥不默认打包并显式提示；完整计划备份仍归 v0.2 scheduler-backup）；版本检查与升级引导/维护提示；权限/审计/测试 |
 | ISSUE-035 | 系统工具箱与受控清理 | P2 | todo | host-monitoring/frontend | 时区/系统信息/磁盘用量展示；受控清理：面板归档/站点日志（联动 ISSUE-033）、journald vacuum（需确认）、Docker prune（容器/镜像/卷分类确认）；发行版更新检查与重启提示；不提供任意命令执行；审计/确认/测试 |
 

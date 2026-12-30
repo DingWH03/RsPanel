@@ -5,9 +5,11 @@ use axum::response::{IntoResponse, Response};
 use rspanel_core::ids::{new_id, now_ms};
 use rspanel_core::permissions as perm;
 use rspanel_proto::*;
+use rspanel_storage::AccessEventRow;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+use crate::handlers::record_access_event;
 use crate::http_util::*;
 use crate::state::AppState;
 
@@ -34,7 +36,7 @@ pub async fn create_session_for_user(
     state: &AppState,
     user_id: &str,
     headers: &HeaderMap,
-) -> Result<(String, String), ApiError> {
+) -> Result<(String, String, String), ApiError> {
     let now = now_ms();
     let abs_ms = state
         .config
@@ -67,7 +69,31 @@ pub async fn create_session_for_user(
         )
         .await
         .map_err(db_err)?;
-    Ok((token, csrf))
+    Ok((token, csrf, session_id))
+}
+
+fn panel_access_event(
+    kind: &str,
+    result: &str,
+    username: &str,
+    headers: &HeaderMap,
+    session_ref: Option<&str>,
+    detail: Value,
+) -> AccessEventRow {
+    AccessEventRow {
+        id: new_id(),
+        ts: now_ms(),
+        host_id: "local".into(),
+        kind: kind.into(),
+        username: Some(username.to_string()),
+        source_ip: client_ip(headers),
+        source_port: None,
+        target: Some("web".into()),
+        result: result.into(),
+        session_ref: session_ref.map(str::to_string),
+        request_id: Some(request_id(headers)),
+        detail: Some(detail),
+    }
 }
 
 fn valid_username(u: &str) -> bool {
@@ -220,7 +246,7 @@ pub async fn auth_setup(
         .delete_state("setup_token_hash")
         .await
         .map_err(db_err)?;
-    let (token, csrf) = create_session_for_user(&state, &user_id, &headers).await?;
+    let (token, csrf, session_id) = create_session_for_user(&state, &user_id, &headers).await?;
     let user = state
         .store
         .get_user_by_id(&user_id)
@@ -239,6 +265,18 @@ pub async fn auth_setup(
         None,
         Some(json!({"username": username})),
         Some(&headers),
+    )
+    .await;
+    record_access_event(
+        &state,
+        panel_access_event(
+            "panel_setup",
+            "success",
+            &user.username,
+            &headers,
+            Some(&session_id),
+            json!({"method": "setup_token"}),
+        ),
     )
     .await;
     let cookie = session_cookie(&state, &token, None);
@@ -276,6 +314,18 @@ pub async fn auth_login(
             Some(&headers),
         )
         .await;
+        record_access_event(
+            &state,
+            panel_access_event(
+                "panel_login_failed",
+                "failure",
+                &username,
+                &headers,
+                None,
+                json!({"reason": "invalid_credentials"}),
+            ),
+        )
+        .await;
         return Err(fail());
     };
     if user.status != "active" || !verify_password(&req.password, &user.password_hash) {
@@ -292,10 +342,39 @@ pub async fn auth_login(
             Some(&headers),
         )
         .await;
+        record_access_event(
+            &state,
+            panel_access_event(
+                "panel_login_failed",
+                "failure",
+                &user.username,
+                &headers,
+                None,
+                json!({"reason": "invalid_credentials"}),
+            ),
+        )
+        .await;
         return Err(fail());
     }
     if user.totp_enabled {
-        return Err(if req.totp.as_deref().unwrap_or("").is_empty() {
+        let reason = if req.totp.as_deref().unwrap_or("").is_empty() {
+            "totp_required"
+        } else {
+            "invalid_totp"
+        };
+        record_access_event(
+            &state,
+            panel_access_event(
+                "panel_login_failed",
+                "failure",
+                &user.username,
+                &headers,
+                None,
+                json!({"reason": reason}),
+            ),
+        )
+        .await;
+        return Err(if reason == "totp_required" {
             ApiError::unauthorized("totp_required", "TOTP code is required")
         } else {
             ApiError::unauthorized(
@@ -304,7 +383,7 @@ pub async fn auth_login(
             )
         });
     }
-    let (token, csrf) = create_session_for_user(&state, &user.id, &headers).await?;
+    let (token, csrf, session_id) = create_session_for_user(&state, &user.id, &headers).await?;
     let _ = state.store.update_last_login(&user.id).await;
     let user = state
         .store
@@ -324,6 +403,18 @@ pub async fn auth_login(
         None,
         None,
         Some(&headers),
+    )
+    .await;
+    record_access_event(
+        &state,
+        panel_access_event(
+            "panel_login",
+            "success",
+            &user.username,
+            &headers,
+            Some(&session_id),
+            json!({"method": "password"}),
+        ),
     )
     .await;
     let cookie = session_cookie(&state, &token, None);
@@ -353,6 +444,18 @@ pub async fn auth_logout(
         None,
         None,
         Some(&headers),
+    )
+    .await;
+    record_access_event(
+        &state,
+        panel_access_event(
+            "panel_logout",
+            "success",
+            &auth.username,
+            &headers,
+            Some(&auth.session_id),
+            json!({}),
+        ),
     )
     .await;
     let cookie = session_cookie(&state, "", Some(0));

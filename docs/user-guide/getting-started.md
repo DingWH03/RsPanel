@@ -29,6 +29,10 @@ Go to **Host → Terminal**, open a new session and run commands interactively. 
 
 Go to **Host → Files**. You can browse directories, upload/download files, edit small text files, rename/copy/move/delete entries, change permissions, and compress/extract archives. Write operations require the `files:write` permission. Large uploads are streamed and never fully buffered in memory.
 
+### View logs and login/connection monitoring
+
+Open **Log Center** (`/logs`) to inspect panel logs (`server`/`agent`/`ctl`), systemd service logs, managed site access/error logs, container logs, and a **Logins & Connections** view. Panel logs are written to fixed paths under `/var/log/rspanel/{server,agent,ctl}/` and rotated/compressed into `.log.gz` archives (downloadable from the panel). Panel login/logout/failures and SSH authentication events are stored as small records in the SQL metadata database (`access_events`, default 90-day retention); raw service/site/container logs stay on disk (journald, `/var/log/nginx/rspanel-*`, Docker `json-file`). Viewing/downloading/cleanup requires `logs:read`/`logs:manage` and is audited.
+
 ### Install optional dependencies (Docker / Nginx)
 
 RsPanel packages do **not** force-install Docker or Nginx. When you open **Containers**, **App Store** or **Sites** and the required component is missing, the page shows an install prompt with a one-click **Install & enable** button. The panel runs the distro package manager through its privileged agent as an auditable background Job, enables the systemd service, validates it (`nginx -t` / `docker info`) and refreshes the page. Existing installations are reused; existing `/etc/docker/daemon.json` or Nginx configuration is not overwritten.

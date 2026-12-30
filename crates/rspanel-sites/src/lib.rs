@@ -167,11 +167,24 @@ pub fn validate(spec: &SiteSpec) -> Result<()> {
 
 pub fn render(spec: &SiteSpec) -> Result<String> {
     validate(spec)?;
+    let safe_name = spec.name.replace(
+        |c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_',
+        "_",
+    );
+    let log_dir = if find_bin("openresty").is_some() {
+        "/usr/local/openresty/nginx/logs"
+    } else {
+        "/var/log/nginx"
+    };
     let mut cfg = format!(
-        "# managed by rspanel: site {}\nserver {{\n    listen {};\n    server_name {};\n",
+        "# managed by rspanel: site {}\nserver {{\n    listen {};\n    server_name {};\n    access_log {}/rspanel-{}-access.log;\n    error_log {}/rspanel-{}-error.log;\n",
         spec.name,
         spec.listen_port,
-        spec.domains.join(" ")
+        spec.domains.join(" "),
+        log_dir,
+        safe_name,
+        log_dir,
+        safe_name
     );
     match spec.kind.as_str() {
         "static" => {

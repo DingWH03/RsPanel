@@ -1,6 +1,6 @@
 # 用户、RBAC 与会话模块（users-rbac）
 
-> 实现状态（v0.1.0 未发布）：已实现 setup token、登录/登出/会话/CSRF、Argon2id、内置/自定义角色权限、用户管理与 reset-admin；TOTP、API Token、登录限流与恢复码待完成。
+> 实现状态（v0.1.0 未发布）：已实现 setup token、登录/登出/会话/CSRF、Argon2id、内置/自定义角色权限、用户管理与 reset-admin；N1 已加入 `logs:read`/`logs:manage` 权限；TOTP、API Token、登录限流与恢复码待完成。
 
 ## 1. 职责与边界
 
@@ -33,7 +33,7 @@
 | 插件 | `plugins:read`, `plugins:manage` |
 | 设置 | `settings:read`, `settings:manage` |
 | 凭据揭示 | `secrets:reveal` |
-| 日志（N1） | `logs:read`, `logs:manage`（查看/跟随/下载日志与归档；清理归档/日志保留） |
+| 日志（已实现） | `logs:read`, `logs:manage`（查看/下载日志与归档；清理归档/日志保留） |
 | 调度（v0.2） | `scheduler:read`, `scheduler:manage` |
 | 备份（v0.2） | `backups:read`, `backups:manage` |
 | 通配 | `*`（仅内置 `super_admin` 使用） |

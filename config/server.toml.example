@@ -57,6 +57,15 @@ job_days = 30
 job_log_days = 14
 metric_1m_days = 7
 metric_5m_days = 30
+access_event_days = 90
+site_log_days = 14
 
 [telemetry]
 log_level = "info"
+
+[logging]
+# Fixed-path structured panel logs; rotated and gzip-archived under <dir>/archive.
+dir = "/var/log/rspanel/server"
+max_size_mb = 20
+retention_days = 30
+archive_max_mb = 512

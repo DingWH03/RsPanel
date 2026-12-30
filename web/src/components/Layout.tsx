@@ -14,6 +14,7 @@ const navItems: Array<{ to: string; label: string; perm?: string; group: string 
   { to: '/apps', label: 'nav.apps', perm: 'apps:read', group: 'services' },
   { to: '/security', label: 'nav.security', perm: 'security:read', group: 'services' },
   { to: '/jobs', label: 'nav.jobs', group: 'ops' },
+  { to: '/logs', label: 'nav.logs', perm: 'logs:read', group: 'ops' },
   { to: '/users', label: 'nav.users', perm: 'users:read', group: 'admin' },
   { to: '/audit', label: 'nav.audit', perm: 'audit:read', group: 'admin' },
   { to: '/alerts', label: 'nav.alerts', perm: 'alerts:read', group: 'admin' },

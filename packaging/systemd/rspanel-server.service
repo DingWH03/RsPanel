@@ -20,7 +20,7 @@ ProtectHome=true
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
-ReadWritePaths=/var/lib/rspanel
+ReadWritePaths=/var/lib/rspanel /var/log/rspanel/server
 RestrictSUIDSGID=true
 LockPersonality=true
 

@@ -96,6 +96,55 @@ fn fix_sqlite_ownership(config: &rspanel_core::config::ServerConfig) {
     }
 }
 
+fn log_ctl(action: &str, detail: serde_json::Value) {
+    use std::io::Write;
+    let dir =
+        std::env::var("RSPANEL_CTL_LOG_DIR").unwrap_or_else(|_| "/var/log/rspanel/ctl".into());
+    let Ok(store) =
+        rspanel_core::logging::LogStore::new(&dir, "ctl", 20 * 1024 * 1024, 30, 128 * 1024 * 1024)
+    else {
+        return;
+    };
+    let mut w = store.writer();
+    let line = serde_json::json!({
+        "ts": rspanel_core::ids::now_ms(),
+        "level": "INFO",
+        "target": "rspanel-ctl",
+        "action": action,
+        "detail": detail,
+        "message": format!("rspanel-ctl {action}")
+    });
+    let _ = writeln!(w, "{}", line);
+}
+
+async fn audit_ctl(
+    store: &Store,
+    action: &str,
+    resource_type: &str,
+    resource_id: Option<&str>,
+    result: &str,
+    detail: serde_json::Value,
+) {
+    let row = rspanel_storage::AuditRow {
+        id: rspanel_core::ids::new_id(),
+        ts: rspanel_core::ids::now_ms(),
+        host_id: None,
+        actor_type: "system".into(),
+        actor_id: None,
+        actor_name: "root".into(),
+        action: action.into(),
+        resource_type: Some(resource_type.into()),
+        resource_id: resource_id.map(str::to_string),
+        result: result.into(),
+        error_code: None,
+        source_ip: None,
+        request_id: None,
+        job_id: None,
+        detail: Some(detail),
+    };
+    let _ = store.insert_audit(&row).await;
+}
+
 async fn open_store(args: &Args) -> Result<(rspanel_core::config::ServerConfig, Store)> {
     let config = load_server_config(&args.config).context("load server config")?;
     let store = Store::connect(&config.database.url, config.database.max_connections)
@@ -184,6 +233,17 @@ async fn run() -> Result<()> {
                 "A copy was written to {} (mode 0600).",
                 token_path.display()
             );
+            audit_ctl(
+                &store,
+                "ctl.setup_token",
+                "bootstrap",
+                None,
+                "success",
+                serde_json::json!({"expires_at": expires_at}),
+            )
+            .await;
+            fix_sqlite_ownership(&config);
+            log_ctl("setup-token", serde_json::json!({"expires_at": expires_at}));
             Ok(())
         }
         Some("reset-admin") => {
@@ -202,6 +262,20 @@ async fn run() -> Result<()> {
             store.update_password(&user.id, &hash).await?;
             store.revoke_user_sessions(&user.id).await?;
             fix_sqlite_ownership(&config);
+            audit_ctl(
+                &store,
+                "ctl.reset_admin",
+                "user",
+                Some(&user.id),
+                "success",
+                serde_json::json!({"username": user.username}),
+            )
+            .await;
+            fix_sqlite_ownership(&config);
+            log_ctl(
+                "reset-admin",
+                serde_json::json!({"username": user.username}),
+            );
             println!("Password for {} has been reset:", user.username);
             println!("{password}");
             Ok(())

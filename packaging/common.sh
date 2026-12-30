@@ -57,6 +57,9 @@ stage_common() {
     "$stage/etc/rspanel/certs" \
     "$stage/var/lib/rspanel/server" \
     "$stage/var/lib/rspanel/plugins" \
+    "$stage/var/log/rspanel/server" \
+    "$stage/var/log/rspanel/agent" \
+    "$stage/var/log/rspanel/ctl" \
     "$stage/opt/rspanel/stacks"
   install -m 0755 "$ROOT/target/release/rspanel-agent" "$stage/usr/bin/rspanel-agent"
   install -m 0755 "$ROOT/target/release/rspanel-server" "$stage/usr/bin/rspanel-server"
@@ -82,13 +85,13 @@ fi
 if command -v systemd-tmpfiles >/dev/null 2>&1; then
   systemd-tmpfiles --create rspanel.conf >/dev/null 2>&1 || true
 fi
-for d in /run/rspanel /var/lib/rspanel /var/lib/rspanel/server /var/lib/rspanel/plugins /etc/rspanel /etc/rspanel/certs /opt/rspanel /opt/rspanel/stacks; do
+for d in /run/rspanel /var/lib/rspanel /var/lib/rspanel/server /var/lib/rspanel/plugins /etc/rspanel /etc/rspanel/certs /opt/rspanel /opt/rspanel/stacks /var/log/rspanel /var/log/rspanel/server /var/log/rspanel/agent /var/log/rspanel/ctl; do
   install -d "$d"
 done
-chown root:rspanel /run/rspanel /etc/rspanel
-chmod 0750 /run/rspanel /etc/rspanel
-chown -R rspanel:rspanel /var/lib/rspanel/server /var/lib/rspanel/plugins
-chmod 0750 /var/lib/rspanel /var/lib/rspanel/server /var/lib/rspanel/plugins
+chown root:rspanel /run/rspanel /etc/rspanel /var/log/rspanel /var/log/rspanel/agent /var/log/rspanel/ctl
+chmod 0750 /run/rspanel /etc/rspanel /var/log/rspanel /var/log/rspanel/agent /var/log/rspanel/ctl
+chown -R rspanel:rspanel /var/lib/rspanel/server /var/lib/rspanel/plugins /var/log/rspanel/server
+chmod 0750 /var/lib/rspanel /var/lib/rspanel/server /var/lib/rspanel/plugins /var/log/rspanel/server
 chown root:rspanel /etc/rspanel/server.toml || true
 chmod 0640 /etc/rspanel/server.toml || true
 chown root:root /etc/rspanel/agent.toml || true

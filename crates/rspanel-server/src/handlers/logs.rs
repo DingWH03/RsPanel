@@ -1,0 +1,483 @@
+use axum::Json;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::Response;
+use rspanel_core::ids::now_ms;
+use rspanel_storage::AccessEventRow;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::sync::Arc;
+
+use crate::http_util::*;
+use crate::state::AppState;
+
+fn ensure_local(host_id: &str) -> Result<(), ApiError> {
+    if host_id == "local" {
+        Ok(())
+    } else {
+        Err(ApiError::not_found("host not found").with_host(host_id))
+    }
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct PanelLogQuery {
+    pub source: Option<String>,
+    pub lines: Option<u32>,
+    pub q: Option<String>,
+    pub level: Option<String>,
+}
+
+pub async fn panel_logs(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(host_id): Path<String>,
+    Query(q): Query<PanelLogQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "logs:read")?;
+    ensure_local(&host_id)?;
+    let source = q.source.unwrap_or_else(|| "server".into());
+    match source.as_str() {
+        "server" | "agent" | "ctl" => {}
+        _ => return Err(ApiError::bad_request("source must be server, agent or ctl")),
+    }
+    let value = agent_call(
+        &state,
+        "logs.panel.query",
+        json!({
+            "source": source,
+            "lines": q.lines.unwrap_or(200).clamp(1, 2000),
+            "q": q.q,
+            "level": q.level
+        }),
+    )
+    .await?;
+    Ok(Json(value))
+}
+
+pub async fn panel_archives(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(host_id): Path<String>,
+    Query(q): Query<PanelLogQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "logs:read")?;
+    ensure_local(&host_id)?;
+    let source = q.source.unwrap_or_else(|| "server".into());
+    let value = agent_call(&state, "logs.panel.archives", json!({ "source": source })).await?;
+    Ok(Json(value))
+}
+
+pub async fn panel_archive_download(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path((host_id, name)): Path<(String, String)>,
+    Query(q): Query<PanelLogQuery>,
+) -> Result<Response, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "logs:read")?;
+    ensure_local(&host_id)?;
+    let source = q.source.unwrap_or_else(|| "server".into());
+    if name.contains('/')
+        || name.contains('\\')
+        || name.contains("..")
+        || !name.ends_with(".log.gz")
+    {
+        return Err(ApiError::bad_request("invalid archive name"));
+    }
+    let value = agent_call(
+        &state,
+        "logs.panel.archive_download",
+        json!({ "source": source, "name": name }),
+    )
+    .await?;
+    let content = value
+        .get("content")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    audit(
+        &state,
+        Some(&auth),
+        "logs.archive_download",
+        Some(&host_id),
+        Some("log_archive"),
+        Some(&name),
+        "success",
+        None,
+        Some(json!({ "source": source, "size": content.len() })),
+        Some(&headers),
+    )
+    .await;
+    let mut resp = Response::new(axum::body::Body::from(content));
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        header::HeaderValue::from_static("text/plain; charset=utf-8"),
+    );
+    if let Ok(v) = header::HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) {
+        resp.headers_mut().insert(header::CONTENT_DISPOSITION, v);
+    }
+    Ok(resp)
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct UnitLogQuery {
+    pub lines: Option<u32>,
+    pub q: Option<String>,
+}
+
+pub async fn unit_logs(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path((host_id, unit)): Path<(String, String)>,
+    Query(q): Query<UnitLogQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "logs:read")?;
+    ensure_local(&host_id)?;
+    let value = agent_call(
+        &state,
+        "logs.unit.query",
+        json!({ "unit": unit, "lines": q.lines.unwrap_or(200).clamp(1, 2000), "q": q.q }),
+    )
+    .await?;
+    Ok(Json(value))
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct SiteLogQuery {
+    pub kind: Option<String>,
+    pub lines: Option<u32>,
+    pub q: Option<String>,
+}
+
+pub async fn site_logs(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<SiteLogQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "logs:read")?;
+    let site = state
+        .store
+        .list_sites(None)
+        .await
+        .map_err(db_err)?
+        .into_iter()
+        .find(|s| s.id == id)
+        .ok_or_else(|| ApiError::not_found("site not found"))?;
+    let kind = q.kind.unwrap_or_else(|| "access".into());
+    if !matches!(kind.as_str(), "access" | "error") {
+        return Err(ApiError::bad_request("kind must be access or error"));
+    }
+    let value = agent_call(
+        &state,
+        "logs.site.query",
+        json!({ "site_name": site.name, "kind": kind, "lines": q.lines.unwrap_or(200).clamp(1, 2000), "q": q.q }),
+    )
+    .await?;
+    Ok(Json(value))
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct ContainerLogQuery {
+    pub tail: Option<u32>,
+    pub timestamps: Option<bool>,
+    pub q: Option<String>,
+}
+
+pub async fn container_logs(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<ContainerLogQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "logs:read")?;
+    let value = agent_call(
+        &state,
+        "logs.container.query",
+        json!({
+            "id": id,
+            "tail": q.tail.unwrap_or(200).clamp(1, 2000),
+            "timestamps": q.timestamps.unwrap_or(false),
+            "q": q.q
+        }),
+    )
+    .await?;
+    Ok(Json(value))
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct AccessEventQuery {
+    pub limit: Option<u32>,
+    pub kind: Option<String>,
+    pub username: Option<String>,
+}
+
+pub async fn access_events_list(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(host_id): Path<String>,
+    Query(q): Query<AccessEventQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "logs:read")?;
+    ensure_local(&host_id)?;
+    let limit = q.limit.unwrap_or(100).clamp(1, 500) as i64;
+    let rows = state
+        .store
+        .list_access_events(
+            limit,
+            Some(&host_id),
+            q.kind.as_deref().filter(|s| !s.is_empty()),
+            q.username.as_deref().filter(|s| !s.is_empty()),
+        )
+        .await
+        .map_err(db_err)?;
+    let items: Vec<Value> = rows
+        .into_iter()
+        .map(|e| {
+            json!({
+                "id": e.id,
+                "ts": e.ts,
+                "host_id": e.host_id,
+                "kind": e.kind,
+                "username": e.username,
+                "source_ip": e.source_ip,
+                "source_port": e.source_port,
+                "target": e.target,
+                "result": e.result,
+                "session_ref": e.session_ref,
+                "request_id": e.request_id,
+                "detail": e.detail
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "items": items })))
+}
+
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct CleanupStats {
+    pub audit_logs: u64,
+    pub job_logs: u64,
+    pub jobs: u64,
+    pub access_events: u64,
+}
+
+pub async fn run_sql_retention(state: &AppState) -> Result<CleanupStats, ApiError> {
+    let now = now_ms();
+    let ret = &state.config.retention;
+    let day = 86_400_000i64;
+    let audit = state
+        .store
+        .prune_audit_before(now - ret.audit_days as i64 * day)
+        .await
+        .map_err(db_err)?;
+    let job_logs = state
+        .store
+        .prune_job_logs_before(now - ret.job_log_days as i64 * day)
+        .await
+        .map_err(db_err)?;
+    let jobs = state
+        .store
+        .prune_jobs_before(now - ret.job_days as i64 * day)
+        .await
+        .map_err(db_err)?;
+    let access_events = state
+        .store
+        .prune_access_events_before(now - ret.access_event_days as i64 * day)
+        .await
+        .map_err(db_err)?;
+    Ok(CleanupStats {
+        audit_logs: audit,
+        job_logs,
+        jobs,
+        access_events,
+    })
+}
+
+/// Periodic retention task: prunes SQL tables and the server's own log archives.
+pub async fn run_retention_cleanup(state: &AppState) {
+    match run_sql_retention(state).await {
+        Ok(stats) => {
+            if stats.audit_logs + stats.job_logs + stats.jobs + stats.access_events > 0 {
+                tracing::info!(
+                    audit_logs = stats.audit_logs,
+                    job_logs = stats.job_logs,
+                    jobs = stats.jobs,
+                    access_events = stats.access_events,
+                    "retention cleanup completed"
+                );
+            }
+        }
+        Err(e) => tracing::warn!(error = %e.detail, "retention cleanup failed"),
+    }
+    let logging = &state.config.logging;
+    let archive_dir = std::path::Path::new(&logging.dir).join("archive");
+    if let Err(e) = rspanel_core::logging::prune_archives(
+        &archive_dir,
+        logging.retention_days,
+        logging.archive_max_mb * 1024 * 1024,
+    ) {
+        tracing::warn!("panel log archive prune failed: {e}");
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CleanupRequest {
+    pub target: String,
+    pub source: Option<String>,
+    pub older_than_days: Option<u64>,
+    pub confirm: Option<bool>,
+}
+
+pub async fn logs_cleanup(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(host_id): Path<String>,
+    Json(req): Json<CleanupRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "logs:manage")?;
+    check_csrf(&auth, &headers)?;
+    ensure_local(&host_id)?;
+    if req.confirm != Some(true) {
+        return Err(ApiError::bad_request("confirm=true is required"));
+    }
+    let value = match req.target.as_str() {
+        "panel_archive" => {
+            let source = req.source.clone().unwrap_or_else(|| "server".into());
+            match source.as_str() {
+                "server" | "agent" | "ctl" => {}
+                _ => return Err(ApiError::bad_request("source must be server, agent or ctl")),
+            }
+            agent_call(
+                &state,
+                "logs.panel.prune",
+                json!({ "source": source, "older_than_days": req.older_than_days }),
+            )
+            .await?
+        }
+        "sql_retention" => {
+            let stats = run_sql_retention(&state).await?;
+            serde_json::to_value(stats).map_err(|e| ApiError::internal(e.to_string()))?
+        }
+        _ => {
+            return Err(ApiError::bad_request(
+                "target must be panel_archive or sql_retention",
+            ));
+        }
+    };
+    audit(
+        &state,
+        Some(&auth),
+        "logs.cleanup",
+        Some(&host_id),
+        Some("logs"),
+        Some(&req.target),
+        "success",
+        None,
+        Some(json!({ "target": req.target, "source": req.source, "older_than_days": req.older_than_days })),
+        Some(&headers),
+    )
+    .await;
+    Ok(Json(
+        json!({ "ok": true, "target": req.target, "result": value }),
+    ))
+}
+
+/// Record a panel login/logout/SSH connection event in the small SQL monitoring table.
+pub async fn record_access_event(state: &AppState, row: AccessEventRow) {
+    if let Err(e) = state.store.insert_access_event(&row).await {
+        tracing::warn!("failed to record access event: {e}");
+    }
+}
+
+/// Poll the Agent for SSH authentication events and persist batches into SQL.
+pub async fn run_ssh_event_collector(state: Arc<AppState>) {
+    let mut interval = tokio::time::interval(std::time::Duration::from_secs(10));
+    loop {
+        interval.tick().await;
+        let cursor = match state.store.get_state("ssh_events_cursor_ms").await {
+            Ok(Some(v)) => v.parse::<i64>().unwrap_or(0),
+            _ => 0,
+        };
+        let now = now_ms();
+        let since = if cursor > 0 {
+            cursor - 2000
+        } else {
+            now - 60_000
+        };
+        let value = match state
+            .agent
+            .call("security.ssh.events", json!({ "since_ms": since }))
+            .await
+        {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        let mut rows = Vec::new();
+        if let Some(items) = value.get("items").and_then(Value::as_array) {
+            for item in items {
+                let ts = item.get("ts_ms").and_then(Value::as_i64).unwrap_or(0);
+                if ts <= 0 {
+                    continue;
+                }
+                let kind = item
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .unwrap_or("ssh_login");
+                let username = item.get("username").and_then(Value::as_str);
+                let source_ip = item.get("source_ip").and_then(Value::as_str);
+                let source_port = item.get("source_port").and_then(Value::as_i64);
+                let result = item
+                    .get("result")
+                    .and_then(Value::as_str)
+                    .unwrap_or("success");
+                let method = item.get("method").and_then(Value::as_str);
+                let fingerprint = format!(
+                    "ssh|{ts}|{kind}|{}|{}|{}|{}",
+                    username.unwrap_or(""),
+                    source_ip.unwrap_or(""),
+                    source_port.unwrap_or(0),
+                    method.unwrap_or("")
+                );
+                rows.push(AccessEventRow {
+                    id: sha256_hex(&fingerprint),
+                    ts,
+                    host_id: "local".into(),
+                    kind: kind.into(),
+                    username: username.map(str::to_string),
+                    source_ip: source_ip.map(str::to_string),
+                    source_port,
+                    target: Some("ssh".into()),
+                    result: result.into(),
+                    session_ref: None,
+                    request_id: None,
+                    detail: Some(json!({ "method": method })),
+                });
+            }
+        }
+        if !rows.is_empty() {
+            match state.store.insert_access_events(&rows).await {
+                Ok(n) if n > 0 => tracing::info!(inserted = n, "recorded SSH access events"),
+                Ok(_) => {}
+                Err(e) => tracing::warn!("failed to store SSH access events: {e}"),
+            }
+        }
+        let new_cursor = (now - 2000).max(cursor);
+        let _ = state
+            .store
+            .set_state("ssh_events_cursor_ms", &new_cursor.to_string())
+            .await;
+    }
+}
+
+/// Keep StatusCode imported for future streaming responses.
+#[allow(dead_code)]
+fn _status() -> StatusCode {
+    StatusCode::OK
+}

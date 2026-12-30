@@ -45,3 +45,8 @@ ssh_confirm_window_secs = 60
 
 [log]
 level = "info"
+dir = "/var/log/rspanel/agent"
+file_enabled = true
+max_size_mb = 20
+retention_days = 30
+archive_max_mb = 512

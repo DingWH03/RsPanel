@@ -45,6 +45,7 @@ erDiagram
     hosts ||--o{ app_stacks : hosts
     hosts ||--o{ jobs : targets
     hosts ||--o{ audit_logs : targets
+    hosts ||--o{ access_events : monitors
     hosts ||--o{ metric_rollups : emits
     hosts ||--o{ alert_events : affects
     hosts ||--o{ host_enrollment_tokens : enrolls
@@ -150,6 +151,23 @@ erDiagram
 
 **`alert_deliveries`**：`id`、`event_id`（FK CASCADE）、`channel_id`（FK RESTRICT）、`status`（`pending`/`success`/`failed`）、`attempt`、`response_code` NULL、`error_message` NULL（脱敏截断）、`created_at`、`finished_at` NULL。
 
+**`access_events`**（设备/登录监视事件，少量 SQL 日志；N1）
+
+| 列 | 类型 | 说明 |
+|----|------|------|
+| `id` | ID | 主键（面板事件 UUID v7；SSH 事件为事件内容 SHA-256 十六进制去重键） |
+| `ts` | BIGINT | 事件时间（毫秒 UTC） |
+| `host_id` | VARCHAR(64) | 目标主机（v0.1 `local`） |
+| `kind` | VARCHAR(32) | `panel_login`/`panel_logout`/`panel_login_failed`/`panel_setup`/`ssh_login`/`ssh_login_failed` |
+| `username` | VARCHAR(128) NULL | 尝试/成功登录用户名 |
+| `source_ip` / `source_port` | VARCHAR(64) / BIGINT NULL | 来源 IP/端口 |
+| `target` | VARCHAR(255) NULL | `web` 或 `ssh` |
+| `result` | VARCHAR(16) | `success`/`failure` |
+| `session_ref` / `request_id` | VARCHAR(128) / VARCHAR(64) NULL | 面板会话或请求关联 |
+| `detail_json` | TEXT NULL | 脱敏摘要（如认证方式/失败原因；不含密码/Token） |
+
+索引：`idx_access_events_ts(ts)`、`idx_access_events_host_kind_ts(host_id, kind, ts)`。默认保留 90 天（`retention.access_event_days`），按 `ts` 分批删除；不存储原始日志正文。
+
 ### 3.4 任务与日志
 
 **`jobs`**
@@ -240,6 +258,7 @@ v0.1 不创建以上表（详见 [scheduler-backup.md](modules/scheduler-backup.
 | `audit_logs` | 默认 180 天（可配置，最小 7 天） | 按 `ts` 分批删除；支持导出后清理 |
 | `jobs` | 终态默认 30 天 | 级联删除 `job_logs`；运行中/`reconciling` 不清理 |
 | `job_logs` | 14 天；单 Job ≤ 2 MiB/5000 行 | 随 Job/定时清理 |
+| `access_events` | 默认 90 天（可配置） | 按 `ts` 分批删除 |
 | `metric_rollups` | 1m 粒度 7 天，5m 粒度 30 天 | 分批删除 |
 | `alert_events`/`alert_deliveries` | 90 天 | 分批删除 |
 | `idempotency_keys` | 24 小时 | 定时清理 |

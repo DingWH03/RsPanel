@@ -5,6 +5,8 @@ use std::path::Path;
 use thiserror::Error;
 use uuid::Uuid;
 
+pub mod logging;
+
 #[derive(Debug, Error)]
 pub enum CoreError {
     #[error("config error: {0}")]
@@ -86,6 +88,8 @@ pub mod permissions {
         "settings:read",
         "settings:manage",
         "secrets:reveal",
+        "logs:read",
+        "logs:manage",
         "scheduler:read",
         "scheduler:manage",
         "backups:read",
@@ -124,6 +128,8 @@ pub mod permissions {
                     "plugins:read",
                     "settings:read",
                     "secrets:reveal",
+                    "logs:read",
+                    "logs:manage",
                     "scheduler:read",
                     "scheduler:manage",
                     "backups:read",
@@ -146,6 +152,7 @@ pub mod permissions {
                     "alerts:read",
                     "plugins:read",
                     "settings:read",
+                    "logs:read",
                     "scheduler:read",
                     "backups:read",
                 ],
@@ -182,6 +189,7 @@ pub mod config {
         pub retention: RetentionConfig,
         pub plugin: PluginConfig,
         pub telemetry: TelemetryConfig,
+        pub logging: LoggingConfig,
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -292,6 +300,8 @@ pub mod config {
         pub job_log_days: u64,
         pub metric_1m_days: u64,
         pub metric_5m_days: u64,
+        pub access_event_days: u64,
+        pub site_log_days: u64,
     }
     impl Default for RetentionConfig {
         fn default() -> Self {
@@ -301,6 +311,8 @@ pub mod config {
                 job_log_days: 14,
                 metric_1m_days: 7,
                 metric_5m_days: 30,
+                access_event_days: 90,
+                site_log_days: 14,
             }
         }
     }
@@ -333,6 +345,25 @@ pub mod config {
         fn default() -> Self {
             Self {
                 log_level: "info".into(),
+            }
+        }
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    #[serde(default, deny_unknown_fields)]
+    pub struct LoggingConfig {
+        pub dir: String,
+        pub max_size_mb: u64,
+        pub retention_days: u64,
+        pub archive_max_mb: u64,
+    }
+    impl Default for LoggingConfig {
+        fn default() -> Self {
+            Self {
+                dir: "/var/log/rspanel/server".into(),
+                max_size_mb: 20,
+                retention_days: 30,
+                archive_max_mb: 512,
             }
         }
     }
@@ -464,11 +495,21 @@ pub mod config {
     #[serde(default, deny_unknown_fields)]
     pub struct AgentLogConfig {
         pub level: String,
+        pub dir: String,
+        pub file_enabled: bool,
+        pub max_size_mb: u64,
+        pub retention_days: u64,
+        pub archive_max_mb: u64,
     }
     impl Default for AgentLogConfig {
         fn default() -> Self {
             Self {
                 level: "info".into(),
+                dir: "/var/log/rspanel/agent".into(),
+                file_enabled: true,
+                max_size_mb: 20,
+                retention_days: 30,
+                archive_max_mb: 512,
             }
         }
     }

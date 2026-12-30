@@ -11,6 +11,7 @@ import { DatabasesPage, ContainersPage, AppsPage } from '../features/ServicePage
 import { SecurityPage } from '../features/SecurityPage';
 import { JobsPage, AuditPage, AlertsPage, PluginsPage } from '../features/OpsPages';
 import { UsersPage, SettingsPage, ProfilePage } from '../features/AdminPages';
+import { LogsPage } from '../features/LogsPage';
 
 function Protected({ children }: { children: React.ReactNode }) {
   const { me, authLoading } = useApp();
@@ -43,6 +44,7 @@ export function App() {
         <Route path="/apps" element={<AppsPage />} />
         <Route path="/security" element={<SecurityPage />} />
         <Route path="/jobs" element={<JobsPage />} />
+        <Route path="/logs" element={<LogsPage />} />
         <Route path="/users" element={<UsersPage />} />
         <Route path="/audit" element={<AuditPage />} />
         <Route path="/alerts" element={<AlertsPage />} />

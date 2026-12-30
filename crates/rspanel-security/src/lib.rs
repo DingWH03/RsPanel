@@ -33,6 +33,120 @@ fn run_ok(bin: &str, args: &[&str]) -> Option<String> {
     }
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct SshConnectionEvent {
+    pub ts_ms: i64,
+    pub kind: String,
+    pub username: String,
+    pub source_ip: String,
+    pub source_port: Option<i64>,
+    pub result: String,
+    pub method: Option<String>,
+}
+
+fn parse_event_ts(raw: &str) -> Option<i64> {
+    if let Ok(dt) = chrono::DateTime::parse_from_str(raw, "%Y-%m-%dT%H:%M:%S%z") {
+        return Some(dt.timestamp_millis());
+    }
+    chrono::DateTime::parse_from_str(raw, "%Y-%m-%dT%H:%M:%S%.f%z")
+        .ok()
+        .map(|dt| dt.timestamp_millis())
+}
+
+/// Parse one journalctl short-iso sshd line for accepted/failed authentication events.
+pub fn parse_ssh_line(line: &str) -> Option<SshConnectionEvent> {
+    let (ts_raw, rest) = line.trim().split_once(' ')?;
+    let ts_ms = parse_event_ts(ts_raw)?;
+    let after_tag = if let Some(pos) = rest.find("sshd[") {
+        let tail = &rest[pos..];
+        tail.find("]: ").map(|idx| &tail[idx + 3..])?
+    } else if let Some(pos) = rest.find("sshd-session[") {
+        let tail = &rest[pos..];
+        tail.find("]: ").map(|idx| &tail[idx + 3..])?
+    } else {
+        // Some journal formats may not include the tag; only accept known prefixes.
+        rest.rsplit(": ").next()?
+    };
+    let (kind, result) = if after_tag.starts_with("Accepted ") {
+        ("ssh_login", "success")
+    } else if after_tag.starts_with("Failed ") {
+        ("ssh_login_failed", "failure")
+    } else {
+        return None;
+    };
+    let tokens: Vec<&str> = after_tag.split_whitespace().collect();
+    let method = tokens.get(1).map(|s| s.to_string());
+    let (username, from_idx) = if tokens.get(2) == Some(&"for") {
+        if tokens.get(3) == Some(&"invalid") && tokens.get(4) == Some(&"user") {
+            (tokens.get(5).copied()?.to_string(), 6usize)
+        } else {
+            (tokens.get(3).copied()?.to_string(), 4usize)
+        }
+    } else {
+        return None;
+    };
+    if tokens.get(from_idx) != Some(&"from") {
+        return None;
+    }
+    let source_ip = tokens.get(from_idx + 1).copied()?.to_string();
+    let port_idx = from_idx + 2;
+    if tokens.get(port_idx) != Some(&"port") {
+        return None;
+    }
+    let source_port = tokens.get(port_idx + 1).and_then(|s| s.parse::<i64>().ok());
+    Some(SshConnectionEvent {
+        ts_ms,
+        kind: kind.into(),
+        username,
+        source_ip,
+        source_port,
+        result: result.into(),
+        method,
+    })
+}
+
+/// Collect recent SSH authentication events from systemd journal (root/Agent only in production).
+pub fn ssh_events(since_ms: i64) -> Result<Vec<SshConnectionEvent>> {
+    if !command_exists("journalctl") {
+        return Ok(Vec::new());
+    }
+    let mut cmd = Command::new("journalctl");
+    cmd.args([
+        "-t",
+        "sshd",
+        "-t",
+        "sshd-session",
+        "--no-pager",
+        "-o",
+        "short-iso",
+        "-n",
+        "5000",
+    ]);
+    if since_ms > 0 {
+        let secs = (since_ms / 1000).saturating_sub(1).max(0);
+        cmd.arg(format!("--since=@{secs}"));
+    }
+    let out = cmd.output()?;
+    if !out.status.success() {
+        return Ok(Vec::new());
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut events = Vec::new();
+    for line in text.lines() {
+        if let Some(ev) = parse_ssh_line(line)
+            && ev.ts_ms >= since_ms
+        {
+            events.push(ev);
+        }
+    }
+    events.sort_by_key(|e| e.ts_ms);
+    // Bound per poll batch.
+    if events.len() > 500 {
+        events = events.split_off(events.len() - 500);
+    }
+    Ok(events)
+}
+
 pub fn firewall() -> Value {
     if command_exists("ufw") {
         let status = run_ok("ufw", &["status", "verbose"]).unwrap_or_default();
@@ -188,6 +302,30 @@ pub fn overview(host_id: &str) -> SecurityOverview {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn parses_ssh_connection_lines() {
+        let ok = "2026-12-30T08:21:51+0800 armbian sshd[3867668]: Accepted password for dwh from 10.8.0.1 port 43084 ssh2";
+        let ev = parse_ssh_line(ok).unwrap();
+        assert_eq!(ev.kind, "ssh_login");
+        assert_eq!(ev.username, "dwh");
+        assert_eq!(ev.source_ip, "10.8.0.1");
+        assert_eq!(ev.source_port, Some(43084));
+        assert_eq!(ev.result, "success");
+        let key = "2026-12-30T08:25:05+0800 host sshd-session[42]: Accepted publickey for root from 192.0.2.10 port 2222 ssh2: ED25519 SHA256:abc";
+        let ev = parse_ssh_line(key).unwrap();
+        assert_eq!(ev.method.as_deref(), Some("publickey"));
+        let fail = "2026-12-30T08:26:00+0800 host sshd[99]: Failed password for invalid user bot from 198.51.100.7 port 5555 ssh2";
+        let ev = parse_ssh_line(fail).unwrap();
+        assert_eq!(ev.kind, "ssh_login_failed");
+        assert_eq!(ev.username, "bot");
+        assert_eq!(ev.source_ip, "198.51.100.7");
+        assert_eq!(ev.result, "failure");
+        assert!(
+            parse_ssh_line("2026-12-30T08:26:00+0800 host sshd[99]: Connection closed by 1.2.3.4")
+                .is_none()
+        );
+    }
+
     #[test]
     fn overview_has_baseline() {
         let o = overview("local");

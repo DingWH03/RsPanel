@@ -1,6 +1,6 @@
 # 日志中心与日志归档模块（logging）
 
-> 实现状态：**规划（N1 下一轮迭代 / ISSUE-033）**。当前版本 `rspanel-server`/`rspanel-agent` 仍只输出到 systemd journal，面板只保存审计/Job 少量结构化日志；固定磁盘日志、自动轮转压缩归档、统一日志查询与日志中心页面尚未实现。本文是下一轮实现契约。
+> 实现状态：**N1 / ISSUE-033 核心已实现并通过本地 Debian arm64 验收**。已落地：`rspanel-server`/`rspanel-agent`/`rspanel-ctl` 固定路径 JSON 行日志、大小/日期轮转与 gzip 归档、保留/总量清理；日志中心 API 与 `/logs` 页面；`logs:read`/`logs:manage`；面板登录/登出/失败与 SSH 认证连接事件批量写入 SQL `access_events`；SQL 保留清理任务。未包含：实时跟随流、Compose Stack 日志（待后续迭代，见 roadmap）。
 
 ## 1. 职责与边界
 
@@ -15,8 +15,8 @@
 | 日志类型 | 固定路径 | 写入方 / 权限 | 轮转、压缩与保留 |
 |----------|----------|---------------|------------------|
 | 面板 server 日志 | `/var/log/rspanel/server/server.log`；归档 `/var/log/rspanel/server/archive/server-<UTC时间戳>.log.gz` | `rspanel-server`（`rspanel:rspanel`，目录 0750，文件 0640） | 进程内轮转：单文件达到 20 MiB 或每日 00:00 UTC 切换；关闭后的文件 gzip 压缩移入 `archive/`；默认保留 30 天且归档总量上限 512 MiB，超限从最旧开始删除 |
-| 面板 agent 日志 | `/var/log/rspanel/agent/agent.log`；归档 `/var/log/rspanel/agent/archive/agent-<UTC时间戳>.log.gz` | `rspanel-agent`（`root:rspanel`，目录 0750，文件 0640 供组只读） | 同 server（默认 20 MiB / 每日、gzip、30 天 / 512 MiB） |
-| 面板 CLI 操作日志 | `/var/log/rspanel/ctl/ctl.log`；归档 `/var/log/rspanel/ctl/archive/ctl-<UTC时间戳>.log.gz` | `rspanel-ctl` 以 root 执行时追加（`root:rspanel`，目录 0750，文件 0640）；同时写一条 `audit_logs` 操作记录 | 默认 30 天且归档总量上限 128 MiB；`setup-token`、`reset-admin` 等不得记录明文 token/密码 |
+| 面板 agent 日志 | `/var/log/rspanel/agent/agent.log`；归档 `/var/log/rspanel/agent/archive/agent-<UTC时间戳>.log.gz` | `rspanel-agent`（目录 `root:rspanel` 0750，文件 root 0640；由 Agent 经日志 API 读取） | 同 server（默认 20 MiB / 每日、gzip、30 天 / 512 MiB） |
+| 面板 CLI 操作日志 | `/var/log/rspanel/ctl/ctl.log`；归档 `/var/log/rspanel/ctl/archive/ctl-<UTC时间戳>.log.gz` | `rspanel-ctl` 以 root 执行时追加（目录 `root:rspanel` 0750，文件 root 0640）；同时写一条 `audit_logs` 操作记录 | 默认 30 天且归档总量上限 128 MiB；`setup-token`、`reset-admin` 等不得记录明文 token/密码 |
 | systemd 服务/系统日志 | journald 持久路径 `/var/log/journal/<machine-id>/`（未启用持久化时 `/run/log/journal/`） | systemd-journald（发行版管理） | 由 journald 原生轮转/压缩；面板不复制、不改写全局 `journald.conf`，仅经 `journalctl` 参数化查询；可选在“系统工具箱”中执行需确认的 vacuum |
 | 站点访问/错误日志 | `/var/log/nginx/rspanel-<site>-access.log`、`/var/log/nginx/rspanel-<site>-error.log`（OpenResty 使用其对应日志目录，由 Agent 探测） | Nginx/OpenResty worker（发行版默认属主）；Agent 创建受管配置时写入 `access_log`/`error_log` 指令 | 由 Agent 写入 `/etc/logrotate.d/rspanel-nginx`：`daily`、`rotate 14`、`compress`、`delaycompress`、`notifempty`、`missingok`；站点删除时保留日志文件（由管理员或清理工具处理） |
 | 容器日志 | Docker 默认 `/var/lib/docker/containers/<container-id>/<container-id>-json.log` | Docker daemon（`json-file` 驱动） | 由 Docker 按 `/etc/docker/daemon.json` 轮转；`components.install` 首次安装 Docker 时默认写入 `max-size=10m`、`max-file=3`；已有配置保留，不覆盖 |
@@ -38,6 +38,7 @@
 | Job 状态/结果 | `jobs` | 状态、进度、结果与错误摘要（不含完整原始输出） | 30 天（可配置） |
 | 告警事件/投递 | `alert_events`、`alert_deliveries` | 事件摘要与投递结果，不含通知凭据 | 180 天（可配置） |
 | Agent 操作恢复日志 | `/var/lib/rspanel/agent/operations/<operation_id>.json` | 最小围栏/对账状态，不是业务日志 | 有限保留（操作对账窗口后清理） |
+| 登录与连接监视事件 | `access_events` | 面板登录/登出/初始化/失败、SSH 登录成功/失败（用户名、来源 IP/端口、结果、会话引用、脱敏 detail）；SSH 事件由 Server 批量轮询 Agent 解析 journald 后去重写入；不保存密码/密钥 | 90 天（配置 `retention.access_event_days`；分批删除） |
 
 - 原始 systemd/站点/容器日志不写入 SQL；Job 大输出通过 Agent 日志中心的固定文件或 journald 查看，SQL 仅保留截断后的摘要行。
 - 清理任务作为后台 Job 按天分批执行，避免长事务与 SQLite 写锁竞争；清理前后写审计 `system.job_prune` / `system.audit_prune` / `logs.cleanup`。
@@ -69,14 +70,16 @@
 
 | 方法 | 参数要点 | 返回/说明 |
 |------|----------|-----------|
-| `logs.panel.query` | `{ source: "server"\|"agent"\|"ctl", lines?, since_ms?, until_ms?, level?, q? }` | 读取固定位置当前日志尾部（参数校验、输出上限）；归档不参与实时跟随 |
-| `logs.panel.archives` | `{ source }` | 归档文件列表（名称、大小、mtime、可作为下载标识的固定文件名）；只返回固定目录内 `.log.gz` |
-| `logs.panel.archive_download` | `{ source, name }` | 流式/限长返回归档内容（解压后上限 10 MiB；名称必须是白名单 basename） |
-| `logs.unit.query` | `{ unit, lines?, since_ms?, until_ms?, priority?, q? }` | journalctl 参数化查询（`-u <unit> -n <lines> --no-pager -o short-iso`；unit 正则白名单；输出上限） |
-| `logs.site.query` | `{ site_id/name, kind: "access"\|"error", lines?, since_ms?, q? }` | 读 `/var/log/nginx/rspanel-<site>-*.log` 固定路径尾部（路径由 Agent 解析，不接受任意路径） |
-| `logs.container.query` | `{ id, tail?, since?, timestamps? }` | `docker logs` 参数化调用（容器 ID/名称白名单，输出上限） |
-| `logs.stack.query` | `{ stack_id, service?, tail?, since? }` | `docker compose logs`（受管 stack 目录内执行，输出上限） |
-| `logs.stream.open` | `{ target_type, target_id, filters }` | 可选：返回流式句柄/WS 会话，按固定间隔 tail 或 journalctl `-f`/`docker logs -f` 推送；N1 先实现面板与服务日志跟随，容器/站点跟随可后续增量 |
+| `logs.panel.query` | `{ source: "server"\|"agent"\|"ctl", lines?, level?, q? }` | 读取固定位置当前日志尾部（限制行数/字节、可选 level 与关键字过滤）；当前文件不进归档实时跟随 |
+| `logs.panel.archives` | `{ source }` | 归档文件列表（名称、大小、mtime）；只返回固定目录内 `.log.gz` |
+| `logs.panel.archive_download` | `{ source, name }` | 返回解压后限长内容（上限 10 MiB；名称必须是白名单 basename） |
+| `logs.panel.prune` | `{ source, older_than_days?, max_bytes? }` | 按保留天数/总量清理固定归档目录（受控清理） |
+| `logs.unit.query` | `{ unit, lines?, q? }` | journalctl 参数化查询（`-u <unit> -n <lines> --no-pager -o short-iso`；unit 白名单；输出上限） |
+| `logs.site.query` | `{ site_name, kind: "access"\|"error", lines?, q? }` | 读 `/var/log/nginx/rspanel-<site>-*.log`（OpenResty 对应目录）固定路径尾部；路径由 Agent 解析，不接受任意路径 |
+| `logs.container.query` | `{ id, tail?, timestamps?, q? }` | `docker logs` 参数化调用（容器 ID/名称白名单，输出上限） |
+| `security.ssh.events` | `{ since_ms? }` | 解析 journald `sshd` 认证成功/失败事件，供 Server 批量写入 `access_events`；仅 root Agent 可调用 |
+
+- 后续增量（未在 N1 实现）：`logs.stack.query`（Compose logs）、`logs.stream.open` 实时跟随；N1 采用一次性尾部查询 + 手动刷新。
 
 - 所有 RPC 必须：严格校验参数、设置超时与输出字节/行数上限、流式读取避免把大文件读入内存、错误信息不包含敏感内容。
 - 新增 `logs` 能力标记进入 `/health/v1` 能力清单与 `CapabilityCatalog`。
@@ -85,15 +88,15 @@
 
 | 方法与路径 | 权限 | 说明 |
 |------------|------|------|
-| `GET /api/v1/hosts/{host_id}/logs/panel?source=server\|agent\|ctl&lines=&since=&until=&level=&q=` | `logs:read` | 面板固定磁盘日志尾部查询 |
+| `GET /api/v1/hosts/{host_id}/logs/panel?source=server\|agent\|ctl&lines=&level=&q=` | `logs:read` | 面板固定磁盘日志尾部查询 |
 | `GET /api/v1/hosts/{host_id}/logs/panel/archives?source=` | `logs:read` | 列出归档 |
 | `GET /api/v1/hosts/{host_id}/logs/panel/archives/{name}?source=` | `logs:read` | 下载归档（记审计 `logs.archive_download`） |
-| `GET /api/v1/hosts/{host_id}/logs/units/{unit}?lines=&since=&until=&priority=&q=` | `logs:read` | systemd 服务日志查询 |
-| `GET /api/v1/hosts/{host_id}/logs/stream?target_type=&target_id=&...` | `logs:read` | 日志跟随（SSE 或 WebSocket；输出限速、断连清理） |
-| `GET /api/v1/sites/{id}/logs?kind=access\|error&lines=&since=&q=` | `logs:read`（或 `sites:read` + `logs:read`） | 站点固定日志尾部 |
-| `GET /api/v1/containers/{id}/logs?tail=&since=&timestamps=` | `logs:read` / `containers:read` | 容器日志尾部（按容器所属 `host_id` 路由） |
-| `GET /api/v1/app-stacks/{id}/logs?service=&tail=&since=` | `logs:read` / `apps:read` | Stack 服务日志 |
-| `POST /api/v1/hosts/{host_id}/logs/cleanup` | `logs:manage` | 触发受控清理 Job（`{target: "panel_archive"\|"site_logs"\|"sql_retention", older_than_days?, confirm: true}`）；返回 202 Job，写审计 |
+| `GET /api/v1/hosts/{host_id}/logs/units/{unit}?lines=&q=` | `logs:read` | systemd 服务日志查询 |
+| `GET /api/v1/sites/{id}/logs?kind=access\|error&lines=&q=` | `logs:read` | 站点固定日志尾部 |
+| `GET /api/v1/containers/{id}/logs?tail=&timestamps=&q=` | `logs:read` | 容器日志尾部（按容器所属 `host_id` 路由） |
+| `GET /api/v1/hosts/{host_id}/access-events?limit=&kind=&username=` | `logs:read` | 查询 SQL `access_events`（面板登录/登出/初始化/失败、SSH 登录/失败，按时间倒序） |
+| `POST /api/v1/hosts/{host_id}/logs/cleanup` | `logs:manage` | 受控清理（`{target: "panel_archive"\|"sql_retention", source?, older_than_days?, confirm: true}`）；同步返回清理摘要并写审计，清理对象仅限固定归档目录或按保留策略的 SQL 表 |
+| 后续增量 | `logs:read` | 站点/容器/服务日志实时跟随流与 Compose `app-stacks/{id}/logs` 在后续迭代补齐 |
 
 - 现有 `GET /api/v1/hosts/{host_id}/services/{unit}/logs` 保留兼容，内部复用日志模块 unit 查询；后续可文档标记为同义入口。
 - 主机离线返回 `503 host_offline` + `host_id`；非本地主机经 M7+ Agent Gateway 转发。
@@ -104,19 +107,21 @@
   - 面板日志：server / agent / ctl 切换、级别过滤、关键字、行数、归档列表与下载；
   - 服务日志：主机 unit 选择/搜索、时间范围、优先级、跟随开关；
   - 站点日志：站点选择、access/error、跟随；
-  - 容器/Stack 日志：容器/服务选择、tail、跟随；Docker 不可用时引导安装组件（复用 `components.install`）；
+  - 容器日志：容器选择、tail、timestamps；Docker 不可用时引导安装组件（复用 `components.install`）；
+  - 登录与连接（`access_events`）：面板登录/登出/初始化/失败与 SSH 登录成功/失败事件列表，可按类型/用户名过滤；数据来自 SQL 少量监视表，不保存密码/密钥；
   - 审计日志与任务日志：复用/链接已有审计与任务中心页面，不做重复实现。
 - 交互：等宽字体、自动换行开关、复制、下载、暂停/继续跟随、滚动到底部按钮；虚拟滚动或仅保留最近 N 行 DOM；过滤参数变化重新请求；错误展示 Problem Details 与 `request_id`。
 - 在服务、站点、容器、任务详情页提供“查看日志”跳转/抽屉入口。
 
-## 8. 打包、配置与保留（拟新增字段）
+## 8. 打包、配置与保留（已实现）
 
-- `packaging/tmpfiles/rspanel.conf` 增加 §2 的 `/var/log/rspanel` 目录；deb/rpm/pacman 随包安装；不预创建日志文件（首次写入创建，权限由进程 umask/显式设置控制）。
-- 站点日志轮转配置由 Agent 在创建/更新站点时写入 `/etc/logrotate.d/rspanel-nginx`；打包不直接管理用户 Nginx 日志。
-- 拟定配置（实现时同步 `config/server.toml.example`、`config/agent.toml.example`、`rspanel-core::config` 与部署文档）：
-  - `[retention]`：`server_log_days = 30`、`agent_log_days = 30`、`ctl_log_days = 30`、`panel_log_max_mb = 20`、`panel_log_archive_max_mb = 512`、`site_log_days = 14`；
-  - `[log]`：保留 `level`；可选 `file_enabled = true`、`dir` 固定默认且不允许越出 `/var/log/rspanel`。
-- 默认值需适合 1C1G 小内存设备：写入采用缓冲/非阻塞策略，磁盘不足时降级并告警，不能导致主服务崩溃。
+- `packaging/tmpfiles/rspanel.conf` 创建 `/var/log/rspanel` 及 `{server,agent,ctl}` 子目录（0750，对应属主）；deb/rpm/pacman 随包安装并在 postinst/安装脚本修正属主与权限，不预创建日志文件（首次写入创建）。
+- 站点日志轮转配置由 Agent 在创建/更新站点时写入 `/etc/logrotate.d/rspanel-nginx`（每日、gzip、保留 14 份）；打包不直接管理用户 Nginx 日志。
+- 已同步 `config/server.toml.example`、`config/agent.toml.example`、`rspanel-core::config` 与部署文档：
+  - server `[logging]`：`dir = "/var/log/rspanel/server"`、`max_size_mb = 20`、`retention_days = 30`、`archive_max_mb = 512`；
+  - `[retention]`：`access_event_days = 90`（`site_log_days = 14` 预留给后续站点日志清理配置）；
+  - agent `[log]`：`level`、`dir = "/var/log/rspanel/agent"`、`file_enabled = true`、`max_size_mb = 20`、`retention_days = 30`、`archive_max_mb = 512`。
+- 默认值适合 1C1G 小内存设备：写文件失败自动降级 stderr 并打印一次错误，不影响主服务；归档压缩/清理在轮转时执行。
 
 ## 9. 安全与异常约束
 

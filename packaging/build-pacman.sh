@@ -48,9 +48,10 @@ post_install() {
   if command -v systemd-tmpfiles >/dev/null 2>&1; then
     systemd-tmpfiles --create rspanel.conf >/dev/null 2>&1 || true
   fi
-  chown root:rspanel /run/rspanel /etc/rspanel 2>/dev/null || true
-  chmod 0750 /run/rspanel /etc/rspanel 2>/dev/null || true
-  chown -R rspanel:rspanel /var/lib/rspanel/server /var/lib/rspanel/plugins 2>/dev/null || true
+  chown root:rspanel /run/rspanel /etc/rspanel /var/log/rspanel /var/log/rspanel/agent /var/log/rspanel/ctl 2>/dev/null || true
+  chmod 0750 /run/rspanel /etc/rspanel /var/log/rspanel /var/log/rspanel/agent /var/log/rspanel/ctl 2>/dev/null || true
+  chown -R rspanel:rspanel /var/lib/rspanel/server /var/lib/rspanel/plugins /var/log/rspanel/server 2>/dev/null || true
+  chmod 0750 /var/log/rspanel/server 2>/dev/null || true
   chown root:rspanel /etc/rspanel/server.toml 2>/dev/null || true
   chmod 0640 /etc/rspanel/server.toml 2>/dev/null || true
   chown root:root /etc/rspanel/agent.toml 2>/dev/null || true

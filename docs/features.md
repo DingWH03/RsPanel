@@ -44,6 +44,13 @@
 - 告警规则/通知通道存储 CRUD 与事件查询 API/页面；告警评估与通知发送器尚未接入调度（v0.1.0）
 - 插件 manifest/权限/签名策略校验、UI ticket HMAC 签发与校验库，插件列表与 UI ticket 接口/页面；WASM 运行时与安装管理未启用（v0.1.0）
 
+### 日志中心、固定磁盘归档与登录连接监视
+- 面板 `rspanel-server`/`rspanel-agent`/`rspanel-ctl` 按固定路径写入 JSON 行日志（`/var/log/rspanel/{server,agent,ctl}/`），按 20 MiB 或每日 UTC 切换，关闭文件 gzip 压缩归档到同级 `archive/`，默认保留 30 天并限制归档总量；写入失败降级 stderr 不影响服务（v0.1.0）
+- 新增 `/logs` 日志中心：面板日志（server/agent/ctl、级别/关键字过滤、归档列表/下载）、systemd 服务日志（journalctl 参数化）、站点固定路径 access/error 日志、容器 `docker logs` 日志，以及“登录与连接”事件视图；新增 `logs:read`/`logs:manage` 权限与下载/清理审计（v0.1.0）
+- 受管站点配置自动写入 `/var/log/nginx/rspanel-<site>-{access,error}.log`（OpenResty 对应目录）并由 Agent 维护 `/etc/logrotate.d/rspanel-nginx`（每日、gzip、保留 14 份）；Docker 首次安装保持 `json-file` 10m×3 轮转配置（v0.1.0）
+- 新增 SQL 少量监视表 `access_events` 与保留清理：面板登录/登出/初始化/登录失败、SSH 认证成功/失败事件（Agent 解析 journald，Server 每 10 秒批量拉取并按内容去重写入 SQL），默认保留 90 天；`audit_logs`/`job_logs`/`jobs`/`access_events` 由后台保留任务分批清理，原始系统/站点/容器日志不写入 SQL（v0.1.0）
+- `rspanel-ctl setup-token`/`reset-admin` 写入固定 `ctl` 日志与 SQL 操作审计（不记录明文令牌/密码）；`logs.cleanup` 支持受控清理面板归档或执行 SQL 保留清理（v0.1.0）
+
 ### 可选组件供应与一键安装
 - 可选组件检测 API 与受控白名单安装（`nginx`、`docker`）：按发行版映射包名（apt/dnf/pacman），通过 Agent 异步 Job 安装、启用 systemd 服务并执行健康校验（`nginx -t` / `docker info`）；Docker 首次安装写入默认日志轮转 `daemon.json`（已有配置不覆盖）；前端在站点/容器/应用页面缺少依赖时显示引导安装按钮与任务进度（v0.1.0）
 

@@ -33,10 +33,10 @@ flowchart LR
 | `/etc/rspanel/gateway/`（M7+） | root:root 0700 | Gateway 服务端证书/私钥 `tls.crt\|key` 与内部 CA `ca.crt\|key`（CA key 0600 root） |
 | `/etc/rspanel/certs/<id>/` | root:root 0700 | 托管 TLS 证书与私钥（`fullchain.pem`、`privkey.pem` 0600） |
 | `/opt/rspanel/stacks/<stack_id>/` | root:root 0750 | Compose 应用 stack 工作目录 |
-| `/var/log/rspanel/server/` | rspanel:rspanel 0750 | N1 规划：`server.log`（0640，JSON 行）与 `archive/server-*.log.gz`；进程内轮转/gzip 归档 |
-| `/var/log/rspanel/agent/` | root:rspanel 0750 | N1 规划：`agent.log`（0640）与 `archive/agent-*.log.gz` |
-| `/var/log/rspanel/ctl/` | root:rspanel 0750 | N1 规划：`ctl.log`（0640）与 `archive/ctl-*.log.gz`；CLI 管理操作同时写审计 |
-| `/var/log/nginx/rspanel-<site>-*.log` | Nginx 默认属主 | N1 规划：受管站点固定访问/错误日志；`/etc/logrotate.d/rspanel-nginx` 每日轮转、gzip、保留 14 份 |
+| `/var/log/rspanel/server/` | rspanel:rspanel 0750 | `server.log`（0640，JSON 行）与 `archive/server-*.log.gz`；进程内轮转/gzip 归档（默认 20 MiB/每日，保留 30 天/512 MiB） |
+| `/var/log/rspanel/agent/` | root:rspanel 0750 | `agent.log`（root 0640）与 `archive/agent-*.log.gz` |
+| `/var/log/rspanel/ctl/` | root:rspanel 0750 | `ctl.log`（root 0640）与 `archive/ctl-*.log.gz`；CLI 管理操作同时写审计与 `access_events`/日志 |
+| `/var/log/nginx/rspanel-<site>-*.log` | Nginx 默认属主 | 受管站点固定访问/错误日志；`/etc/logrotate.d/rspanel-nginx` 每日轮转、gzip、保留 14 份 |
 | `/var/lib/docker/containers/*/*-json.log` | root:root（Docker） | 容器日志由 Docker `json-file` 管理；默认 `10m × 3`（`components.install` 首次安装 Docker 时写入，已有 `daemon.json` 保留） |
 | 服务/系统日志 | journald | 两个服务默认输出到 stderr → journald；查询经 Agent `journalctl`，面板不复制原始日志入 SQL；详见 [modules/logging.md](modules/logging.md) |
 

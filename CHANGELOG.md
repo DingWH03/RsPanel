@@ -20,6 +20,9 @@
 - 实现 deb/rpm/pacman 打包脚本、systemd 单元、sysusers、tmpfiles 与 `/etc/rspanel` 默认配置模板，并在本机 Debian 12 arm64 完成 `.deb` 安装与 systemd 启动验证。
 - 生成 `docs/api/openapi.json` 与前端 API 生成物；同步已实现功能清单、路线图状态与打包说明。
 - 新增可选组件引导安装：面板不再强制要求 Docker/Nginx，缺少依赖时在站点/容器/应用页面提示并可通过受控 Job 安装启用（发行版包管理器映射、健康校验、Docker 默认日志轮转配置且不覆盖已有 daemon.json）；`pkg.install` 任意包安装仍保持禁用。
+- 新增日志中心（`/logs`）与固定磁盘日志归档：面板 server/agent/ctl JSON 日志按大小/日期轮转并 gzip 压缩归档，支持面板日志、systemd 服务日志、站点固定路径日志、容器日志查询与归档下载；新增 `logs:read`/`logs:manage` 权限与审计。
+- 新增 SQL 设备/登录监视表 `access_events`：记录面板登录/登出/初始化/登录失败与 SSH 认证成功/失败事件（Agent 解析 journald、Server 批量去重写入），默认保留 90 天；后台任务分批清理审计/任务/连接事件等少量 SQL 日志，原始系统/站点/容器日志只落固定磁盘不进 SQL。
+- 受管站点写入独立访问/错误日志路径并由 Agent 维护 logrotate；`rspanel-ctl` 写入 ctl 日志与操作审计（不记录明文凭据）。
 
 ### Changed
 

@@ -28,6 +28,47 @@ use tracing::{error, info};
 #[folder = "../../web/dist/"]
 struct Assets;
 
+fn init_tracing(config: &rspanel_core::config::ServerConfig) {
+    use tracing_subscriber::prelude::*;
+    let level = config.telemetry.log_level.clone();
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(level));
+    let stderr_layer = tracing_subscriber::fmt::layer()
+        .compact()
+        .with_target(false)
+        .with_writer(std::io::stderr);
+    let store = match rspanel_core::logging::LogStore::new(
+        &config.logging.dir,
+        "server",
+        config.logging.max_size_mb.max(1) * 1024 * 1024,
+        config.logging.retention_days,
+        config.logging.archive_max_mb * 1024 * 1024,
+    ) {
+        Ok(s) => Some(s),
+        Err(e) => {
+            eprintln!("server file logging disabled ({}): {e}", config.logging.dir);
+            None
+        }
+    };
+    if let Some(store) = store {
+        let file_layer = tracing_subscriber::fmt::layer()
+            .json()
+            .with_target(true)
+            .with_ansi(false)
+            .with_writer(move || store.writer());
+        tracing_subscriber::registry()
+            .with(filter)
+            .with(stderr_layer)
+            .with(file_layer)
+            .init();
+    } else {
+        tracing_subscriber::registry()
+            .with(filter)
+            .with(stderr_layer)
+            .init();
+    }
+}
+
 fn parse_config_arg() -> PathBuf {
     let mut args = std::env::args().skip(1);
     let mut config = PathBuf::from("/etc/rspanel/server.toml");
@@ -74,15 +115,7 @@ async fn main() {
             std::process::exit(1);
         }
     };
-    let level = config.telemetry.log_level.clone();
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(level)),
-        )
-        .with_target(false)
-        .compact()
-        .init();
+    init_tracing(&config);
 
     let master_key = match load_or_create_master_key(Path::new(&config.secrets.master_key_file)) {
         Ok(k) => k,
@@ -123,6 +156,19 @@ async fn main() {
         terminals: Arc::new(Mutex::new(HashMap::new())),
     });
 
+    // Background retention pruning (SQL minimal logs + panel log archives).
+    {
+        let cleanup_state = state.clone();
+        tokio::spawn(async move {
+            loop {
+                handlers::run_retention_cleanup(&cleanup_state).await;
+                tokio::time::sleep(std::time::Duration::from_secs(6 * 3600)).await;
+            }
+        });
+    }
+    // Background SSH authentication event collector -> SQL access_events (batched, deduplicated).
+    tokio::spawn(handlers::run_ssh_event_collector(state.clone()));
+
     let app = Router::new()
         .route("/healthz", get(handlers::healthz))
         .route("/readyz", get(handlers::readyz))
@@ -157,6 +203,30 @@ async fn main() {
             get(handlers::host_overview),
         )
         .route("/api/v1/hosts/{host_id}/health", get(handlers::host_health))
+        .route(
+            "/api/v1/hosts/{host_id}/logs/panel",
+            get(handlers::panel_logs),
+        )
+        .route(
+            "/api/v1/hosts/{host_id}/logs/panel/archives",
+            get(handlers::panel_archives),
+        )
+        .route(
+            "/api/v1/hosts/{host_id}/logs/panel/archives/{name}",
+            get(handlers::panel_archive_download),
+        )
+        .route(
+            "/api/v1/hosts/{host_id}/logs/units/{unit}",
+            get(handlers::unit_logs),
+        )
+        .route(
+            "/api/v1/hosts/{host_id}/logs/cleanup",
+            post(handlers::logs_cleanup),
+        )
+        .route(
+            "/api/v1/hosts/{host_id}/access-events",
+            get(handlers::access_events_list),
+        )
         .route(
             "/api/v1/hosts/{host_id}/metrics",
             get(handlers::host_metrics),
@@ -217,6 +287,7 @@ async fn main() {
             "/api/v1/sites/{id}",
             axum::routing::delete(handlers::sites_delete),
         )
+        .route("/api/v1/sites/{id}/logs", get(handlers::site_logs))
         .route("/api/v1/database-instances", get(handlers::databases_list))
         .route(
             "/api/v1/database-instances/test-connection",
@@ -238,6 +309,10 @@ async fn main() {
         .route(
             "/api/v1/containers/{id}/actions",
             post(handlers::containers_action),
+        )
+        .route(
+            "/api/v1/containers/{id}/logs",
+            get(handlers::container_logs),
         )
         .route("/api/v1/images", get(handlers::images_list))
         .route("/api/v1/app-stacks", get(handlers::app_stacks_list))

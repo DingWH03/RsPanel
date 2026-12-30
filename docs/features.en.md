@@ -44,6 +44,13 @@ This file records **implemented and locally verified** user-facing capabilities 
 - Alert rule/channel CRUD storage and event query API/page; evaluator/notification dispatch not yet wired (v0.1.0)
 - Plugin manifest/permission/signature policy validation, HMAC UI ticket library, plugin list/UI-ticket API and page; WASM runtime/installation not enabled (v0.1.0)
 
+### Log Center, Fixed-Path Archives & Login/Connection Monitoring
+- Panel binaries (`rspanel-server`/`rspanel-agent`/`rspanel-ctl`) write structured JSON-line logs to fixed paths (`/var/log/rspanel/{server,agent,ctl}/`), rotate at 20 MiB or daily UTC rollover, gzip-compress closed files into sibling `archive/`, retain 30 days with an archive size cap, and fall back to stderr on write failure (v0.1.0)
+- New `/logs` log center: panel logs (server/agent/ctl with level/keyword filters and archive download), systemd unit logs via parameterized journalctl, fixed-path site access/error logs, container `docker logs`, and a Logins & Connections view; new `logs:read`/`logs:manage` permissions with download/cleanup audit (v0.1.0)
+- Managed sites write `/var/log/nginx/rspanel-<site>-{access,error}.log` (or OpenResty log dir) and the Agent maintains `/etc/logrotate.d/rspanel-nginx` (daily, gzip, 14 rotations); Docker first-install keeps `json-file` 10m×3 rotation config (v0.1.0)
+- New small SQL monitoring table `access_events` with retention cleanup: panel login/logout/setup/login-failure and SSH authentication success/failure events (Agent parses journald; Server batches every 10s with content-hash dedup into SQL), retained 90 days by default; background retention prunes `audit_logs`/`job_logs`/`jobs`/`access_events`; raw system/site/container logs are never stored in SQL (v0.1.0)
+- `rspanel-ctl setup-token`/`reset-admin` write `ctl` logs and SQL operation audit without plaintext token/password; `logs.cleanup` prunes panel archives or runs SQL retention cleanup with confirmation (v0.1.0)
+
 ### Optional Component Provisioning
 - Component detection API and whitelisted one-click installation (`nginx`, `docker`): distro package mapping (apt/dnf/pacman), asynchronous Agent Job, systemd enablement and health checks (`nginx -t` / `docker info`); Docker first-install writes default log-rotation `daemon.json` without overwriting existing config; frontend prompts and progress on Sites/Containers/Apps pages when a dependency is missing (v0.1.0)
 

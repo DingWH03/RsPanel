@@ -29,6 +29,10 @@ Agent 不可用时顶部显示离线状态并禁用依赖主机的操作；已�
 
 进入 **主机 → 文件**：浏览目录、上传/下载、编辑小文本、重命名/复制/移动/删除、修改权限、压缩/解压。写操作需要 `files:write` 权限；大文件上传采用流式传输，不会整文件读入内存。
 
+### 查看日志与登录/连接监视
+
+打开 **日志中心**（`/logs`）可查看面板日志（`server`/`agent`/`ctl`）、systemd 服务日志、受管站点访问/错误日志、容器日志，以及 **登录与连接** 视图。面板日志按固定路径写入 `/var/log/rspanel/{server,agent,ctl}/`，达到大小/日期阈值后轮转并 gzip 压缩归档（可在面板下载）。面板登录/登出/失败与 SSH 认证成功/失败事件作为少量结构化记录写入 SQL 元数据库 `access_events`（默认保留 90 天）；系统/站点/容器的原始日志只保存在磁盘固定位置（journald、`/var/log/nginx/rspanel-*`、Docker `json-file`），不写入 SQL。查看/下载/清理需要 `logs:read`/`logs:manage` 权限并写入审计。
+
 ### 安装可选依赖（Docker / Nginx）
 
 RsPanel 安装包**不会强制预装** Docker 或 Nginx。打开 **容器**、**应用商店** 或 **站点** 页面时，如果缺少所需组件，页面会提示并提供一键“安装并启用”按钮。面板通过特权 Agent 以可审计的异步 Job 调用发行版包管理器安装、启用 systemd 服务并校验（`nginx -t` / `docker info`），完成后自动刷新页面。已有安装会直接复用；已有 `/etc/docker/daemon.json` 与 Nginx 配置不会被覆盖。

@@ -1,8 +1,10 @@
 mod auth;
 mod files;
 mod host;
+mod logs;
 mod modules;
 pub use auth::*;
 pub use files::*;
 pub use host::*;
+pub use logs::*;
 pub use modules::*;

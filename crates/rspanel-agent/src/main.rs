@@ -1,4 +1,5 @@
 //! RsPanel privileged agent: local Unix socket JSON-RPC server.
+mod logs;
 use axum::extract::connect_info::Connected;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Request, State as AxumState};
 use axum::http::StatusCode;
@@ -74,6 +75,51 @@ async fn peer_cred_middleware(
     }
 }
 
+fn init_tracing(config: &AgentConfig) {
+    use tracing_subscriber::prelude::*;
+    let level = config.log.level.clone();
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(level));
+    let stderr_layer = tracing_subscriber::fmt::layer()
+        .compact()
+        .with_target(false)
+        .with_writer(std::io::stderr);
+    let store = if config.log.file_enabled {
+        match rspanel_core::logging::LogStore::new(
+            &config.log.dir,
+            "agent",
+            config.log.max_size_mb.max(1) * 1024 * 1024,
+            config.log.retention_days,
+            config.log.archive_max_mb * 1024 * 1024,
+        ) {
+            Ok(s) => Some(s),
+            Err(e) => {
+                eprintln!("agent file logging disabled ({}): {e}", config.log.dir);
+                None
+            }
+        }
+    } else {
+        None
+    };
+    if let Some(store) = store {
+        let file_layer = tracing_subscriber::fmt::layer()
+            .json()
+            .with_target(true)
+            .with_ansi(false)
+            .with_writer(move || store.writer());
+        tracing_subscriber::registry()
+            .with(filter)
+            .with(stderr_layer)
+            .with(file_layer)
+            .init();
+    } else {
+        tracing_subscriber::registry()
+            .with(filter)
+            .with(stderr_layer)
+            .init();
+    }
+}
+
 fn parse_args() -> PathBuf {
     let mut args = std::env::args().skip(1);
     let mut config = PathBuf::from("/etc/rspanel/agent.toml");
@@ -114,6 +160,18 @@ fn lookup_gid_for_uid(uid: u32) -> u32 {
     0
 }
 
+fn ensure_nginx_logrotate() {
+    let content = "/var/log/nginx/rspanel-*.log /usr/local/openresty/nginx/logs/rspanel-*.log {\n    daily\n    rotate 14\n    compress\n    delaycompress\n    missingok\n    notifempty\n    sharedscripts\n    postrotate\n        systemctl reload nginx >/dev/null 2>&1 || systemctl reload openresty >/dev/null 2>&1 || true\n    endscript\n}\n";
+    let path = Path::new("/etc/logrotate.d/rspanel-nginx");
+    if std::fs::read_to_string(path).ok().as_deref() == Some(content) {
+        return;
+    }
+    if std::fs::create_dir_all("/etc/logrotate.d").is_ok() && std::fs::write(path, content).is_ok()
+    {
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644));
+    }
+}
+
 fn sites_managed_dir(state: &AppState) -> String {
     let configured = state.config.sites.managed_include_dir.trim();
     if !configured.is_empty() {
@@ -144,15 +202,7 @@ async fn main() {
             std::process::exit(1);
         }
     };
-    let level = config.log.level.clone();
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(level)),
-        )
-        .with_target(false)
-        .compact()
-        .init();
+    init_tracing(&config);
 
     let runtime_dir = runtime_dir_for(Path::new(&config.socket.path));
     let operations_dir = runtime_dir.join("operations");
@@ -274,7 +324,7 @@ async fn health_handler(
         "container": rspanel_container::status(&state.host_id),
         "firewall": rspanel_security::firewall(),
         "methods": {
-            "host": 1, "files": 1, "terminal": 1, "pkg": 1, "components": 1, "sites": 1, "databases": 1, "containers": 1, "security": 1
+            "host": 1, "files": 1, "terminal": 1, "pkg": 1, "components": 1, "sites": 1, "databases": 1, "containers": 1, "security": 1, "logs": 1
         }
     });
     Json(AgentHealth {
@@ -331,6 +381,7 @@ fn mutating_method(m: &str) -> bool {
             | "containers.action"
             | "containers.pull"
             | "components.install"
+            | "logs.panel.prune"
     )
 }
 
@@ -441,6 +492,9 @@ fn str_param<'a>(params: &'a Value, key: &str) -> Result<&'a str, (i32, String, 
 }
 
 async fn dispatch_inner(state: &SharedState, method: &str, params: Value) -> RpcResult {
+    if let Some(res) = logs::handle(state, method, &params) {
+        return res;
+    }
     match method {
         "host.info" => Ok(json!({
             "host_id": state.host_id,
@@ -723,7 +777,10 @@ async fn dispatch_inner(state: &SharedState, method: &str, params: Value) -> Rpc
                     .map_err(|e| invalid(e.to_string()))?;
             let dir = sites_managed_dir(state);
             let res = match rspanel_sites::apply(&spec, &dir, true) {
-                Ok(r) => r,
+                Ok(r) => {
+                    ensure_nginx_logrotate();
+                    r
+                }
                 Err(rspanel_sites::SitesError::DependencyMissing(m)) => {
                     return Err((-32012, "dependency_missing".into(), m));
                 }
@@ -790,6 +847,15 @@ async fn dispatch_inner(state: &SharedState, method: &str, params: Value) -> Rpc
             let out = rspanel_container::pull_image(image)
                 .map_err(|e| (-32000, "operation_failed".into(), e.to_string()))?;
             Ok(json!({ "image": image, "output": out }))
+        }
+        "security.ssh.events" => {
+            let since_ms = params.get("since_ms").and_then(Value::as_i64).unwrap_or(0);
+            let events =
+                tokio::task::spawn_blocking(move || rspanel_security::ssh_events(since_ms))
+                    .await
+                    .map_err(|e| internal(format!("ssh event scan failed: {e}")))?
+                    .map_err(|e| (-32000, "operation_failed".into(), e.to_string()))?;
+            Ok(json!({ "items": events }))
         }
         "security.overview" => Ok(
             serde_json::to_value(rspanel_security::overview(&state.host_id))

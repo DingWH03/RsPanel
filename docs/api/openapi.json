@@ -422,6 +422,28 @@
         "x-required-permission": "containers:manage"
       }
     },
+    "/api/v1/containers/{id}/logs": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Container logs tail",
+        "x-required-permission": "logs:read"
+      }
+    },
     "/api/v1/database-instances": {
       "get": {
         "responses": {
@@ -724,6 +746,28 @@
         "x-required-permission": "hosts:read"
       }
     },
+    "/api/v1/hosts/{host_id}/access-events": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List panel login and SSH connection monitoring events",
+        "x-required-permission": "logs:read"
+      }
+    },
     "/api/v1/hosts/{host_id}/components": {
       "get": {
         "responses": {
@@ -791,6 +835,119 @@
         ],
         "summary": "Host agent health",
         "x-required-permission": "host:read"
+      }
+    },
+    "/api/v1/hosts/{host_id}/logs/cleanup": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Prune log archives or SQL logs (confirm required)",
+        "x-required-permission": "logs:manage"
+      }
+    },
+    "/api/v1/hosts/{host_id}/logs/panel": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Query fixed-path panel logs (server/agent/ctl)",
+        "x-required-permission": "logs:read"
+      }
+    },
+    "/api/v1/hosts/{host_id}/logs/panel/archives": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List compressed panel log archives",
+        "x-required-permission": "logs:read"
+      }
+    },
+    "/api/v1/hosts/{host_id}/logs/panel/archives/{name}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Download compressed panel log archive",
+        "x-required-permission": "logs:read"
+      }
+    },
+    "/api/v1/hosts/{host_id}/logs/units/{unit}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Query systemd unit logs via journalctl",
+        "x-required-permission": "logs:read"
       }
     },
     "/api/v1/hosts/{host_id}/metrics": {
@@ -1268,6 +1425,28 @@
         ],
         "summary": "Delete site and rendered config",
         "x-required-permission": "sites:manage"
+      }
+    },
+    "/api/v1/sites/{id}/logs": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Query fixed-path site access/error logs",
+        "x-required-permission": "logs:read"
       }
     },
     "/api/v1/system/info": {

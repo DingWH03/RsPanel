@@ -115,6 +115,22 @@ pub struct HostRow {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AccessEventRow {
+    pub id: String,
+    pub ts: i64,
+    pub host_id: String,
+    pub kind: String,
+    pub username: Option<String>,
+    pub source_ip: Option<String>,
+    pub source_port: Option<i64>,
+    pub target: Option<String>,
+    pub result: String,
+    pub session_ref: Option<String>,
+    pub request_id: Option<String>,
+    pub detail: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JobRow {
     pub id: String,
     pub host_id: String,
@@ -273,26 +289,37 @@ impl Store {
     }
 
     pub async fn migrate(&self) -> Result<()> {
-        let sql: &str = match self.kind {
-            DbKind::Sqlite => include_str!("../migrations/sqlite/0001_init.sql"),
-            DbKind::Postgres => include_str!("../migrations/postgres/0001_init.sql"),
-            DbKind::MySql => include_str!("../migrations/mysql/0001_init.sql"),
+        let sqls: [&str; 2] = match self.kind {
+            DbKind::Sqlite => [
+                include_str!("../migrations/sqlite/0001_init.sql"),
+                include_str!("../migrations/sqlite/0002_access_events.sql"),
+            ],
+            DbKind::Postgres => [
+                include_str!("../migrations/postgres/0001_init.sql"),
+                include_str!("../migrations/postgres/0002_access_events.sql"),
+            ],
+            DbKind::MySql => [
+                include_str!("../migrations/mysql/0001_init.sql"),
+                include_str!("../migrations/mysql/0002_access_events.sql"),
+            ],
         };
         // Execute statement by statement for maximum driver compatibility.
-        for stmt in sql.split(';') {
-            let trimmed = stmt.trim();
-            if trimmed.is_empty() {
-                continue;
+        for sql in sqls {
+            for stmt in sql.split(';') {
+                let trimmed = stmt.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                sqlx::query(trimmed)
+                    .execute(&self.pool)
+                    .await
+                    .map_err(|e| {
+                        StorageError::Invalid(format!(
+                            "migration failed: {e}: {}",
+                            trimmed.chars().take(80).collect::<String>()
+                        ))
+                    })?;
             }
-            sqlx::query(trimmed)
-                .execute(&self.pool)
-                .await
-                .map_err(|e| {
-                    StorageError::Invalid(format!(
-                        "migration failed: {e}: {}",
-                        trimmed.chars().take(80).collect::<String>()
-                    ))
-                })?;
         }
         self.seed().await
     }
@@ -327,9 +354,14 @@ impl Store {
                     .collect(),
             ),
         ] {
+            let perms_json = serde_json::to_string(&perms_list).unwrap_or_else(|_| "[]".into());
             sqlx::query("INSERT INTO roles (id, name, description, built_in, permissions_json, created_at, updated_at, version) VALUES (?, ?, ?, 1, ?, ?, ?, 1)")
-                .bind(id).bind(name).bind(desc).bind(serde_json::to_string(&perms_list).unwrap_or_else(|_| "[]".into()))
+                .bind(id).bind(name).bind(desc).bind(&perms_json)
                 .bind(now).bind(now)
+                .execute(&self.pool).await.ok();
+            // Keep built-in roles in sync with the current permission contract.
+            sqlx::query("UPDATE roles SET permissions_json = ?, updated_at = ? WHERE id = ? AND built_in = 1")
+                .bind(&perms_json).bind(now).bind(id)
                 .execute(&self.pool).await.ok();
         }
         // Seed local host row (idempotent).
@@ -696,6 +728,147 @@ impl Store {
                 })
             })
             .collect()
+    }
+
+    // ---- access / monitoring events (panel login, SSH connections) ----
+    pub async fn insert_access_event(&self, row: &AccessEventRow) -> Result<bool> {
+        let exists = sqlx::query("SELECT id FROM access_events WHERE id = ?")
+            .bind(&row.id)
+            .fetch_optional(&self.pool)
+            .await?;
+        if exists.is_some() {
+            return Ok(false);
+        }
+        sqlx::query("INSERT INTO access_events (id, ts, host_id, kind, username, source_ip, source_port, target, result, session_ref, request_id, detail_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(&row.id)
+            .bind(row.ts)
+            .bind(&row.host_id)
+            .bind(&row.kind)
+            .bind(&row.username)
+            .bind(&row.source_ip)
+            .bind(row.source_port)
+            .bind(&row.target)
+            .bind(&row.result)
+            .bind(&row.session_ref)
+            .bind(&row.request_id)
+            .bind(row.detail.as_ref().map(|v| serde_json::to_string(v).unwrap_or_default()))
+            .execute(&self.pool)
+            .await?;
+        Ok(true)
+    }
+
+    pub async fn insert_access_events(&self, rows: &[AccessEventRow]) -> Result<usize> {
+        if rows.is_empty() {
+            return Ok(0);
+        }
+        let mut tx = self.pool.begin().await?;
+        let mut inserted = 0usize;
+        for row in rows {
+            let exists = sqlx::query("SELECT id FROM access_events WHERE id = ?")
+                .bind(&row.id)
+                .fetch_optional(&mut *tx)
+                .await?;
+            if exists.is_some() {
+                continue;
+            }
+            sqlx::query("INSERT INTO access_events (id, ts, host_id, kind, username, source_ip, source_port, target, result, session_ref, request_id, detail_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                .bind(&row.id)
+                .bind(row.ts)
+                .bind(&row.host_id)
+                .bind(&row.kind)
+                .bind(&row.username)
+                .bind(&row.source_ip)
+                .bind(row.source_port)
+                .bind(&row.target)
+                .bind(&row.result)
+                .bind(&row.session_ref)
+                .bind(&row.request_id)
+                .bind(row.detail.as_ref().map(|v| serde_json::to_string(v).unwrap_or_default()))
+                .execute(&mut *tx)
+                .await?;
+            inserted += 1;
+        }
+        tx.commit().await?;
+        Ok(inserted)
+    }
+
+    pub async fn list_access_events(
+        &self,
+        limit: i64,
+        host_id: Option<&str>,
+        kind: Option<&str>,
+        username: Option<&str>,
+    ) -> Result<Vec<AccessEventRow>> {
+        let mut sql = String::from("SELECT * FROM access_events WHERE 1 = 1");
+        if host_id.is_some() {
+            sql.push_str(" AND host_id = ?");
+        }
+        if kind.is_some() {
+            sql.push_str(" AND kind = ?");
+        }
+        if username.is_some() {
+            sql.push_str(" AND username = ?");
+        }
+        sql.push_str(" ORDER BY ts DESC LIMIT ?");
+        let mut q = sqlx::query(&sql);
+        if let Some(h) = host_id {
+            q = q.bind(h);
+        }
+        if let Some(k) = kind {
+            q = q.bind(k);
+        }
+        if let Some(u) = username {
+            q = q.bind(u);
+        }
+        q = q.bind(limit);
+        let rows = q.fetch_all(&self.pool).await?;
+        rows.iter()
+            .map(|r| {
+                Ok(AccessEventRow {
+                    id: r.try_get("id")?,
+                    ts: r.try_get("ts")?,
+                    host_id: r.try_get("host_id")?,
+                    kind: r.try_get("kind")?,
+                    username: r.try_get("username")?,
+                    source_ip: r.try_get("source_ip")?,
+                    source_port: r.try_get("source_port")?,
+                    target: r.try_get("target")?,
+                    result: r.try_get("result")?,
+                    session_ref: r.try_get("session_ref")?,
+                    request_id: r.try_get("request_id")?,
+                    detail: json_opt(r.try_get("detail_json")?),
+                })
+            })
+            .collect()
+    }
+
+    pub async fn prune_audit_before(&self, before_ts: i64) -> Result<u64> {
+        let res = sqlx::query("DELETE FROM audit_logs WHERE ts < ?")
+            .bind(before_ts)
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected())
+    }
+    pub async fn prune_job_logs_before(&self, before_ts: i64) -> Result<u64> {
+        let res = sqlx::query("DELETE FROM job_logs WHERE ts < ?")
+            .bind(before_ts)
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected())
+    }
+    pub async fn prune_jobs_before(&self, before_ts: i64) -> Result<u64> {
+        let res = sqlx::query("DELETE FROM jobs WHERE created_at < ? AND status IN ('succeeded', 'failed', 'cancelled')")
+            .bind(before_ts)
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected())
+    }
+    pub async fn prune_access_events_before(&self, before_ts: i64) -> Result<u64> {
+        let res = sqlx::query("DELETE FROM access_events WHERE ts < ?")
+            .bind(before_ts)
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected())
     }
 
     // ---- jobs ----
@@ -1120,6 +1293,50 @@ mod tests {
             .unwrap();
         store.append_job_log("j1", "system", "hello").await.unwrap();
         assert_eq!(store.list_job_logs("j1", 0, 10).await.unwrap().len(), 1);
+        // Built-in roles are synced with the current permission contract.
+        let roles = store.list_roles().await.unwrap();
+        let viewer = roles.iter().find(|r| r.name == "viewer").unwrap();
+        assert!(viewer.permissions.contains(&"logs:read".to_string()));
+        // Access events are deduplicated by id and support pruning.
+        let ev = AccessEventRow {
+            id: "ev1".into(),
+            ts: now - 10_000,
+            host_id: "local".into(),
+            kind: "panel_login".into(),
+            username: Some("admin".into()),
+            source_ip: Some("127.0.0.1".into()),
+            source_port: None,
+            target: Some("web".into()),
+            result: "success".into(),
+            session_ref: Some("s1".into()),
+            request_id: None,
+            detail: Some(serde_json::json!({"method":"password"})),
+        };
+        assert!(store.insert_access_event(&ev).await.unwrap());
+        assert!(!store.insert_access_event(&ev).await.unwrap());
+        assert_eq!(
+            store
+                .list_access_events(10, Some("local"), Some("panel_login"), None)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(store.prune_access_events_before(now).await.unwrap(), 1);
+        assert_eq!(
+            store
+                .list_access_events(10, None, None, None)
+                .await
+                .unwrap()
+                .len(),
+            0
+        );
+        store
+            .update_job("j1", "succeeded", Some(100), None, None, None)
+            .await
+            .unwrap();
+        assert_eq!(store.prune_job_logs_before(now + 100_000).await.unwrap(), 1);
+        assert_eq!(store.prune_jobs_before(now + 100_000).await.unwrap(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
