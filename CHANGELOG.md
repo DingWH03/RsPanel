@@ -27,6 +27,7 @@
 - 新增审计日志导出 API `POST /api/v1/audit-logs/export`（CSV/NDJSON，支持 host/action/actor/result/时间/limit 过滤与大小上限），导出动作写审计；前端审计页增加导出按钮、任务中心增加取消按钮。
 - 面板设置与运维：新增运维信息 API/页面、`POST /api/v1/system/backup/export`（SQLite `VACUUM INTO` 一致性快照 + 配置 + manifest 的 tar.gz，排除 `master.key`）、`rspanel-ctl restore-backup`（校验归档、备份当前 DB 后恢复，仅 SQLite）、升级信息与指引 API；设置页增加备份下载与升级步骤展示。
 - 新增安全入口路径设置：管理员可配置入口前缀（4-64 位字母数字/_/-，留空关闭），启用后仅健康检查与静态资源免前缀访问，其余必须携带入口路径；SPA runtime base、API/WS/下载链接与路由自动适配，入口根自动重定向。
+- 认证与账户安全增强：个人资料编辑、密码修改（撤销其他会话）、会话列表/撤销/全部退出；登录 IP+用户名限速与账户 5 次失败锁定 15 分钟；API Token 创建（一次性明文，默认只读 scopes，可指定创建者权限子集）/列出/撤销与 Bearer 认证（无需 CSRF，权限取交集），审计记录 `actor_type=api_token`；个人资料页增加对应管理界面。
 
 ### Changed
 

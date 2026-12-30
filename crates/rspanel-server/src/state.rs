@@ -76,4 +76,5 @@ pub struct AppState {
     pub master_key: Arc<Vec<u8>>,
     pub events: EventBus,
     pub terminals: Arc<Mutex<HashMap<String, TerminalSession>>>,
+    pub login_limiter: StdMutex<HashMap<String, (u32, i64)>>,
 }

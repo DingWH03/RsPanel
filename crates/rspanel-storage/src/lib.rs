@@ -103,6 +103,19 @@ pub struct SessionRow {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApiTokenRow {
+    pub id: String,
+    pub user_id: String,
+    pub name: String,
+    pub scopes: Vec<String>,
+    pub host_scope: serde_json::Value,
+    pub created_at: i64,
+    pub last_used_at: Option<i64>,
+    pub expires_at: Option<i64>,
+    pub revoked_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HostRow {
     pub id: String,
     pub name: String,
@@ -697,6 +710,165 @@ impl Store {
                 })
             })
             .collect()
+    }
+
+    pub async fn revoke_other_sessions(&self, user_id: &str, keep_id: &str) -> Result<()> {
+        sqlx::query("UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND id <> ? AND revoked_at IS NULL")
+            .bind(now_ms())
+            .bind(user_id)
+            .bind(keep_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+    pub async fn revoke_session_for_user(&self, id: &str, user_id: &str) -> Result<bool> {
+        let res = sqlx::query("UPDATE sessions SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL")
+            .bind(now_ms())
+            .bind(id)
+            .bind(user_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected() > 0)
+    }
+
+    pub async fn update_profile(
+        &self,
+        user_id: &str,
+        display_name: &str,
+        email: Option<&str>,
+    ) -> Result<()> {
+        sqlx::query("UPDATE users SET display_name = ?, email = ?, updated_at = ?, version = version + 1 WHERE id = ?")
+            .bind(display_name)
+            .bind(email)
+            .bind(now_ms())
+            .bind(user_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn get_login_failure_state(&self, user_id: &str) -> Result<(i64, Option<i64>)> {
+        let row = sqlx::query("SELECT failed_login_count, locked_until FROM users WHERE id = ?")
+            .bind(user_id)
+            .fetch_optional(&self.pool)
+            .await?;
+        match row {
+            Some(r) => Ok((
+                r.try_get::<i64, _>("failed_login_count").unwrap_or(0),
+                r.try_get::<Option<i64>, _>("locked_until").ok().flatten(),
+            )),
+            None => Ok((0, None)),
+        }
+    }
+    pub async fn record_login_failure(
+        &self,
+        user_id: &str,
+        threshold: i64,
+        lock_ms: i64,
+    ) -> Result<(i64, Option<i64>)> {
+        let (count, _) = self.get_login_failure_state(user_id).await?;
+        let next = count + 1;
+        let locked_until = if next >= threshold {
+            Some(now_ms() + lock_ms)
+        } else {
+            None
+        };
+        sqlx::query("UPDATE users SET failed_login_count = ?, locked_until = ?, updated_at = ? WHERE id = ?")
+            .bind(next)
+            .bind(locked_until)
+            .bind(now_ms())
+            .bind(user_id)
+            .execute(&self.pool)
+            .await?;
+        Ok((next, locked_until))
+    }
+    pub async fn reset_login_failures(&self, user_id: &str) -> Result<()> {
+        sqlx::query("UPDATE users SET failed_login_count = 0, locked_until = NULL, updated_at = ? WHERE id = ?")
+            .bind(now_ms())
+            .bind(user_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    // ---- API tokens ----
+    fn map_api_token(r: &sqlx::any::AnyRow) -> Result<ApiTokenRow> {
+        Ok(ApiTokenRow {
+            id: r.try_get("id")?,
+            user_id: r.try_get("user_id")?,
+            name: r.try_get("name")?,
+            scopes: serde_json::from_str(&r.try_get::<String, _>("scopes_json")?)
+                .unwrap_or_default(),
+            host_scope: serde_json::from_str(&r.try_get::<String, _>("host_scope_json")?)
+                .unwrap_or(serde_json::json!({"type":"all"})),
+            created_at: r.try_get("created_at")?,
+            last_used_at: r.try_get("last_used_at")?,
+            expires_at: r.try_get("expires_at")?,
+            revoked_at: r.try_get("revoked_at")?,
+        })
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub async fn create_api_token(
+        &self,
+        id: &str,
+        user_id: &str,
+        name: &str,
+        token_hash: &str,
+        scopes: &[String],
+        host_scope: &serde_json::Value,
+        expires_at: Option<i64>,
+    ) -> Result<()> {
+        sqlx::query("INSERT INTO api_tokens (id, user_id, name, token_hash, scopes_json, host_scope_json, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(id)
+            .bind(user_id)
+            .bind(name)
+            .bind(token_hash)
+            .bind(serde_json::to_string(scopes).unwrap_or_else(|_| "[]".into()))
+            .bind(serde_json::to_string(host_scope).unwrap_or_else(|_| "{\"type\":\"all\"}".into()))
+            .bind(now_ms())
+            .bind(expires_at)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+    pub async fn list_api_tokens(&self, user_id: &str) -> Result<Vec<ApiTokenRow>> {
+        let rows =
+            sqlx::query("SELECT * FROM api_tokens WHERE user_id = ? ORDER BY created_at DESC")
+                .bind(user_id)
+                .fetch_all(&self.pool)
+                .await?;
+        rows.iter().map(Self::map_api_token).collect()
+    }
+    pub async fn get_api_token_by_hash(
+        &self,
+        id: &str,
+        token_hash: &str,
+    ) -> Result<Option<ApiTokenRow>> {
+        let row = sqlx::query(
+            "SELECT * FROM api_tokens WHERE id = ? AND token_hash = ? AND revoked_at IS NULL",
+        )
+        .bind(id)
+        .bind(token_hash)
+        .fetch_optional(&self.pool)
+        .await?;
+        row.as_ref().map(Self::map_api_token).transpose()
+    }
+    pub async fn touch_api_token(&self, id: &str) -> Result<()> {
+        sqlx::query("UPDATE api_tokens SET last_used_at = ? WHERE id = ?")
+            .bind(now_ms())
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+    pub async fn revoke_api_token(&self, id: &str, user_id: &str) -> Result<bool> {
+        let res = sqlx::query("UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL")
+            .bind(now_ms())
+            .bind(id)
+            .bind(user_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected() > 0)
     }
 
     // ---- audit ----
@@ -1500,6 +1672,120 @@ mod tests {
             .unwrap();
         assert_eq!(store.prune_job_logs_before(now + 100_000).await.unwrap(), 1);
         assert_eq!(store.prune_jobs_before(now + 100_000).await.unwrap(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[tokio::test]
+    async fn api_tokens_sessions_profile_and_lockout() {
+        let dir = std::env::temp_dir().join(format!(
+            "rspanel-storage-auth-test-{}",
+            uuid::Uuid::now_v7()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let url = format!("sqlite://{}", dir.join("auth.db").display());
+        let store = Store::connect(&url, 2).await.unwrap();
+        store.migrate().await.unwrap();
+        let now = now_ms();
+        store
+            .create_user("u2", "alice", "Alice", None, "hash", "active")
+            .await
+            .unwrap();
+        store.assign_role("u2", "role-operator").await.unwrap();
+        store
+            .create_session(
+                "s1",
+                "u2",
+                "t1",
+                "c1",
+                now + 60_000,
+                now + 60_000,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        store
+            .create_session(
+                "s2",
+                "u2",
+                "t2",
+                "c2",
+                now + 60_000,
+                now + 60_000,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        store.revoke_other_sessions("u2", "s1").await.unwrap();
+        let sessions = store.list_sessions("u2").await.unwrap();
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].id, "s1");
+        assert!(!store.revoke_session_for_user("s2", "u2").await.unwrap());
+        assert!(store.revoke_session_for_user("s1", "u2").await.unwrap());
+
+        store
+            .update_profile("u2", "Alice Updated", Some("alice@example.test"))
+            .await
+            .unwrap();
+        let u = store.get_user_by_id("u2").await.unwrap().unwrap();
+        assert_eq!(u.display_name, "Alice Updated");
+        assert_eq!(u.email.as_deref(), Some("alice@example.test"));
+
+        let (count, locked) = store.record_login_failure("u2", 2, 60_000).await.unwrap();
+        assert_eq!(count, 1);
+        assert!(locked.is_none());
+        let (count, locked) = store.record_login_failure("u2", 2, 60_000).await.unwrap();
+        assert_eq!(count, 2);
+        assert!(locked.is_some());
+        let (_, state_locked) = store.get_login_failure_state("u2").await.unwrap();
+        assert!(state_locked.is_some());
+        store.reset_login_failures("u2").await.unwrap();
+        assert_eq!(
+            store.get_login_failure_state("u2").await.unwrap(),
+            (0, None)
+        );
+
+        store
+            .create_api_token(
+                "tok1",
+                "u2",
+                "ci",
+                "hash1",
+                &["host:read".to_string()],
+                &serde_json::json!({"type":"all"}),
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(store.list_api_tokens("u2").await.unwrap().len(), 1);
+        assert!(
+            store
+                .get_api_token_by_hash("tok1", "wrong")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            store
+                .get_api_token_by_hash("tok1", "hash1")
+                .await
+                .unwrap()
+                .is_some()
+        );
+        store.touch_api_token("tok1").await.unwrap();
+        assert!(
+            store.list_api_tokens("u2").await.unwrap()[0]
+                .last_used_at
+                .is_some()
+        );
+        assert!(store.revoke_api_token("tok1", "u2").await.unwrap());
+        assert!(
+            store
+                .get_api_token_by_hash("tok1", "hash1")
+                .await
+                .unwrap()
+                .is_none()
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

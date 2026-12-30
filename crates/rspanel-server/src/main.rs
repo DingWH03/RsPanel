@@ -163,6 +163,7 @@ async fn main() {
         master_key: Arc::new(master_key),
         events: state::EventBus::new(1024),
         terminals: Arc::new(Mutex::new(HashMap::new())),
+        login_limiter: std::sync::Mutex::new(HashMap::new()),
     });
     jobs::spawn(state.clone());
 
@@ -189,6 +190,28 @@ async fn main() {
         .route("/api/v1/auth/logout", post(handlers::auth_logout))
         .route("/api/v1/auth/me", get(handlers::auth_me))
         .route("/api/v1/auth/csrf", get(handlers::auth_csrf))
+        .route(
+            "/api/v1/auth/password",
+            post(handlers::auth_password_change),
+        )
+        .route(
+            "/api/v1/auth/profile",
+            axum::routing::patch(handlers::auth_profile_update),
+        )
+        .route("/api/v1/auth/sessions", get(handlers::auth_sessions_list))
+        .route(
+            "/api/v1/auth/sessions/{id}",
+            axum::routing::delete(handlers::auth_session_revoke),
+        )
+        .route("/api/v1/auth/logout-all", post(handlers::auth_logout_all))
+        .route(
+            "/api/v1/tokens",
+            get(handlers::tokens_list).post(handlers::tokens_create),
+        )
+        .route(
+            "/api/v1/tokens/{id}",
+            axum::routing::delete(handlers::token_revoke),
+        )
         .route(
             "/api/v1/users",
             get(handlers::users_list).post(handlers::users_create),

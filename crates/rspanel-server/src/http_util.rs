@@ -171,6 +171,8 @@ pub struct AuthUser {
     pub roles: Vec<RoleBindingRow>,
     pub session_id: String,
     pub csrf_hash: String,
+    pub actor_type: String,
+    pub token_id: Option<String>,
 }
 
 pub fn user_to_dto(user: &UserRow, roles: &[RoleBindingRow]) -> rspanel_proto::UserDto {
@@ -187,7 +189,90 @@ pub fn user_to_dto(user: &UserRow, roles: &[RoleBindingRow]) -> rspanel_proto::U
     }
 }
 
+/// Parse `rsp_<id>_<secret>` into (id, secret).
+pub fn parse_api_token(raw: &str) -> Option<(&str, &str)> {
+    let rest = raw.trim().strip_prefix("rsp_")?;
+    rest.split_once('_')
+        .filter(|(id, secret)| !id.is_empty() && !secret.is_empty())
+}
+
+/// Effective API token permissions = creator permissions ∩ token scopes.
+pub fn effective_token_permissions(user_perms: &[String], scopes: &[String]) -> Vec<String> {
+    scopes
+        .iter()
+        .filter(|s| user_perms.iter().any(|u| u == "*" || u == *s))
+        .cloned()
+        .collect()
+}
+
 pub async fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<AuthUser, ApiError> {
+    if let Some(raw) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+    {
+        let token = raw.trim();
+        let (token_id, secret) = parse_api_token(token)
+            .ok_or_else(|| ApiError::unauthorized("invalid_token", "invalid API token"))?;
+        let hash = sha256_hex(secret);
+        let Some(row) = state
+            .store
+            .get_api_token_by_hash(token_id, &hash)
+            .await
+            .map_err(|e| ApiError::internal(e.to_string()))?
+        else {
+            return Err(ApiError::unauthorized(
+                "invalid_token",
+                "invalid or revoked API token",
+            ));
+        };
+        let now = now_ms();
+        if row.expires_at.is_some_and(|exp| now >= exp) {
+            return Err(ApiError::unauthorized("invalid_token", "API token expired"));
+        }
+        let Some(user) = state
+            .store
+            .get_user_by_id(&row.user_id)
+            .await
+            .map_err(|e| ApiError::internal(e.to_string()))?
+        else {
+            return Err(ApiError::unauthorized(
+                "invalid_token",
+                "token user no longer exists",
+            ));
+        };
+        if user.status != "active" {
+            return Err(ApiError::forbidden("user is disabled"));
+        }
+        let roles = state
+            .store
+            .role_bindings(&user.id)
+            .await
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let user_perms = state
+            .store
+            .user_permissions(&user.id)
+            .await
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let scopes = if row.scopes.is_empty() {
+            vec!["*".to_string()]
+        } else {
+            row.scopes.clone()
+        };
+        let permissions = effective_token_permissions(&user_perms, &scopes);
+        let _ = state.store.touch_api_token(&row.id).await;
+        return Ok(AuthUser {
+            user_id: user.id,
+            username: user.username,
+            permissions,
+            roles,
+            session_id: format!("token:{}", row.id),
+            csrf_hash: String::new(),
+            actor_type: "api_token".into(),
+            token_id: Some(row.id),
+        });
+    }
+
     let Some(token) = get_cookie(headers, "rspanel_session") else {
         return Err(ApiError::unauthorized(
             "unauthorized",
@@ -252,6 +337,8 @@ pub async fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<AuthU
         roles,
         session_id: session.id,
         csrf_hash: session.csrf_hash,
+        actor_type: "user".into(),
+        token_id: None,
     })
 }
 
@@ -264,6 +351,9 @@ pub fn require_perm(auth: &AuthUser, perm: &str) -> Result<(), ApiError> {
 }
 
 pub fn check_csrf(auth: &AuthUser, headers: &HeaderMap) -> Result<(), ApiError> {
+    if auth.actor_type == "api_token" {
+        return Ok(());
+    }
     let Some(raw) = headers.get("x-rspanel-csrf").and_then(|v| v.to_str().ok()) else {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -322,12 +412,10 @@ pub async fn audit(
         id: Uuid::now_v7().to_string(),
         ts: now_ms(),
         host_id: host_id.map(str::to_string),
-        actor_type: if auth.is_some() {
-            "user".into()
-        } else {
-            "system".into()
-        },
-        actor_id: auth.map(|a| a.user_id.clone()),
+        actor_type: auth
+            .map(|a| a.actor_type.clone())
+            .unwrap_or_else(|| "system".into()),
+        actor_id: auth.map(|a| a.token_id.clone().unwrap_or_else(|| a.user_id.clone())),
         actor_name: auth
             .map(|a| a.username.clone())
             .unwrap_or_else(|| "system".into()),
@@ -411,4 +499,31 @@ pub fn db_err(e: rspanel_storage::StorageError) -> ApiError {
 
 pub fn created<T: serde::Serialize>(value: T) -> Response {
     (StatusCode::CREATED, axum::Json(value)).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_api_tokens() {
+        assert_eq!(parse_api_token("rsp_abc_secret"), Some(("abc", "secret")));
+        assert_eq!(parse_api_token("rsp_abc_a_b"), Some(("abc", "a_b")));
+        assert_eq!(parse_api_token("rsp__secret"), None);
+        assert_eq!(parse_api_token("rsp_abc_"), None);
+        assert_eq!(parse_api_token("bearer"), None);
+    }
+
+    #[test]
+    fn intersects_token_scopes_with_user_permissions() {
+        let user = vec!["host:read".to_string(), "logs:read".to_string()];
+        let scopes = vec!["host:read".to_string(), "logs:manage".to_string()];
+        assert_eq!(
+            effective_token_permissions(&user, &scopes),
+            vec!["host:read".to_string()]
+        );
+        let wildcard = vec!["*".to_string()];
+        assert_eq!(effective_token_permissions(&wildcard, &scopes), scopes);
+        assert!(effective_token_permissions(&user, &[]).is_empty());
+    }
 }

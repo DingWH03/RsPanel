@@ -328,6 +328,28 @@
         "summary": "Logout"
       }
     },
+    "/api/v1/auth/logout-all": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Revoke all own sessions",
+        "x-required-permission": "authenticated"
+      }
+    },
     "/api/v1/auth/me": {
       "get": {
         "responses": {
@@ -347,6 +369,94 @@
           }
         ],
         "summary": "Current user, permissions and host scope",
+        "x-required-permission": "authenticated"
+      }
+    },
+    "/api/v1/auth/password": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Change own password and revoke other sessions",
+        "x-required-permission": "authenticated"
+      }
+    },
+    "/api/v1/auth/profile": {
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update own display name/email",
+        "x-required-permission": "authenticated"
+      }
+    },
+    "/api/v1/auth/sessions": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List own active sessions",
+        "x-required-permission": "authenticated"
+      }
+    },
+    "/api/v1/auth/sessions/{id}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Revoke another own session",
         "x-required-permission": "authenticated"
       }
     },
@@ -1629,6 +1739,70 @@
         ],
         "summary": "Close terminal session",
         "x-required-permission": "terminal:use"
+      }
+    },
+    "/api/v1/tokens": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List own API tokens",
+        "x-required-permission": "authenticated"
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create API token (secret shown once)",
+        "x-required-permission": "authenticated"
+      }
+    },
+    "/api/v1/tokens/{id}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Revoke own API token",
+        "x-required-permission": "authenticated"
       }
     },
     "/api/v1/users": {

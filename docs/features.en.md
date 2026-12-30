@@ -60,6 +60,11 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Built-in `super_admin`/`operator`/`viewer` roles, custom role creation, permission whitelist validation
 - [x] User CRUD, enable/disable, password reset, offline `rspanel-ctl reset-admin`
 - [x] Permissions cover host/files/sites/databases/containers/apps/security/users/audit/alerts/plugins/settings/logs; `logs:read`/`logs:manage` active
+- [x] Profile update (display name/email), password change (requires current password; revokes other sessions)
+- [x] Session list, revoke other sessions, logout all
+- [x] Login rate limit and account lockout: max 10 failures per IP+username per 5 min (429 `rate_limited`); 5 consecutive password failures lock account for 15 min (429 `account_locked`); success resets
+- [x] API Tokens: create (one-time plaintext `rsp_<id>_<secret>`, only SHA-256 hash stored), list, revoke; default read-only scopes (`*:read`), explicit scopes must be subset of creator permissions; Bearer auth (no CSRF; effective permissions = user permissions ∩ token scopes); last-used timestamp updated
+- [x] Login/logout/failure/password/profile/session/token operations audited; API Token audit records `actor_type=api_token`
 - [x] Login/logout/failure events recorded in audit and `access_events`
 
 ## 9. Jobs & Realtime Events
@@ -109,7 +114,7 @@ This file records **implemented and locally verified** user-facing capabilities.
 
 ## 14. Packaging, Installation & Engineering Foundation
 - [x] 19-crate Rust workspace and dependency boundaries; three-backend migration SQL (SQLite verified, PG/MySQL schema ready)
-- [x] OpenAPI 3.1 export (`docs/api/openapi.json`, 70 paths) and frontend generation drift check
+- [x] OpenAPI 3.1 export (`docs/api/openapi.json`, 77 paths) and frontend generation drift check
 - [x] React + TypeScript + Vite SPA embedded in `rspanel-server`, SPA fallback and static cache headers
 - [x] systemd units, `rspanel` system user/group (sysusers), tmpfiles (including `/var/log/rspanel`), config templates
 - [x] deb/rpm/pacman packaging scripts; local Debian arm64 `.deb` install/upgrade, systemd startup, component install, log center and API smoke verification
@@ -117,4 +122,4 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Local quality gates: cargo fmt/clippy/test, frontend lint/typecheck/test/build, OpenAPI generation check, docs link check, version consistency check
 
 ## Notes
-Unimplemented capabilities (TOTP/API tokens, metric persistence, live log tail, alert delivery, security mutations, site PATCH/rollback, ACME certificates, database management, Compose/app deployment, WASM plugins, system toolbox, multi-host M7/M8, etc.) are tracked in [roadmap.md](roadmap.md) under the same feature domains and N1–N4 tasks, and move here only after acceptance.
+Unimplemented capabilities (TOTP/recovery codes, metric persistence, live log tail, alert delivery, security mutations, site PATCH/rollback, ACME certificates, database management, Compose/app deployment, WASM plugins, system toolbox, multi-host M7/M8, etc.) are tracked in [roadmap.md](roadmap.md) under the same feature domains and N1–N4 tasks, and move here only after acceptance.

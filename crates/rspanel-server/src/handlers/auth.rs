@@ -6,6 +6,7 @@ use rspanel_core::ids::{new_id, now_ms};
 use rspanel_core::permissions as perm;
 use rspanel_proto::*;
 use rspanel_storage::AccessEventRow;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -288,12 +289,76 @@ pub async fn auth_setup(
     Ok(resp)
 }
 
+fn login_limit_key(headers: &HeaderMap, username: &str) -> String {
+    format!(
+        "{}|{username}",
+        client_ip(headers).unwrap_or_else(|| "local".into())
+    )
+}
+
+fn login_limit_blocked(state: &AppState, key: &str) -> bool {
+    let now = now_ms();
+    let mut map = state
+        .login_limiter
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some((count, start)) = map.get(key) {
+        if now - *start > 300_000 {
+            map.remove(key);
+            return false;
+        }
+        return *count >= 10;
+    }
+    false
+}
+
+fn login_limit_record(state: &AppState, key: &str) {
+    let now = now_ms();
+    let mut map = state
+        .login_limiter
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let entry = map.entry(key.to_string()).or_insert((0, now));
+    if now - entry.1 > 300_000 {
+        *entry = (0, now);
+    }
+    entry.0 += 1;
+}
+
+fn login_limit_clear(state: &AppState, key: &str) {
+    let mut map = state
+        .login_limiter
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    map.remove(key);
+}
+
 pub async fn auth_login(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     Json(req): Json<LoginRequest>,
 ) -> Result<Response, ApiError> {
     let username = req.username.trim().to_lowercase();
+    let limit_key = login_limit_key(&headers, &username);
+    if login_limit_blocked(&state, &limit_key) {
+        record_access_event(
+            &state,
+            panel_access_event(
+                "panel_login_failed",
+                "failure",
+                &username,
+                &headers,
+                None,
+                json!({"reason": "rate_limited"}),
+            ),
+        )
+        .await;
+        return Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate_limited",
+            "too many login attempts; try again later",
+        ));
+    }
     let user = state
         .store
         .get_user_by_username(&username)
@@ -301,6 +366,7 @@ pub async fn auth_login(
         .map_err(db_err)?;
     let fail = || ApiError::unauthorized("invalid_credentials", "invalid username or password");
     let Some(user) = user else {
+        login_limit_record(&state, &limit_key);
         audit(
             &state,
             None,
@@ -328,7 +394,49 @@ pub async fn auth_login(
         .await;
         return Err(fail());
     };
+    let (_, locked_until) = state
+        .store
+        .get_login_failure_state(&user.id)
+        .await
+        .unwrap_or((0, None));
+    if locked_until.is_some_and(|t| t > now_ms()) {
+        audit(
+            &state,
+            None,
+            "auth.login",
+            None,
+            Some("user"),
+            Some(&user.id),
+            "failure",
+            Some("account_locked"),
+            None,
+            Some(&headers),
+        )
+        .await;
+        record_access_event(
+            &state,
+            panel_access_event(
+                "panel_login_failed",
+                "failure",
+                &user.username,
+                &headers,
+                None,
+                json!({"reason": "account_locked"}),
+            ),
+        )
+        .await;
+        return Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "account_locked",
+            "account temporarily locked due to repeated login failures",
+        ));
+    }
     if user.status != "active" || !verify_password(&req.password, &user.password_hash) {
+        let _ = state
+            .store
+            .record_login_failure(&user.id, 5, 15 * 60_000)
+            .await;
+        login_limit_record(&state, &limit_key);
         audit(
             &state,
             None,
@@ -384,6 +492,8 @@ pub async fn auth_login(
         });
     }
     let (token, csrf, session_id) = create_session_for_user(&state, &user.id, &headers).await?;
+    let _ = state.store.reset_login_failures(&user.id).await;
+    login_limit_clear(&state, &limit_key);
     let _ = state.store.update_last_login(&user.id).await;
     let user = state
         .store
@@ -891,4 +1001,379 @@ pub async fn roles_create(
         permissions: req.permissions,
     };
     Ok(created(dto))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PasswordChangeRequest {
+    pub current_password: String,
+    pub new_password: String,
+}
+
+pub async fn auth_password_change(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<PasswordChangeRequest>,
+) -> Result<Response, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    check_csrf(&auth, &headers)?;
+    let user = state
+        .store
+        .get_user_by_id(&auth.user_id)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| ApiError::unauthorized("unauthorized", "user missing"))?;
+    if !verify_password(&req.current_password, &user.password_hash) {
+        return Err(ApiError::bad_request("current password is incorrect"));
+    }
+    validate_password(&req.new_password, &user.username)?;
+    let hash = hash_password(&req.new_password)?;
+    state
+        .store
+        .update_password(&user.id, &hash)
+        .await
+        .map_err(db_err)?;
+    state
+        .store
+        .revoke_other_sessions(&user.id, &auth.session_id)
+        .await
+        .map_err(db_err)?;
+    audit(
+        &state,
+        Some(&auth),
+        "auth.password_change",
+        None,
+        Some("user"),
+        Some(&user.id),
+        "success",
+        None,
+        None,
+        Some(&headers),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ProfileUpdateRequest {
+    pub display_name: Option<String>,
+    pub email: Option<String>,
+}
+
+pub async fn auth_profile_update(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<ProfileUpdateRequest>,
+) -> Result<Json<UserDto>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    check_csrf(&auth, &headers)?;
+    let user = state
+        .store
+        .get_user_by_id(&auth.user_id)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| ApiError::unauthorized("unauthorized", "user missing"))?;
+    let display_name = req
+        .display_name
+        .unwrap_or_else(|| user.display_name.clone())
+        .trim()
+        .to_string();
+    if display_name.is_empty() || display_name.len() > 128 {
+        return Err(ApiError::bad_request("display_name must be 1-128 chars"));
+    }
+    let email = match req.email {
+        Some(v) => {
+            let v = v.trim().to_string();
+            if v.is_empty() {
+                None
+            } else if v.len() > 255 || !v.contains('@') || v.contains(char::is_whitespace) {
+                return Err(ApiError::bad_request("invalid email"));
+            } else {
+                Some(v)
+            }
+        }
+        None => user.email.clone(),
+    };
+    state
+        .store
+        .update_profile(&user.id, &display_name, email.as_deref())
+        .await
+        .map_err(db_err)?;
+    audit(
+        &state,
+        Some(&auth),
+        "auth.profile_update",
+        None,
+        Some("user"),
+        Some(&user.id),
+        "success",
+        None,
+        Some(json!({"display_name": display_name})),
+        Some(&headers),
+    )
+    .await;
+    let updated = state
+        .store
+        .get_user_by_id(&user.id)
+        .await
+        .map_err(db_err)?
+        .unwrap_or(user);
+    let bindings = state
+        .store
+        .role_bindings(&updated.id)
+        .await
+        .map_err(db_err)?;
+    Ok(Json(user_to_dto(&updated, &bindings)))
+}
+
+pub async fn auth_sessions_list(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    let sessions = state
+        .store
+        .list_sessions(&auth.user_id)
+        .await
+        .map_err(db_err)?;
+    let items: Vec<SessionDto> = sessions
+        .into_iter()
+        .map(|s| SessionDto {
+            current: s.id == auth.session_id,
+            id: s.id,
+            ip: s.ip,
+            user_agent: s.user_agent,
+            created_at: s.created_at,
+            last_seen_at: s.last_seen_at,
+            expires_at: s.expires_at,
+        })
+        .collect();
+    Ok(Json(json!({ "items": items })))
+}
+
+pub async fn auth_session_revoke(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    check_csrf(&auth, &headers)?;
+    if id == auth.session_id {
+        return Err(ApiError::bad_request(
+            "use logout to end the current session",
+        ));
+    }
+    let revoked = state
+        .store
+        .revoke_session_for_user(&id, &auth.user_id)
+        .await
+        .map_err(db_err)?;
+    if !revoked {
+        return Err(ApiError::not_found("session not found"));
+    }
+    audit(
+        &state,
+        Some(&auth),
+        "auth.session_revoke",
+        None,
+        Some("session"),
+        Some(&id),
+        "success",
+        None,
+        None,
+        Some(&headers),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+pub async fn auth_logout_all(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    check_csrf(&auth, &headers)?;
+    state
+        .store
+        .revoke_user_sessions(&auth.user_id)
+        .await
+        .map_err(db_err)?;
+    audit(
+        &state,
+        Some(&auth),
+        "auth.logout_all",
+        None,
+        Some("user"),
+        Some(&auth.user_id),
+        "success",
+        None,
+        None,
+        Some(&headers),
+    )
+    .await;
+    let cookie = session_cookie(&state, "", Some(0));
+    let mut resp = StatusCode::NO_CONTENT.into_response();
+    resp.headers_mut().insert(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&cookie).map_err(|_| ApiError::internal("bad cookie"))?,
+    );
+    Ok(resp)
+}
+
+fn token_row_to_dto(row: rspanel_storage::ApiTokenRow) -> ApiTokenDto {
+    ApiTokenDto {
+        id: row.id,
+        name: row.name,
+        scopes: row.scopes,
+        host_scope: row
+            .host_scope
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or("all")
+            .to_string(),
+        created_at: row.created_at,
+        last_used_at: row.last_used_at,
+        expires_at: row.expires_at,
+        revoked_at: row.revoked_at,
+    }
+}
+
+pub async fn tokens_list(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    let rows = state
+        .store
+        .list_api_tokens(&auth.user_id)
+        .await
+        .map_err(db_err)?;
+    let items: Vec<ApiTokenDto> = rows.into_iter().map(token_row_to_dto).collect();
+    Ok(Json(json!({ "items": items })))
+}
+
+pub async fn tokens_create(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<CreateTokenRequest>,
+) -> Result<Response, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    check_csrf(&auth, &headers)?;
+    let name = req.name.trim().to_string();
+    if name.is_empty() || name.len() > 128 {
+        return Err(ApiError::bad_request("token name must be 1-128 chars"));
+    }
+    if let Some(exp) = req.expires_at
+        && exp <= now_ms()
+    {
+        return Err(ApiError::bad_request("expires_at must be in the future"));
+    }
+    let creator_perms = state
+        .store
+        .user_permissions(&auth.user_id)
+        .await
+        .map_err(db_err)?;
+    let creator_has = |p: &str| creator_perms.iter().any(|u| u == "*" || u == p);
+    let scopes: Vec<String> = match req.scopes {
+        None => perm::ALL
+            .iter()
+            .filter(|p| p.ends_with(":read"))
+            .filter(|p| creator_has(p))
+            .map(|p| p.to_string())
+            .collect(),
+        Some(v) => {
+            if v.is_empty() {
+                return Err(ApiError::bad_request("scopes must not be empty"));
+            }
+            let mut out = Vec::new();
+            for p in v {
+                if p == "*" || !perm::ALL.contains(&p.as_str()) {
+                    return Err(ApiError::bad_request(format!("invalid scope: {p}")));
+                }
+                if !creator_has(&p) {
+                    return Err(ApiError::forbidden(format!(
+                        "scope exceeds creator permissions: {p}"
+                    )));
+                }
+                if !out.contains(&p) {
+                    out.push(p);
+                }
+            }
+            out
+        }
+    };
+    let id = new_id();
+    let secret = random_token(32);
+    let full_token = format!("rsp_{id}_{secret}");
+    let host_scope = json!({"type": "all"});
+    state
+        .store
+        .create_api_token(
+            &id,
+            &auth.user_id,
+            &name,
+            &sha256_hex(&secret),
+            &scopes,
+            &host_scope,
+            req.expires_at,
+        )
+        .await
+        .map_err(db_err)?;
+    audit(
+        &state,
+        Some(&auth),
+        "tokens.create",
+        None,
+        Some("api_token"),
+        Some(&id),
+        "success",
+        None,
+        Some(json!({"name": name, "scopes": scopes})),
+        Some(&headers),
+    )
+    .await;
+    let dto = ApiTokenDto {
+        id,
+        name,
+        scopes,
+        host_scope: "all".into(),
+        created_at: now_ms(),
+        last_used_at: None,
+        expires_at: req.expires_at,
+        revoked_at: None,
+    };
+    Ok(created(CreatedTokenResponse {
+        token: dto,
+        secret: full_token,
+    }))
+}
+
+pub async fn token_revoke(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    check_csrf(&auth, &headers)?;
+    let revoked = state
+        .store
+        .revoke_api_token(&id, &auth.user_id)
+        .await
+        .map_err(db_err)?;
+    if !revoked {
+        return Err(ApiError::not_found("token not found"));
+    }
+    audit(
+        &state,
+        Some(&auth),
+        "tokens.revoke",
+        None,
+        Some("api_token"),
+        Some(&id),
+        "success",
+        None,
+        None,
+        Some(&headers),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }

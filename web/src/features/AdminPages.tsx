@@ -254,22 +254,196 @@ export function SettingsPage() {
   );
 }
 
+interface SessionItem {
+  id: string;
+  ip?: string | null;
+  user_agent?: string | null;
+  created_at: number;
+  last_seen_at: number;
+  expires_at: number;
+  current: boolean;
+}
+
+interface TokenItem {
+  id: string;
+  name: string;
+  scopes: string[];
+  host_scope: string;
+  created_at: number;
+  last_used_at?: number | null;
+  expires_at?: number | null;
+  revoked_at?: number | null;
+}
+
 export function ProfilePage() {
-  const { t, me } = useApp();
+  const { t, me, refreshMe } = useApp();
+  const [error, setError] = useState<unknown>(null);
+  const [message, setMessage] = useState('');
+  const [displayName, setDisplayName] = useState(me?.user.display_name || '');
+  const [email, setEmail] = useState(me?.user.email || '');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [sessions, setSessions] = useState<SessionItem[]>([]);
+  const [tokens, setTokens] = useState<TokenItem[]>([]);
+  const [tokenName, setTokenName] = useState('');
+  const [tokenScopes, setTokenScopes] = useState('');
+  const [newSecret, setNewSecret] = useState('');
+
+  const loadExtra = useCallback(async () => {
+    try {
+      const [s, tok] = await Promise.all([
+        api<{ items: SessionItem[] }>('/auth/sessions').catch(() => ({ items: [] })),
+        api<{ items: TokenItem[] }>('/tokens').catch(() => ({ items: [] })),
+      ]);
+      setSessions(s.items);
+      setTokens(tok.items);
+    } catch (err) { setError(err); }
+  }, []);
+
+  useEffect(() => {
+    if (me) {
+      setDisplayName(me.user.display_name);
+      setEmail(me.user.email || '');
+    }
+    void loadExtra();
+  }, [me, loadExtra]);
+
   if (!me) return null;
+
+  async function saveProfile(e: FormEvent) {
+    e.preventDefault();
+    setError(null); setMessage('');
+    try {
+      await api('/auth/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({ display_name: displayName, email: email || null }),
+      });
+      await refreshMe();
+      setMessage(t('common.success'));
+    } catch (err) { setError(err); }
+  }
+
+  async function changePassword(e: FormEvent) {
+    e.preventDefault();
+    setError(null); setMessage('');
+    try {
+      await api('/auth/password', {
+        method: 'POST',
+        body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setMessage(t('profile.passwordChanged'));
+      void loadExtra();
+    } catch (err) { setError(err); }
+  }
+
+  async function revokeSession(id: string) {
+    setError(null);
+    try {
+      await api(`/auth/sessions/${id}`, { method: 'DELETE' });
+      void loadExtra();
+    } catch (err) { setError(err); }
+  }
+
+  async function logoutAll() {
+    if (!window.confirm(t('profile.logoutAllConfirm'))) return;
+    setError(null);
+    try {
+      await api('/auth/logout-all', { method: 'POST' });
+      window.location.href = '/login';
+    } catch (err) { setError(err); }
+  }
+
+  async function createToken(e: FormEvent) {
+    e.preventDefault();
+    setError(null); setMessage(''); setNewSecret('');
+    try {
+      const scopes = tokenScopes.split(',').map((s) => s.trim()).filter(Boolean);
+      const res = await api<{ token: TokenItem; secret: string }>('/tokens', {
+        method: 'POST',
+        body: JSON.stringify({ name: tokenName, scopes: scopes.length ? scopes : null }),
+      });
+      setTokenName('');
+      setTokenScopes('');
+      setNewSecret(res.secret);
+      void loadExtra();
+    } catch (err) { setError(err); }
+  }
+
+  async function revokeToken(id: string) {
+    if (!window.confirm(t('profile.revokeTokenConfirm'))) return;
+    setError(null);
+    try {
+      await api(`/tokens/${id}`, { method: 'DELETE' });
+      void loadExtra();
+    } catch (err) { setError(err); }
+  }
+
   return (
     <>
       <PageHeader title={t('profile.title')} />
+      <ErrorBox error={error} />
+      {message && <div className="alert alert-ok">{message}</div>}
       <Card title={me.user.username}>
         <div className="kv">
-          <span>Display name</span><strong>{me.user.display_name}</strong>
-          <span>Email</span><strong>{me.user.email || '-'}</strong>
           <span>{t('common.status')}</span><strong>{me.user.status}</strong>
           <span>TOTP</span><strong>{me.user.totp_enabled ? 'enabled' : 'disabled'}</strong>
           <span>{t('profile.roles')}</span><strong>{me.roles.map((r) => r.role_name).join(', ')}</strong>
         </div>
         <h3>{t('profile.permissions')}</h3>
         <div className="tag-list">{me.permissions.map((p) => <span className="badge" key={p}>{p}</span>)}</div>
+      </Card>
+      <Card title={t('profile.editProfile')}>
+        <form className="form-grid" onSubmit={saveProfile}>
+          <label>{t('profile.displayName')}<input value={displayName} onChange={(e) => setDisplayName(e.target.value)} required /></label>
+          <label>Email<input value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+          <div><button className="btn btn-primary">{t('common.save')}</button></div>
+        </form>
+      </Card>
+      <Card title={t('profile.changePassword')}>
+        <form className="form-grid" onSubmit={changePassword}>
+          <label>{t('profile.currentPassword')}<input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required /></label>
+          <label>{t('profile.newPassword')}<input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required minLength={10} /></label>
+          <div><button className="btn btn-primary">{t('profile.changePassword')}</button></div>
+        </form>
+      </Card>
+      <Card title={t('profile.sessions')} actions={<button className="btn btn-sm btn-danger" onClick={() => void logoutAll()}>{t('profile.logoutAll')}</button>}>
+        <Table head={['IP', 'User-Agent', t('common.time'), '']}>
+          {sessions.map((s) => (
+            <tr key={s.id}>
+              <td>{s.ip || '-'}</td>
+              <td className="mono small">{s.user_agent || '-'}</td>
+              <td>{formatTs(s.last_seen_at)}</td>
+              <td>
+                {s.current ? <span className="badge">{t('profile.currentSession')}</span> :
+                  <button className="btn btn-sm btn-danger" onClick={() => void revokeSession(s.id)}>{t('profile.revoke')}</button>}
+              </td>
+            </tr>
+          ))}
+        </Table>
+      </Card>
+      <Card title={t('profile.tokens')}>
+        <form className="inline-form" onSubmit={createToken}>
+          <input placeholder={t('profile.tokenName')} value={tokenName} onChange={(e) => setTokenName(e.target.value)} required />
+          <input placeholder={t('profile.tokenScopesPlaceholder')} value={tokenScopes} onChange={(e) => setTokenScopes(e.target.value)} />
+          <button className="btn btn-primary">{t('profile.createToken')}</button>
+        </form>
+        {newSecret && <div className="alert alert-warn mono">{t('profile.tokenOnce')}: {newSecret}</div>}
+        <Table head={[t('common.name'), 'Scopes', 'Last used', t('common.time'), '']}>
+          {tokens.map((tok) => (
+            <tr key={tok.id}>
+              <td>{tok.name}</td>
+              <td className="mono small">{tok.scopes.join(', ')}</td>
+              <td>{formatTs(tok.last_used_at)}</td>
+              <td>{formatTs(tok.created_at)}</td>
+              <td>
+                {tok.revoked_at ? <span className="badge">{t('profile.revoked')}</span> :
+                  <button className="btn btn-sm btn-danger" onClick={() => void revokeToken(tok.id)}>{t('profile.revoke')}</button>}
+              </td>
+            </tr>
+          ))}
+        </Table>
       </Card>
     </>
   );
