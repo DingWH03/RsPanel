@@ -1,10 +1,10 @@
 # Implemented Features (English)
 
-This file records **implemented and locally verified** user-facing capabilities. It is organized against **1Panel** feature domains: each major feature is broken into small independently acceptable capabilities; `[x]` means implemented and verified locally. Unimplemented small items are tracked only in [roadmap.md](roadmap.md) using the same feature domains and moved here after acceptance.
+This file records **implemented and locally verified** user-facing capabilities. It is organized around feature domains commonly found in mature server management panels: each major feature is broken into small independently acceptable capabilities; `[x]` means implemented and verified locally. Unimplemented small items are tracked only in [roadmap.md](roadmap.md) using the same feature domains and moved here after acceptance.
 
 > Status: **v0.1.0 unreleased**. Locally verified on Debian 12 arm64 via build, unit tests, API verification and `.deb` install; cross-distro/arch matrix, E2E and release remain on the roadmap.
 
-## 1. Dashboard & Host Monitoring (1Panel Dashboard/Monitoring)
+## 1. Dashboard & Host Monitoring
 - [x] Dashboard: hostname, OS, kernel, arch, uptime, CPU model/count
 - [x] `/proc` live metrics: CPU usage, load 1/5/15m, memory/swap, disk usage, network interfaces/rates, process count
 - [x] Short in-agent metric history + metric range API; dashboard 5s refresh
@@ -13,7 +13,7 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] systemd service list and start/stop/restart/reload/enable/disable (Job + audit), service log tail
 - [x] Offline host error mapping (`503 host_offline` with `host_id`), `/healthz` and `/readyz`
 
-## 2. Terminal & Files (1Panel Terminal/Files)
+## 2. Terminal & Files
 - [x] Web terminal: session create, Agent PTY, dedicated UDS framed stream, Server WebSocket binary bridge, resize/close
 - [x] xterm.js terminal page with zh-CN/en UI and connection status
 - [x] File listing, hidden/sort/pagination, path normalization and protected path rejection
@@ -22,7 +22,7 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] tar.gz archive/extract Agent capability (foundation)
 - [x] Frontend Files page: navigation, view/edit, upload, download, mkdir, delete
 
-## 3. Sites & Reverse Proxy (1Panel Websites/Certificates)
+## 3. Sites & Reverse Proxy
 - [x] Nginx/OpenResty detection/version, controlled component install (`components.install` nginx) with `nginx -t`
 - [x] Managed site config dir (default distro `conf.d`, `rspanel-` prefix, overridable via `agent.toml`)
 - [x] Static/reverse-proxy site create/list/delete with domain/port/upstream/root validation and injection guards
@@ -32,12 +32,12 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Site logs queryable in Log Center by site and kind
 - [x] Sites page (create/list/delete/missing-dependency install prompt); Certificates navigation placeholder
 
-## 4. Databases (1Panel Databases)
+## 4. Databases
 - [x] MySQL/MariaDB, PostgreSQL, Redis capability detection (installed/version/client/service)
 - [x] Database instance API and TCP connectivity test (API + page)
 - [x] Database page showing detected engine capabilities
 
-## 5. Containers & Images (1Panel Containers)
+## 5. Containers & Images
 - [x] Docker detection and controlled install/enable/health check (`components.install`; apt/dnf/pacman mapping; existing `daemon.json` preserved)
 - [x] Docker first-install default log rotation (`json-file`, `max-size=10m`, `max-file=3`)
 - [x] Container list and start/stop/restart/pause/unpause/kill/remove Agent capability; frontend start/stop/restart
@@ -45,15 +45,15 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Container logs query (`docker logs`, tail/timestamps/keyword) and Log Center tab
 - [x] Containers page one-click install prompt when Docker is missing
 
-## 6. App Store & Compose (1Panel App Store)
+## 6. App Store & Compose
 - [x] Built-in template preview catalog API and page (Nginx / Redis / PostgreSQL preview entries)
 - [x] Managed stack list placeholder API and page empty state (Compose deployment is not in this baseline; see roadmap)
 
-## 7. Security & Firewall (1Panel Security)
+## 7. Security & Firewall
 - [x] Firewall/SSH/fail2ban status and security baseline checks (read-only) API and page
 - [x] Login and SSH connection monitoring events (see §10)
 
-## 8. Users, Authentication & RBAC (1Panel Users/Roles)
+## 8. Users, Authentication & RBAC
 - [x] First-run setup token (`rspanel-ctl setup-token`) and public initialization status endpoint
 - [x] Login/logout/me/CSRF endpoints; Argon2id password hashing; HttpOnly/SameSite=Strict session cookie
 - [x] Absolute/idle session expiry and session revocation (reset-admin/disable user)
@@ -62,7 +62,7 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Permissions cover host/files/sites/databases/containers/apps/security/users/audit/alerts/plugins/settings/logs; `logs:read`/`logs:manage` active
 - [x] Login/logout/failure events recorded in audit and `access_events`
 
-## 9. Jobs & Realtime Events (1Panel Tasks/Realtime)
+## 9. Jobs & Realtime Events
 - [x] Persistent Job table and scheduler: queue claim, states (queued/running/cancelling/cancelled/succeeded/failed/reconciling), concurrency limit (4)
 - [x] Service actions and component installs execute as Jobs; Agent calls carry `operation_id`/`fencing_token`
 - [x] Job cancel API (creator or `host:manage`; queued cancels immediately, running becomes cancelling and finalizes after step; audit)
@@ -72,7 +72,7 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] SSE gateway: topic allowlist + permission check, `host_id` filter, `Last-Event-ID` history replay (512-event ring), `stream.overflow` on lag, 15s heartbeat
 - [x] Frontend Jobs page list/detail/logs/cancel button
 
-## 10. Audit, Log Center & Connection Monitoring (1Panel Logs/Audit)
+## 10. Audit, Log Center & Connection Monitoring
 - [x] Audit record/query API and Audit page; auth/mutations, log download/cleanup, job cancel audited
 - [x] Audit export: CSV/NDJSON with host/action/actor/result/time/limit filters, 100000 rows/100 MiB caps, export action audited
 - [x] Background SQL retention cleanup (every 6h): `audit_logs` (180d), `job_logs` (14d), terminal `jobs` (30d), `access_events` (90d)
@@ -85,17 +85,17 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Log permissions `logs:read`/`logs:manage`; archive download/cleanup audited; path/size/redaction guards
 - [x] Archive cleanup API (`logs.cleanup`: panel_archive / sql_retention)
 
-## 11. Alerts & Notifications (1Panel Alerts)
+## 11. Alerts & Notifications
 - [x] Alert rule CRUD (metric/event/cert_expiry/offline kind validation), channel CRUD (SMTP/Webhook config storage)
 - [x] Alert events list API and Alerts page (rules/channels/events)
 - [x] Alert evaluation helper library (compare/host match/fingerprint) and 5-field cron parser foundation
 
-## 12. Plugin System (1Panel Plugins)
+## 12. Plugin System
 - [x] Plugin manifest parse/validate, permission vocabulary validation, signature policy foundation
 - [x] Plugin UI ticket HMAC sign/verify; plugin list and UI ticket API/page
 - [x] Plugin list empty state and navigation entry
 
-## 13. System Settings & Operations (1Panel Settings/System)
+## 13. System Settings & Operations
 - [x] Site name, language, audit/job/log/metric retention settings read/update (whitelist + audit)
 - [x] System info API (version, build, hostname, initialization state, Agent connectivity)
 - [x] Component status/install API (nginx/docker) and frontend install button/Job progress

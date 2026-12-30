@@ -12,7 +12,7 @@
 
 ## 2. Web 服务器与受管目录
 
-- 支持后端：`openresty`（优先/1Panel 同类）与 `nginx`；通过 capability 探测已安装后端、版本、配置目录、二进制、服务单元（`openresty`/`nginx`）。
+- 支持后端：`openresty`（优先，成熟产品常见同类后端）与 `nginx`；通过 capability 探测已安装后端、版本、配置目录、二进制、服务单元（`openresty`/`nginx`）。
 - 安装：v0.1 提供“安装 Web 服务器”引导 Job（通过 `rspanel-pkg` 安装发行版仓库中的 `openresty` 或 `nginx`；不同发行版包名/可用性差异由能力探测处理；若发行版仓库无 OpenResty，默认安装 `nginx`）。安装后校验 `nginx -t` 并创建受管目录。
 - 受管目录（按实际配置主文件检测 include 位置，Agent 探测并存储在配置/状态中）：
   - 配置：`/etc/nginx/conf.d/rspanel/`（Nginx）或 `/usr/local/openresty/nginx/conf/conf.d/rspanel/`（OpenResty），按站点写入 `<site_id>.conf`；主配置必须包含对应 include（安装后检查，若缺失提示并由管理员确认添加受管 include —— 修改主配置走备份/校验/回滚）。

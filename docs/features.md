@@ -1,10 +1,10 @@
 # 已实现功能清单（中文）
 
-本文记录**已经实现并通过本地验收**的用户能力。结构对标 **1Panel** 的成熟功能域：先列大功能（主机、终端文件、网站、数据库、容器、应用商店、安全、用户、日志、告警、插件、任务、设置、安装），再在每个大功能下拆成可独立验收的小特性；`[x]` 表示已实现并有本地测试/接口/安装验证。**未实现的小特性不写在本文件**，统一按相同功能域记录在 [roadmap.md](roadmap.md) 的 N1–N4 任务与功能树中，完成并验收后再移入本文件。
+本文记录**已经实现并通过本地验收**的用户能力。结构参照成熟服务器运维面板的常见功能域：先列大功能（主机、终端文件、网站、数据库、容器、应用商店、安全、用户、日志、告警、插件、任务、设置、安装），再在每个大功能下拆成可独立验收的小特性；`[x]` 表示已实现并有本地测试/接口/安装验证。**未实现的小特性不写在本文件**，统一按相同功能域记录在 [roadmap.md](roadmap.md) 的 N1–N4 任务与功能树中，完成并验收后再移入本文件。
 
 > 当前状态：**v0.1.0 未发布**。已在 Debian 12 arm64 本地完成构建、单元测试、接口验收与 `.deb` 安装验证；跨发行版/架构矩阵、E2E 与发布见 [roadmap.md](roadmap.md)。
 
-## 1. 面板总览与主机监控（对标 1Panel「概览/主机监控」）
+## 1. 面板总览与主机监控
 
 - [x] 登录后仪表盘：主机名、OS、内核、架构、运行时间、CPU 核/型号
 - [x] `/proc` 实时指标：CPU 使用率、负载 1/5/15m、内存/交换、磁盘容量/使用率、网络接口/速率、进程数
@@ -14,7 +14,7 @@
 - [x] systemd 服务列表、start/stop/restart/reload/enable/disable 操作（Job + 审计），服务日志尾部
 - [x] 主机离线错误映射（`503 host_offline`，含 `host_id`）与健康检查 `/healthz`、`/readyz`
 
-## 2. 终端与文件管理（对标 1Panel「终端/文件」）
+## 2. 终端与文件管理
 
 - [x] Web 终端：创建会话、Agent PTY、独立 UDS 帧流、Server WebSocket 二进制桥接、resize/close
 - [x] xterm.js 终端页面，支持中英文界面与连接状态
@@ -24,7 +24,7 @@
 - [x] tar.gz 归档/解压 Agent 能力（基础库）
 - [x] 前端文件管理页：路径导航、查看/编辑、上传、下载、新建目录、删除
 
-## 3. 网站与反向代理（对标 1Panel「网站/证书」）
+## 3. 网站与反向代理
 
 - [x] Nginx/OpenResty 探测与版本识别，受控组件安装（`components.install` nginx）与 `nginx -t` 校验
 - [x] 受管站点配置目录（默认发行版 `conf.d`，文件前缀 `rspanel-`，可用 `agent.toml` 覆盖）
@@ -35,13 +35,13 @@
 - [x] 站点日志通过日志中心按站点/类型查询
 - [x] 站点管理页面（创建/列表/删除/缺失依赖安装引导）；证书导航入口页面
 
-## 4. 数据库（对标 1Panel「数据库」）
+## 4. 数据库
 
 - [x] MySQL/MariaDB、PostgreSQL、Redis 能力探测（已安装/版本/客户端/服务）
 - [x] 数据库实例列表 API 与 TCP 连通性测试（接口 + 页面）
 - [x] 数据库页面展示检测到的引擎能力
 
-## 5. 容器与镜像（对标 1Panel「容器」）
+## 5. 容器与镜像
 
 - [x] Docker 探测与受控安装/启用/健康校验（`components.install`；apt/dnf/pacman 包映射；不覆盖已有 `daemon.json`）
 - [x] Docker 首次安装写入默认日志轮转配置（`json-file`，`max-size=10m`，`max-file=3`）
@@ -50,17 +50,17 @@
 - [x] 容器日志查询（`docker logs`，tail/timestamps/关键字）与日志中心 Tab
 - [x] 容器页面缺失 Docker 时一键安装引导
 
-## 6. 应用商店与 Compose（对标 1Panel「应用商店」）
+## 6. 应用商店与 Compose
 
 - [x] 内置模板预览目录 API 与页面（Nginx / Redis / PostgreSQL 预览条目）
 - [x] 受管 Stack 列表占位接口与页面空状态（Compose 部署能力不在本基线，见 roadmap）
 
-## 7. 安全与防火墙（对标 1Panel「安全」）
+## 7. 安全与防火墙
 
 - [x] 防火墙/SSH/fail2ban 状态与安全基线检查（只读）API 与页面
 - [x] 登录与 SSH 连接监视事件（见第 10 节日志与监视）
 
-## 8. 用户、认证与权限（对标 1Panel「用户/角色」）
+## 8. 用户、认证与权限
 
 - [x] 首次初始化 setup token（`rspanel-ctl setup-token`）与公开初始化状态接口
 - [x] 登录/登出/当前用户/CSRF token 接口；Argon2id 密码哈希；HttpOnly/SameSite=Strict 会话 Cookie
@@ -70,7 +70,7 @@
 - [x] 权限包含主机/文件/站点/数据库/容器/应用/安全/用户/审计/告警/插件/设置/日志等；`logs:read`、`logs:manage` 已生效
 - [x] 登录/登出/失败事件记录到审计与 `access_events`
 
-## 9. 任务中心与实时事件（对标 1Panel「任务/实时状态」）
+## 9. 任务中心与实时事件
 
 - [x] 持久化 Job 表与调度器：队列领取、状态（queued/running/cancelling/cancelled/succeeded/failed/reconciling）、并发限制（4）
 - [x] 服务操作与组件安装通过 Job 执行；Agent 调用带 `operation_id`/`fencing_token`
@@ -81,7 +81,7 @@
 - [x] SSE 网关：主题白名单与权限校验、`host_id` 过滤、`Last-Event-ID` 历史重放（512 条环形缓冲）、Lagged 时 `stream.overflow` 事件、15s 心跳
 - [x] 前端任务中心列表/详情/日志/取消按钮
 
-## 10. 审计、日志中心与连接监视（对标 1Panel「日志审计/系统日志」）
+## 10. 审计、日志中心与连接监视
 
 - [x] 审计记录/查询 API 与审计页面；认证与写操作、日志下载/清理、Job 取消写审计
 - [x] 审计导出：CSV/NDJSON，支持 host/action/actor/result/时间/limit 过滤、100000 行/100 MiB 上限，导出动作写审计
@@ -95,19 +95,19 @@
 - [x] 日志权限 `logs:read`/`logs:manage`；日志归档下载与清理写审计；路径/输出上限/脱敏校验
 - [x] 日志归档清理 API（`logs.cleanup`：panel_archive / sql_retention）
 
-## 11. 告警与通知（对标 1Panel「告警」）
+## 11. 告警与通知
 
 - [x] 告警规则 CRUD（指标阈值/事件/证书到期/离线类型校验）、通知通道 CRUD（SMTP/Webhook 配置存储）
 - [x] 告警事件列表 API 与告警页面（规则/通道/事件展示）
 - [x] 告警评估辅助库（比较运算、主机匹配、fingerprint）与 5 段 cron 解析基础库
 
-## 12. 插件系统（对标 1Panel「插件」）
+## 12. 插件系统
 
 - [x] 插件 manifest 解析/校验、权限词法校验、签名策略校验基础库
 - [x] 插件 UI ticket HMAC 签发/校验；插件列表与 UI ticket API/页面
 - [x] 插件列表空状态与基础入口
 
-## 13. 系统设置与运维（对标 1Panel「面板设置/系统」）
+## 13. 系统设置与运维
 
 - [x] 站点名称、语言、审计/Job/日志/指标保留天数设置读取/更新（白名单 + 审计）
 - [x] 系统信息接口（版本、构建、主机名、初始化状态、Agent 连通性）
@@ -127,4 +127,4 @@
 
 ## 说明
 
-- 未实现能力（如 TOTP/API Token、指标持久化、实时日志跟随、告警发送、安全变更、站点 PATCH/回滚、ACME 证书、数据库纳管、Compose/应用部署、WASM 插件、面板备份/安全入口、系统工具箱、多机 M7/M8 等）不在本文件宣称；请按 [roadmap.md](roadmap.md) 的 1Panel 对标功能树与 N1–N4 任务推进，验收通过后移入本文件。
+- 未实现能力（如 TOTP/API Token、指标持久化、实时日志跟随、告警发送、安全变更、站点 PATCH/回滚、ACME 证书、数据库纳管、Compose/应用部署、WASM 插件、面板备份/安全入口、系统工具箱、多机 M7/M8 等）不在本文件宣称；请按 [roadmap.md](roadmap.md) 的成熟产品功能分解总览与 N1–N4 任务推进，验收通过后移入本文件。

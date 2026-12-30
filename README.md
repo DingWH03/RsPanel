@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-RsPanel is an open-source Linux server operations panel modeled on 1Panel's core capabilities: manage host monitoring, terminal and files, websites and reverse proxies, databases, containers and an app store, firewall and security, users/RBAC/audit/alerts from a browser.
+RsPanel is an open-source Linux server operations panel modeled on the core capabilities of mature server management panels: manage host monitoring, terminal and files, websites and reverse proxies, databases, containers and an app store, firewall and security, users/RBAC/audit/alerts from a browser.
 
 > **Naming**: **RsPanel** is the public product name. Repository, crate, binary, system user/path and protocol identifiers keep their lowercase technical names (`rspanel`, `rspanel-server`, `rspanel-agent`, `rspanel-ctl`, `/etc/rspanel`, `rspanel_*` packages, `rspanel.dev`, etc.).
 

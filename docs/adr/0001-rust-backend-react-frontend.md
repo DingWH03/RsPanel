@@ -6,7 +6,7 @@
 
 ## 背景
 
-RsPanel 需要对标 1Panel 的服务器管理能力，同时强调安全、资源占用与可维护性。维护者已有 Rust 项目（uchat、rsTerminal、relayfetch）与 React/Vue 管理面板经验；用户确认前后端采用 **Rust + React + TypeScript**。需要明确后端框架、前端工程化与契约方式，避免实现期反复摇摆。
+RsPanel 需要覆盖成熟服务器管理面板的常见能力，同时强调安全、资源占用与可维护性。维护者已有 Rust 项目（uchat、rsTerminal、relayfetch）与 React/Vue 管理面板经验；用户确认前后端采用 **Rust + React + TypeScript**。需要明确后端框架、前端工程化与契约方式，避免实现期反复摇摆。
 
 ## 决策
 
@@ -38,9 +38,9 @@ RsPanel 需要对标 1Panel 的服务器管理能力，同时强调安全、资�
 
 | 方案 | 放弃原因 |
 |------|----------|
-| Rust + Vue 3（类似 1Panel 前端生态） | 用户明确选择 React + TS；React 组件生态与团队偏好匹配 |
+| Rust + Vue 3（参照成熟产品常见前端生态） | 用户明确选择 React + TS；React 组件生态与团队偏好匹配 |
 | Rust + Flutter Web（复用 rsTerminal） | 管理后台表格/表单生态与 Web 开发效率较弱，首屏体积与可访问性成本高 |
-| Go + Vue 3（1Panel 同栈） | 与现有 Rust 项目/工具链不一致，无法复用 Rust 领域经验 |
+| Go + Vue 3（同类成熟产品常见技术栈） | 与现有 Rust 项目/工具链不一致，无法复用 Rust 领域经验 |
 
 ## 验证
 
