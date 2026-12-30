@@ -59,8 +59,14 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Docker detection and controlled install/enable/health check (`components.install`; apt/dnf/pacman mapping; existing `daemon.json` preserved)
 - [x] Docker first-install default log rotation (`json-file`, `max-size=10m`, `max-file=3`)
 - [x] Container list and start/stop/restart/pause/unpause/kill/remove Agent capability; frontend start/stop/restart
-- [x] Image list API and page
-- [x] Container logs query (`docker logs`, tail/timestamps/keyword) and Log Center tab; Compose stack logs query (`docker compose logs` by stack/service/keyword/tail) in Log Center
+- [x] Container detail (sanitized inspect: state/restart count/labels/mounts) and resource stats snapshot (CPU/memory/network/block IO/PIDs)
+- [x] Container exec terminal: `POST /api/v1/containers/{id}/exec` (`containers:manage` + `terminal:use`, CSRF, concurrency limit, audit, `host_id` check) → Agent `terminal.open(container_id)` spawns `docker exec -it <id> sh|bash` PTY, reusing terminal WS bridge/close/timeout cleanup; embedded xterm exec panel on Containers page
+- [x] Container removal (`DELETE /api/v1/containers/{id}` requires `confirm=true`, optional `force`, structured errors, audit)
+- [x] Image pull Job (`POST /api/v1/images/pull`, validated image ref, 202 Job + SSE/audit, truncated sanitized job output), image delete (`DELETE /api/v1/images/{image}` requires confirmation, referenced image returns 409 conflict), dangling image prune (`POST /api/v1/images/prune` requires confirmation)
+- [x] Docker networks/volumes: `GET/POST /api/v1/networks`, `DELETE /api/v1/networks/{id}?confirm=true` (builtin bridge/host/none protected, in-use conflict 409), `GET/POST /api/v1/volumes`, `DELETE /api/v1/volumes/{name}?confirm=true` (missing confirmation 400, in-use conflict 409); Agent calls use allowlisted arguments
+- [x] Controlled Docker daemon config: `GET/POST /api/v1/containers/daemon-config` manages only `registry-mirrors` (https URLs only), `json-file` log rotation `max-size`/`max-file`, and `live-restore`; reads return only managed fields (never `auths`); apply requires `confirm=true`, backs up old file (0600, dir 0700) → atomic write preserving file mode → `systemctl restart docker` → automatic rollback with `apply_failed_rolled_back` on failure; audited
+- [x] Registry credentials: `POST /api/v1/containers/registries/login` (password via `--password-stdin`, never in command line/logs/audit/response, CSRF required, audit omits password) and `POST /api/v1/containers/registries/logout`; Agent validates registry host
+- [x] Shared pure contract modules `rspanel-proto::container_contract` and `database_contract` reused by server and Agent domain crates to prevent validation drift; Containers page extended to full resource management (stats/detail/exec/delete, image pull/delete/prune, network/volume create/delete, daemon config form, registry login/logout, zh/en i18n)
 - [x] Containers page one-click install prompt when Docker is missing
 
 ## 6. App Store & Compose

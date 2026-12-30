@@ -493,7 +493,53 @@ async fn main() {
             "/api/v1/containers/{id}/logs",
             get(handlers::container_logs),
         )
+        .route(
+            "/api/v1/containers/daemon-config",
+            get(handlers::daemon_config_get).post(handlers::daemon_config_apply),
+        )
+        .route(
+            "/api/v1/containers/registries/login",
+            post(handlers::registry_login),
+        )
+        .route(
+            "/api/v1/containers/registries/logout",
+            post(handlers::registry_logout),
+        )
+        .route(
+            "/api/v1/containers/{id}",
+            get(handlers::container_detail).delete(handlers::container_delete),
+        )
+        .route(
+            "/api/v1/containers/{id}/stats",
+            get(handlers::container_stats),
+        )
+        .route(
+            "/api/v1/containers/{id}/exec",
+            post(handlers::container_exec),
+        )
         .route("/api/v1/images", get(handlers::images_list))
+        .route("/api/v1/images/pull", post(handlers::image_pull))
+        .route("/api/v1/images/prune", post(handlers::images_prune))
+        .route(
+            "/api/v1/images/{*image}",
+            axum::routing::delete(handlers::image_delete),
+        )
+        .route(
+            "/api/v1/networks",
+            get(handlers::networks_list).post(handlers::networks_create),
+        )
+        .route(
+            "/api/v1/networks/{id}",
+            axum::routing::delete(handlers::networks_remove),
+        )
+        .route(
+            "/api/v1/volumes",
+            get(handlers::volumes_list).post(handlers::volumes_create),
+        )
+        .route(
+            "/api/v1/volumes/{name}",
+            axum::routing::delete(handlers::volumes_remove),
+        )
         .route(
             "/api/v1/app-stacks",
             get(handlers::stacks_list).post(handlers::stacks_create),

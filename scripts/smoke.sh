@@ -293,6 +293,16 @@ status, _, overview, _, _ = c.request("GET", "/api/v1/hosts/local/overview", exp
 assert overview.get("host_id") == "local", overview
 status, _, docker, _, _ = c.request("GET", "/api/v1/containers/status", expect=200)
 assert docker.get("host_id") == "local" and "compose_available" in docker, docker
+dc = c.request("GET", "/api/v1/containers/daemon-config", expect=200)[2]
+assert "config" in dc and "docker_installed" in dc, dc
+nets = c.request("GET", "/api/v1/networks", expect=200)[2]
+assert isinstance(nets.get("items"), list), nets
+vols = c.request("GET", "/api/v1/volumes", expect=200)[2]
+assert isinstance(vols.get("items"), list), vols
+c.request("DELETE", "/api/v1/containers/smoke-no-such", expect=400)
+c.request("POST", "/api/v1/images/prune", {"confirm": False}, expect=400)
+c.request("POST", "/api/v1/images/pull", {"image": "bad image"}, expect=400)
+print("smoke: container resources validation ok")
 status, _, sources, _, _ = c.request("GET", "/api/v1/app-store/sources", expect=200)
 official = [s for s in sources.get("items", []) if s.get("kind") == "official"]
 assert official, sources

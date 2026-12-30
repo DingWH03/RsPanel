@@ -417,6 +417,16 @@ fn mutating_method(m: &str) -> bool {
             | "sites.cert_issue"
             | "containers.action"
             | "containers.pull"
+            | "containers.remove"
+            | "containers.images.remove"
+            | "containers.images.prune"
+            | "containers.networks.create"
+            | "containers.networks.remove"
+            | "containers.volumes.create"
+            | "containers.volumes.remove"
+            | "containers.daemon_config.apply"
+            | "containers.registry_login"
+            | "containers.registry_logout"
             | "containers.stacks.apply"
             | "containers.stacks.up"
             | "containers.stacks.down"
@@ -577,6 +587,7 @@ fn stack_err(e: rspanel_container::ContainerError) -> (i32, String, String) {
         E::Invalid(m) => (-32602, "invalid_argument".into(), m),
         E::Validation(m) => (-32010, "config_validation_failed".into(), m),
         E::NotFound(m) => (-32004, "not_found".into(), m),
+        E::Conflict(m) => (-32009, "conflict".into(), m),
         E::ApplyFailedRolledBack(m) => (-32000, "apply_failed_rolled_back".into(), m),
         E::Command(m) => (-32000, "operation_failed".into(), m),
         E::Io(e) => (-32000, "operation_failed".into(), e.to_string()),
@@ -857,17 +868,30 @@ async fn dispatch_inner(state: &SharedState, method: &str, params: Value) -> Rpc
                 Some(state.config.terminal.default_shell.as_str())
             };
             let cwd = params.get("cwd").and_then(Value::as_str);
-            let term =
+            let term = if let Some(container_id) = params
+                .get("container_id")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            {
+                if cwd.is_some() {
+                    return Err(invalid("cwd is not supported for container exec"));
+                }
+                Terminal::spawn_docker_exec(
+                    container_id,
+                    shell.unwrap_or("/bin/sh"),
+                    cols as u16,
+                    rows as u16,
+                )
+            } else {
                 Terminal::spawn_with_config(shell, default_shell, cwd, cols as u16, rows as u16)
-                    .map_err(|e| match e {
-                        rspanel_terminal::TerminalError::Invalid(m) => {
-                            (-32602, "invalid_argument".into(), m)
-                        }
-                        rspanel_terminal::TerminalError::NotFound(m) => {
-                            (-32004, "not_found".into(), m)
-                        }
-                        other => (-32000, "operation_failed".into(), other.to_string()),
-                    })?;
+            }
+            .map_err(|e| match e {
+                rspanel_terminal::TerminalError::Invalid(m) => {
+                    (-32602, "invalid_argument".into(), m)
+                }
+                rspanel_terminal::TerminalError::NotFound(m) => (-32004, "not_found".into(), m),
+                other => (-32000, "operation_failed".into(), other.to_string()),
+            })?;
             let stream_id = uuid::Uuid::now_v7().to_string();
             let sock_path = state.runtime_dir.join(format!("term-{stream_id}.sock"));
             let _ = std::fs::remove_file(&sock_path);
@@ -1434,6 +1458,133 @@ async fn dispatch_inner(state: &SharedState, method: &str, params: Value) -> Rpc
             let out = rspanel_container::pull_image(image)
                 .map_err(|e| (-32000, "operation_failed".into(), e.to_string()))?;
             Ok(json!({ "image": image, "output": out }))
+        }
+        "containers.stats" => {
+            let id = str_param(&params, "id")?.to_string();
+            tokio::task::spawn_blocking(move || rspanel_container::container_stats(&id))
+                .await
+                .map_err(|e| internal(format!("container stats task failed: {e}")))?
+                .map_err(stack_err)
+        }
+        "containers.inspect" => {
+            let id = str_param(&params, "id")?.to_string();
+            tokio::task::spawn_blocking(move || rspanel_container::container_detail(&id))
+                .await
+                .map_err(|e| internal(format!("container inspect task failed: {e}")))?
+                .map_err(stack_err)
+        }
+        "containers.remove" => {
+            let id = str_param(&params, "id")?.to_string();
+            let force = params
+                .get("force")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let id_for_call = id.clone();
+            tokio::task::spawn_blocking(move || {
+                rspanel_container::remove_container(&id_for_call, force)
+            })
+            .await
+            .map_err(|e| internal(format!("container remove task failed: {e}")))?
+            .map_err(stack_err)?;
+            Ok(json!({"id": id, "removed": true}))
+        }
+        "containers.images.remove" => {
+            let image = str_param(&params, "image")?.to_string();
+            let force = params
+                .get("force")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let image_for_call = image.clone();
+            tokio::task::spawn_blocking(move || {
+                rspanel_container::remove_image(&image_for_call, force)
+            })
+            .await
+            .map_err(|e| internal(format!("image remove task failed: {e}")))?
+            .map_err(stack_err)?;
+            Ok(json!({"image": image, "removed": true}))
+        }
+        "containers.images.prune" => tokio::task::spawn_blocking(rspanel_container::prune_images)
+            .await
+            .map_err(|e| internal(format!("image prune task failed: {e}")))?
+            .map_err(stack_err),
+        "containers.networks.list" => {
+            let items = tokio::task::spawn_blocking(rspanel_container::list_networks)
+                .await
+                .map_err(|e| internal(format!("network list task failed: {e}")))?
+                .map_err(stack_err)?;
+            Ok(json!({"items": items}))
+        }
+        "containers.networks.create" => {
+            let name = str_param(&params, "name")?.to_string();
+            let driver = params
+                .get("driver")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            tokio::task::spawn_blocking(move || {
+                rspanel_container::create_network(&name, driver.as_deref())
+            })
+            .await
+            .map_err(|e| internal(format!("network create task failed: {e}")))?
+            .map_err(stack_err)
+        }
+        "containers.networks.remove" => {
+            let name = str_param(&params, "name")?.to_string();
+            tokio::task::spawn_blocking(move || rspanel_container::remove_network(&name))
+                .await
+                .map_err(|e| internal(format!("network remove task failed: {e}")))?
+                .map_err(stack_err)
+        }
+        "containers.volumes.list" => {
+            let items = tokio::task::spawn_blocking(rspanel_container::list_volumes)
+                .await
+                .map_err(|e| internal(format!("volume list task failed: {e}")))?
+                .map_err(stack_err)?;
+            Ok(json!({"items": items}))
+        }
+        "containers.volumes.create" => {
+            let name = str_param(&params, "name")?.to_string();
+            tokio::task::spawn_blocking(move || rspanel_container::create_volume(&name))
+                .await
+                .map_err(|e| internal(format!("volume create task failed: {e}")))?
+                .map_err(stack_err)
+        }
+        "containers.volumes.remove" => {
+            let name = str_param(&params, "name")?.to_string();
+            tokio::task::spawn_blocking(move || rspanel_container::remove_volume(&name))
+                .await
+                .map_err(|e| internal(format!("volume remove task failed: {e}")))?
+                .map_err(stack_err)
+        }
+        "containers.daemon_config.get" => {
+            tokio::task::spawn_blocking(rspanel_container::get_daemon_config)
+                .await
+                .map_err(|e| internal(format!("daemon config task failed: {e}")))?
+                .map_err(stack_err)
+        }
+        "containers.daemon_config.apply" => {
+            let patch = params.get("patch").cloned().unwrap_or(Value::Null);
+            tokio::task::spawn_blocking(move || rspanel_container::apply_daemon_config(&patch))
+                .await
+                .map_err(|e| internal(format!("daemon config apply task failed: {e}")))?
+                .map_err(stack_err)
+        }
+        "containers.registry_login" => {
+            let registry = str_param(&params, "registry")?.to_string();
+            let username = str_param(&params, "username")?.to_string();
+            let password = str_param(&params, "password")?.to_string();
+            tokio::task::spawn_blocking(move || {
+                rspanel_container::registry_login(&registry, &username, &password)
+            })
+            .await
+            .map_err(|e| internal(format!("registry login task failed: {e}")))?
+            .map_err(stack_err)
+        }
+        "containers.registry_logout" => {
+            let registry = str_param(&params, "registry")?.to_string();
+            tokio::task::spawn_blocking(move || rspanel_container::registry_logout(&registry))
+                .await
+                .map_err(|e| internal(format!("registry logout task failed: {e}")))?
+                .map_err(stack_err)
         }
         "containers.stacks.status" => {
             let stack_id = str_param(&params, "stack_id")?.to_string();

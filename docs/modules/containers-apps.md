@@ -1,39 +1,40 @@
 # 容器与应用商店模块（containers-apps）
 
-> 实现状态（v0.1.0 未发布）：已实现 Docker 探测与受控安装引导、容器列表/启停重启、镜像列表；应用商店独立官方仓库 + 用户自定义 Git 源设计已确认（ADR-0014），RsPanel 侧已实现源种子/CRUD、`app-store.sync` Job（受限 Git、固定 commit、签名/TOFU/unsigned、快照缓存）、目录/详情 API 与源管理/目录页面；Compose Stack 受管目录/校验/apply/up/down/restart/remove/logs 与漂移检测、应用模板变量校验/渲染/secret 加密存储/安装/升级/卸载 Job 与前端闭环已实现（共享 `rspanel-stack` 契约，`schema_migrations` 幂等迁移）；剩余私有源凭据、定时自动同步、真实 Docker 宿主上的端到端验收记录。
+> 实现状态（v0.1.0 未发布）：已实现 Docker 探测与受控安装引导、容器列表/详情/统计/启停重启/删除/exec 终端/日志、镜像列表/拉取 Job/删除/清理、网络与卷 CRUD、Docker daemon.json 受控配置（镜像加速/json-file 日志轮转/live-restore，备份重启失败回滚）、registry 登录/退出（密码经 stdin，不落日志/审计）、共享 `rspanel-proto::container_contract` 校验与完整前端容器页；应用商店独立官方仓库 + 用户自定义 Git 源设计已确认（ADR-0014），RsPanel 侧已实现源种子/CRUD、`app-store.sync` Job（受限 Git、固定 commit、签名/TOFU/unsigned、快照缓存）、目录/详情 API 与源管理/目录页面；Compose Stack 受管目录/校验/apply/up/down/restart/remove/logs 与漂移检测、应用模板变量校验/渲染/secret 加密存储/安装/升级/卸载 Job 与前端闭环已实现（共享 `rspanel-stack` 契约，`schema_migrations` 幂等迁移）；剩余私有源凭据、定时自动同步、真实 Docker 宿主上的端到端验收记录（ISSUE-024）。
 
 ## 1. 职责与边界
 
 - **容器管理**：探测/引导安装 Docker 引擎；管理容器（列表/启停/重启/删除/日志/资源统计/exec 终端）、镜像（列表/拉取/删除）、网络、卷；管理 Compose stack（部署、更新、启停、删除）。
 - **应用商店**：声明式应用模板（manifest + compose 模板 + 变量 schema + 图标/说明）的索引、校验、渲染、安装/升级/卸载/状态；受管 stack 目录与数据保留策略。应用模板不硬编码在主页，官方仓库独立维护（建议 `DingWH03/rspanel-appstore`），同时作为模板参考实现；管理员可添加自己的 Git 仓库 HTTPS 链接作为应用源。外部仓库内容只当数据校验，不执行脚本；完整仓库格式、信任模型、同步缓存与 API 见 [app-store-repository.md](../app-store-repository.md)。
-- **实现**：Agent 侧 `rspanel-container`（Docker API via `bollard`、`docker compose` CLI、模板渲染与校验、受管目录）；Server 侧登记（`app_stacks`、`app_stack_variables`）、Job 编排、审计与权限。
+- **实现**：Agent 侧 `rspanel-container`（受控 `docker`/`docker compose` CLI 参数数组调用、受管目录与校验、daemon.json 受管合并）、`rspanel-terminal` 容器 exec PTY（`docker exec -it <id> sh|bash`）；Server 侧登记（`app_stacks`、`app_stack_variables`）、Job 编排、审计与权限；校验规则统一在纯契约 crate `rspanel-proto`（`container_contract`/`database_contract`），server 只做 API/Job/审计并全部经 Agent UDS RPC 执行宿主操作。
 - **主机作用域**：容器/stack/应用实例均属于目标 `host_id`（v0.1 仅 `local`）；唯一约束 `(host_id, name)`；stack 工作目录由 Agent 按自身配置解析并在 `observed_json` 回传，控制面不保存 `work_dir`；所有 API/RPC/审计/事件带 `host_id`。
 - **不负责**：Kubernetes、Podman（后续可做适配器）、任意 docker run 自由表单（v0.2 再评估）、远程容器主机（多机阶段 M7/M8 随主机上下文扩展）。
 
 ## 2. Docker 引擎管理与能力探测
 
 - 探测项：`docker` CLI、Docker daemon socket（`/var/run/docker.sock`）可访问性、版本、`docker compose` 插件可用性、cgroup v2、存储驱动（信息摘要）。
-- 安装引导：`containers.install_engine` Job（通过 `rspanel-pkg` 安装发行版 `docker`/`docker.io`/`moby` 等包名，按发行版适配；启用并启动服务；校验 `docker info`）。若发行版仓库包名差异导致无法安装，返回明确错误与手动指引，不静默失败。
+- 安装引导：`POST /api/v1/hosts/local/components/install`（组件 `docker`）创建 `components.install` Job（通过 `rspanel-pkg` 安装发行版 `docker`/`docker.io`/`moby` 等包名，按发行版适配；启用并启动服务；校验 `docker info`；不覆盖已有 `daemon.json`）。若发行版仓库包名差异导致无法安装，返回明确错误与手动指引，不静默失败。
 - 未安装/daemon 未运行：API 返回 `dependency_missing`/`service_unavailable` 并在 UI 展示引导按钮；不影响面板其他模块。
-- 镜像加速（registry mirrors）仅作为显式设置项：修改 `/etc/docker/daemon.json` 属高风险配置（备份/校验 JSON/重启 docker/失败回滚），v0.1 可作为设置页功能预留（默认不做）。
+- Docker daemon 配置（已实现，受控）：`containers.daemon_config.get/apply` 读写 `/etc/docker/daemon.json`，仅允许 `registry-mirrors`（仅 https URL、≤10）、`log-driver=json-file` 的 `max-size`/`max-file`（1–100）、`live-restore`；保留其他未知字段但读取只返回受管字段（不暴露 `auths` 等敏感配置）；apply 前备份旧文件到 Agent 私有目录（0700/0600）、临时文件保留原权限并原子 rename、`systemctl restart docker`，失败恢复旧文件并重启后返回 `apply_failed_rolled_back`；API 必须 `confirm=true`，写审计（不含敏感配置）。
+- Registry 凭据：`containers.registry_login` 通过 `docker login --username <user> --password-stdin <registry>` 传入密码（不经命令行/结果/日志/审计），`containers.registry_logout` 退出；registry 主机名校验禁止 URL scheme 与空白/控制字符；Server API 需 `containers:manage` + CSRF，响应/审计仅含 registry/username/输出。
 
 ## 3. 容器管理设计
 
 ### 3.1 容器
 
 - 列表：`containers.list`（`all?: bool`，分页/过滤）返回 id（短）、name、image、state、status、ports、created、labels；不返回 env 敏感值（或仅返回键名）。可通过 Docker labels 识别 RsPanel 管理的 stack（`com.docker.compose.project=rp_<id>`）。
-- 操作：`start/stop/restart/kill/pause/unpause/remove`（remove 需 `force`/确认参数）；操作前校验容器存在/状态，返回结构化错误；`remove` 写审计。
+- 操作：`start/stop/restart/kill/pause/unpause`（`containers.action`）与 `containers.remove`（API 强制 `confirm=true`，可选 `force`）；操作前校验容器引用（`valid_container_ref`，禁止前导 `-`/非白名单字符）；冲突/不存在/依赖缺失映射结构化错误；删除写审计。
 - 日志：`containers.logs`（`tail` 默认 200、`since`、`timestamps`、`follow` 流式）→ server 经 SSE/WS 转发（v0.1 采用一次性尾部 + 可选 follow 流）；限制单次字节/行数；日志内容仅授权用户可读。
-- 资源统计：`containers.stats`（一次性采样 CPU/内存/网络/块 IO）用于详情页；流式周期刷新由前端轮询/SSE 实现。
-- exec 终端：`containers.exec` 创建进入容器的交互会话（通过 Docker API exec/hijack），复用终端 WS 协议；需要 `containers:manage` + `terminal:use` 权限并校验目标主机范围；审计记录 `host_id`/容器 ID/命令壳（默认 `sh`，可回退 `bash`）。
+- 资源统计与详情：`containers.stats`（`docker stats --no-stream --format {{json .}}` 一次性采样，返回 CPU/内存/网络/块 IO/PIDs 字符串）；`containers.inspect`（`docker inspect` 后仅返回 id/name/image/created/platform/state/restart_count/labels/mounts，脱敏不返回 Env/命令行等）；前端 `GET /containers/{id}/stats` 与 `GET /containers/{id}` 展示。
+- exec 终端：`POST /api/v1/containers/{id}/exec` 校验 `containers:manage` + `terminal:use`、CSRF、会话并发上限与 `host_id=local`，调用 Agent `terminal.open` 携带 `container_id`/`shell`/`cols`/`rows`；Agent 经 `rspanel-terminal::Terminal::spawn_docker_exec` 以白名单参数 `docker exec -it <container_id> sh|bash` 创建 PTY 并复用现有终端 UDS 流帧/WS 桥接/关闭/超时回收；`cwd` 在容器 exec 中拒绝；审计 `containers.exec` 成功/失败记录 host/container/shell/尺寸（不记录输入输出）；前端容器页内嵌 xterm exec 面板。
 - v0.1 以 Compose stack 与应用模板为主（更安全可复现）；不提供自由单容器创建表单（单容器创建列入 roadmap v0.2+）。
 
 ### 3.2 镜像/网络/卷
 
-- 镜像：列表（id/tags/size/created）、拉取（`containers.images.pull` Job，支持进度流/取消/超时）、删除（需确认，校验被容器引用）。
-- 网络：列表/创建/删除（内置网络保护，删除前检查使用中）；v0.1 仅基础管理。
-- 卷：列表/创建/删除（删除需确认，提示数据丢失）；不直接浏览卷内容（可通过容器/exec 或后续功能）。
-- 所有删除操作要求确认字段并审计。
+- 镜像：列表（id/tags/size/created）；拉取 `POST /api/v1/images/pull` 创建 `containers.image.pull` Job（202 + Location，Agent `containers.pull` 带 900s 超时，结果输出截断脱敏，失败记录 `error_json`）；删除 `DELETE /api/v1/images/{*image}?confirm=true[&force=true]`（Agent `docker rmi`，被容器引用映射 409 `conflict`）；清理 `POST /api/v1/images/prune`（`confirm=true`，Agent `docker image prune -f`）；镜像引用白名单校验（禁止空白/前导 `-`）。
+- 网络：`GET/POST /api/v1/networks`、`DELETE /api/v1/networks/{id}?confirm=true`；创建仅允许 `bridge/overlay/macvlan/ipvlan` 驱动与合法资源名；删除内置 `bridge/host/none` 返回 409，使用中冲突 409；列表跳过不可解析行并标记 `builtin`。
+- 卷：`GET/POST /api/v1/volumes`、`DELETE /api/v1/volumes/{name}?confirm=true`；删除确认失败 400、使用中 409；不提供卷内容浏览。
+- 所有删除/清理/配置应用操作均要求确认字段（缺失返回 400）并写审计；Docker 命令均通过参数数组与白名单校验，禁止 shell 拼接。
 
 ## 4. Compose Stack 设计
 
@@ -108,7 +109,7 @@ healthcheck:
 
 ## 6. Agent RPC 方法与浏览器 API
 
-**Agent RPC（命名空间 `containers.*`）**：`containers.capabilities`、`containers.status`、`containers.install_engine`、`containers.list`、`containers.action`、`containers.logs`、`containers.stats`、`containers.exec_open`（WS 流）、`containers.images.list/pull/remove`、`containers.networks.list/create/remove`、`containers.volumes.list/create/remove`、`containers.stacks.list/status/apply/up/restart/remove/down/logs`（`[stacks] root` 配置受管根目录；apply/up/down/restart/remove 记录为 mutation operation 供 Job 对账）。
+**Agent RPC（命名空间 `containers.*` 与终端扩展）**：`containers.status`/`containers.list`/`containers.action`/`containers.logs`/`containers.inspect`/`containers.stats`/`containers.remove`/`containers.pull`/`containers.images.remove`/`containers.images.prune`/`containers.networks.list|create|remove`/`containers.volumes.list|create|remove`/`containers.daemon_config.get|apply`/`containers.registry_login|logout`/`containers.stacks.list/status/apply/up/restart/remove/down/logs`；容器 exec 复用 `terminal.open`（额外参数 `container_id`）与 `terminal.close`。所有变更方法（action/pull/remove/images.*/networks.create|remove/volumes.create|remove/daemon_config.apply/registry_login|logout/stacks.apply|up|down|restart|remove/terminal.open|close）记录 mutation operation 供 Job 对账；冲突错误映射 `-32009 conflict`。
 
 **浏览器 API**
 
@@ -116,15 +117,20 @@ healthcheck:
 |------------|------|------|
 | `GET /api/v1/containers/status?host_id=` | `containers:read` | 引擎能力/状态（目标主机） |
 | `POST /api/v1/containers/engine/install` | `containers:manage` | 安装 Docker 引擎（必填 `host_id`；202 Job） |
-| `GET /api/v1/containers?host_id=` / `{id}` | `containers:read` | 容器列表/详情 |
-| `POST /api/v1/containers/{id}/actions` | `containers:manage` | start/stop/restart/kill/pause/unpause（含 `host_id`；202/同步） |
-| `DELETE /api/v1/containers/{id}` | `containers:manage` | 删除（确认/force 参数） |
+| `GET /api/v1/containers?host_id=` / `{id}` | `containers:read` | 容器列表/详情（脱敏 inspect） |
+| `POST /api/v1/containers/{id}/actions` | `containers:manage` | start/stop/restart/pause/unpause/kill（拒绝 remove，删除必须走确认接口；同步） |
+| `DELETE /api/v1/containers/{id}?confirm=true&force=` | `containers:manage` | 删除容器（必须确认，可选 force；审计） |
 | `GET /api/v1/containers/{id}/logs?tail=&since=` | `containers:read` | 日志尾部 |
 | `GET /api/v1/containers/{id}/stats` | `containers:read` | 资源统计快照 |
-| `POST /api/v1/containers/{id}/exec` | `containers:manage` + `terminal:use` | 创建 exec 终端（含 `host_id`；返回 ws_url） |
-| `GET /api/v1/ws/terminal/{session_id}` | `terminal:use` | 复用终端 WS（会话绑定 host_id 与容器关联） |
-| `GET /api/v1/images?host_id=` / `POST /images/pull` / `DELETE /images/{id}` | `containers:read` / `containers:manage` | 镜像列表/拉取（202 Job）/删除（均带 `host_id`） |
-| `GET/POST/DELETE /api/v1/networks`、`/api/v1/volumes` | `containers:read` / `containers:manage` | 网络/卷管理（删除需确认；带 `host_id`） |
+| `POST /api/v1/containers/{id}/exec` | `containers:manage` + `terminal:use` | 创建容器 exec 终端会话（`host_id`/`shell`/`cols`/`rows`；返回 `ws_url`，创建审计） |
+| `GET /api/v1/ws/terminal/{session_id}` | `terminal:use` | 复用终端 WS（会话绑定 host_id 与容器 exec） |
+| `GET/POST /api/v1/containers/daemon-config` | `containers:read` / `containers:manage` | 读取受管 Docker daemon 配置摘要 / 应用（`confirm=true`，备份+重启+失败回滚） |
+| `POST /api/v1/containers/registries/login`、`/logout` | `containers:manage` | registry 登录（密码 stdin，不落日志/审计）/退出 |
+| `GET /api/v1/images?host_id=` / `POST /images/pull` | `containers:read` / `containers:manage` | 镜像列表 / 拉取（202 Job，`host_id` + `image`） |
+| `DELETE /api/v1/images/{*image}?confirm=true&force=` | `containers:manage` | 删除镜像（必须确认，被引用 409） |
+| `POST /api/v1/images/prune` | `containers:manage` | 清理悬空镜像（body `confirm=true`） |
+| `GET/POST /api/v1/networks`、`DELETE /api/v1/networks/{id}?confirm=true` | `containers:read` / `containers:manage` | 网络列表/创建/删除（内置保护、冲突 409） |
+| `GET/POST /api/v1/volumes`、`DELETE /api/v1/volumes/{name}?confirm=true` | `containers:read` / `containers:manage` | 卷列表/创建/删除（删除确认，使用中 409） |
 | `GET /api/v1/app-stacks` / `{id}` | `apps:read` | stack 列表/详情（支持 `?host_id=`；含 `host_id`、来源/快照/模板哈希/状态/健康/`observed`/脱敏变量列表） |
 | `POST /api/v1/app-stacks` | `apps:manage` | 自定义 compose 部署（`host_id`/`name`/`compose_yaml`；202 Job；`rspanel-stack` 先校验） |
 | `POST /api/v1/app-stacks/{id}/actions` | `apps:manage` | `up/down/restart/reapply`（202 Job；`reapply` 用固定快照/变量重渲染并 apply） |
@@ -142,7 +148,7 @@ healthcheck:
 > 权限边界固定：底层 Docker 资源使用 `containers:read/manage`；`app-stacks` 与应用商店统一使用 `apps:read/manage`（安装/升级/操作 stack 时由 server 以 `apps:manage` 校验并对 Agent 发起容器编排；不再做“或”组合/双重可选）。应用源同步/信任/安装/升级均写审计；SSE `resources` 事件 `app_source.synced`/`app_stack.status`。
 
 - 事件：`resources: container.status`（低频状态变化/操作完成）；Job 事件用于拉取/部署进度与日志。
-- 审计：`containers.action/remove/exec/install_engine/images.pull/remove/networks.*/volumes.*/stacks.apply/down/restart/remove`、`apps.install/upgrade/uninstall`（均记录 `host_id`，不记录变量明文/secret）。
+- 审计：`containers.action/remove/exec/images.pull/remove/prune/networks.create/remove/volumes.create/remove/daemon_config.apply/registry_login/registry_logout/stacks.apply/down/restart/remove`、`apps.install/upgrade/uninstall`（均记录 `host_id`，不记录变量明文/secret/registry 密码）。
 
 ## 7. 安全约束
 

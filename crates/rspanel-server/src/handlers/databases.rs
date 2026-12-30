@@ -29,26 +29,16 @@ fn default_local() -> String {
 }
 
 fn normalize_engine(engine: &str) -> Result<&'static str, ApiError> {
-    match engine.trim().to_ascii_lowercase().as_str() {
-        "mysql" | "mariadb" => Ok("mysql"),
-        "postgresql" | "postgres" => Ok("postgresql"),
-        "redis" => Ok("redis"),
-        _ => Err(ApiError::bad_request(
-            "engine must be mysql/mariadb, postgresql or redis",
-        )),
-    }
+    rspanel_proto::database_contract::normalize_engine(engine)
+        .ok_or_else(|| ApiError::bad_request("engine must be mysql/mariadb, postgresql or redis"))
 }
 
 fn default_port(engine: &str) -> u16 {
-    match engine {
-        "mysql" => 3306,
-        "postgresql" => 5432,
-        _ => 6379,
-    }
+    rspanel_proto::database_contract::default_port(engine)
 }
 
 fn default_admin_user(engine: &str) -> &'static str {
-    dbops::default_admin_user(engine)
+    rspanel_proto::database_contract::default_admin_user(engine)
 }
 
 fn default_service(engine: &str) -> &'static str {

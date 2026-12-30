@@ -14,12 +14,12 @@
 | M0 文档基线 | 产品/架构/详细设计/模块/协议/数据模型/安全/ADR/路线/用户文档基线，仓库初始化 | 已完成 |
 | M1 基础骨架 | Cargo workspace、核心契约、三后端存储与迁移、server/agent UDS 握手、认证/RBAC/setup、审计基础设施、前端壳与 OpenAPI 生成、CI 门禁 | review（主体已实现；TOTP/API Token/限流/Job 取消与恢复待完成） |
 | M2 主机与终端/文件 | 主机监控与历史、进程/systemd 服务、Web 终端（PTY+WS）、文件管理/上传下载/归档、前端页面 | review（核心闭环已实现；指标持久化/降采样/SSE/历史曲线已实现；流式大文件/终端超时待完成） |
-| M3 容器与应用商店 | Docker 管理、Compose stack、应用模板与目录、内置模板、前端页面 | in-progress（Docker 探测/列表/启停与模板预览已实现；Compose/Stack 部署与镜像管理动作待完成） |
+| M3 容器与应用商店 | Docker 管理、Compose stack、应用模板与目录、内置模板、前端页面 | review（容器/镜像/网络/卷/exec/daemon 配置与 registry 凭据、Compose/Stack 与应用商店安装升级卸载均已实现并通过 UT/IT；剩余真实 Docker 宿主端到端验收与私有源凭据/自动同步） |
 | M4 网站/数据库/安全 | Nginx/OpenResty 站点与 ACME、数据库引擎管理、防火墙/SSH 加固/fail2ban/基线、前端页面 | in-progress（站点 apply、引擎探测/连通性测试、防火墙/SSH/fail2ban/基线安全变更已实现；ACME、数据库纳管待完成） |
 | M5 告警/插件/打包 | 告警规则与 SMTP/Webhook、审计导出/保留、WASM 插件宿主 MVP、deb/rpm/pacman 与 systemd 打包、release 草稿流程 | in-progress（告警评估/通知与前端、审计导出/API/清理、插件清单/权限/UI ticket、三格式打包脚本与 systemd 已实现；WASM 运行时与 rpm/pacman 运行时实测待完成） |
 | N1 当前迭代（v0.1 功能补齐一） | Job 调度器收尾、审计导出、面板设置与运维、系统工具箱 | in-progress（ISSUE-033 日志/归档/access_events 已完成；ISSUE-019 导出/清理已实现；ISSUE-007 核心完成；ISSUE-034 安全入口/备份/升级已实现待验收；ISSUE-035 待完成） |
 | N2 安全与可观测性增强 | 认证安全收尾、日志/连接监视增强、指标历史、告警评估通知、防火墙/SSH/fail2ban | review（N2-1 认证安全、N2-2 日志/连接监视增强、N2-3 指标历史、N2-4 告警评估通知、N2-5 防火墙/SSH/fail2ban 均已实现待验收；Compose Stack 日志随 N3-4 补齐） |
-| N3 业务模块完整化 | 终端/文件收尾、站点与 ACME 证书、数据库纳管、容器资源与 Compose/应用商店 | todo |
+| N3 业务模块完整化 | 终端/文件收尾、站点与 ACME 证书、数据库纳管、容器资源与 Compose/应用商店 | review（站点/ACME、数据库、容器完整化、Compose/应用商店均已实现待验收；剩余真实环境 E2E 归入 ISSUE-024） |
 | N4 插件、发布与硬化 | WASM 插件宿主、跨发行版/架构打包矩阵、发布工具链、安全审查/E2E/性能/发布 | todo |
 | M6 v0.1 硬化与发布 | 安全审查、跨发行版/架构矩阵验证、性能基准、文档收口、CHANGELOG/发布 | todo |
 | M7 多机基础（v0.2） | 出站 mTLS Agent Gateway、主机注册/审批/证书生命周期、`host_id` 全链路与远程传输、Job 围栏对账、Agent-only 包与滚动升级、多机前端主机选择器 | todo |
@@ -38,7 +38,7 @@
 | 终端与文件 | PTY+UDS 帧+WS 桥接、xterm.js 页面、shell/cwd 白名单、并发上限、双端空闲/最大时长超时、WS Origin 校验、帧上限、流式分块上传/下载（Range/ETag/304/416）、原子写、归档/解压 API+UI | 跨发行版终端 E2E 与 openat2/cap-std 路径沙箱强化 → ISSUE-010/011 收尾（N3-1，review）；SSH/SFTP 远程文件不在 v0.1 |
 | 网站与反向代理/证书 | Nginx/OpenResty 探测/安装引导、站点 CRUD/PATCH/reapply、版本备份/回滚、漂移检测、受控选项、TLS/ACME 路径渲染、固定日志路径、证书上传解析/存储/绑定/删除保护、站点与证书页面 | 健康检查探测细化；ACME HTTP-01 账户/签发/续期/到期告警 → ISSUE-015 剩余（N3-2）；DNS-01/证书导出/WAF/重定向/缓存等 → v0.2+ |
 | 数据库 | 引擎能力探测、TCP 连通性测试；安装 Job/纳管/启停/数据库/用户/授权/回收/重置密码/凭据加密与揭示审计/前端页面；Redis 信息/密码修改；`database_accounts` 迁移 0006 | 真实三发行版/三引擎适配验收记录 → ISSUE-024；备份恢复/phpMyAdmin/pgAdmin/慢查询/远程纳管/Redis ACL → v0.2+ |
-| 容器与镜像 | Docker 探测/安装引导/默认日志轮转、容器列表/启停重启/Agent 动作/日志、镜像列表、容器页面 | 统计/exec/删除、镜像拉取/删除/清理、网络/卷、Docker 配置/镜像加速/registry 凭据 → ISSUE-012（N3-4）；Podman → v0.2+ |
+| 容器与镜像 | Docker 探测/安装引导/默认日志轮转、容器列表/启停重启/详情/统计/删除/exec、日志查询、镜像列表/拉取 Job/删除/清理、网络/卷 CRUD、Docker daemon.json 受控配置（镜像加速/日志轮转/live-restore，备份重启回滚）、registry 登录/退出、容器页面完整管理 | Podman 适配、容器创建表单、日志实时流 → v0.2+；真实 Docker 宿主端到端验收 → ISSUE-024 |
 | 应用商店与 Compose | 独立仓库格式/多源/签名（ADR-0014）、官方源/自定义源同步与目录；Compose Stack 受管目录与 apply/up/down/restart/remove/logs、漂移检测、共享 `rspanel-stack` 校验/渲染；应用变量/secret 加密存储、安装/升级/回滚/卸载、前端页面与日志中心 Tab | 私有源凭据/定时自动同步/快照清理 → ISSUE-045/A4/A5；真实 Docker 宿主端到端验收 → ISSUE-024 |
 | 安全与防火墙 | 防火墙/SSH/fail2ban 只读状态、安全基线检查、页面；登录/SSH 事件监视；UFW/firewalld 统一规则/快照/apply/启停回滚；SSH 白名单片段+确认窗口持久化自动回滚；fail2ban 受管 jail/解封/组件安装；7 项基线与修复建议；安全审计与 SSE | SSH 公钥/基线自动修复/系统更新/SELinux/nftables 独立后端 → v0.2+；ISSUE-017 进入 review |
 | 用户/认证/RBAC | setup token、登录/登出/会话/CSRF、Argon2id、内置/自定义角色、用户 CRUD/禁用/重置密码、`reset-admin`、日志权限、登录事件、API Token（默认只读/撤销/Bearer）、登录限速/账户锁定、密码修改/个人资料、会话列表/撤销/全部退出、TOTP+恢复码（加密存储/防重放/一次性） | OIDC/Passkey/细粒度 ACL/登录通知/密码过期策略 → v0.3+；ISSUE-005 进入 review |
@@ -96,7 +96,7 @@
 
 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
 |----|------|--------|------|------|----------|
-| ISSUE-012 | Docker 引擎探测与安装引导、容器/镜像/网络/卷管理 | P1 | in-progress | containers-apps | 能力探测与引导安装 Job（已实现 `components.install` 引导安装/启用/校验）；容器列表/操作/日志/统计/exec；镜像/网络/卷；确认与审计；测试 |
+| ISSUE-012 | Docker 引擎探测与安装引导、容器/镜像/网络/卷管理 | P1 | review | containers-apps | 已落地并含 UT/IT：`components.install` 引导安装/启用/校验；容器列表/详情/统计/删除/exec（`terminal.open` 容器 PTY）/日志；镜像拉取 Job/删除/清理（确认、引用冲突 409）；网络/卷列表创建删除（内置网络保护、使用中冲突 409、确认）；Docker daemon.json 受控配置（仅镜像加速/json-file 日志轮转/live-restore、读取脱敏、备份/保留权限/重启/失败回滚）；registry 登录/退出（stdin 密码、不泄漏审计/日志）；共享 `container_contract` 校验；前端完整容器页与审计；剩余真实 Docker 宿主端到端验收 → ISSUE-024 |
 | ISSUE-013 | Compose Stack 与声明式应用商店 | P1 | review | containers-apps | 已落地并含 UT/IT：共享 `rspanel-stack` 变量 schema/受限模板渲染/Compose 安全校验；Agent 受管 stack 目录（`[stacks] root`）apply/up/down/restart/remove/logs 与失败回滚/漂移；Server/app 安装（secret 加密入 `secrets`、Compose 仅 `${RSPANEL_SECRET_*}`、`.env` 0600）、升级（新必填变量/复用旧 secret/失败回滚）、卸载（保留数据默认、删卷确认名称）与 Job/审计/SSE；自定义 Compose API；前端安装/升级/栈操作/日志与日志中心栈 Tab；官方仓库 3 模板；剩余真实 Docker 宿主端到端验收记录 → ISSUE-024 |
 | ISSUE-045 | 应用商店独立仓库格式、多源同步与签名信任 | P1 | review | appstore/containers-apps/server | 已落地：官方公开仓库 `DingWH03/rspanel-appstore`、私有密钥仓库 `DingWH03/keys/rspanel-appstore`（key `official-2026`）、schema/脚本/索引签名/3 模板；RsPanel 侧源种子/CRUD、`app-store.sync` Job（受限 Git、固定 commit、哈希/Ed25519/TOFU/unsigned、快照缓存）、目录/详情 API 与源管理/目录页面、迁移与 UT/IT；已与 ISSUE-013 安装/升级/卸载闭环联动；剩余私有源凭据（A5）、定时自动同步与快照清理（A4） |
 
@@ -154,7 +154,7 @@
 | N3-1 | ISSUE-010 / ISSUE-011 | 终端与文件收尾 | P1 | review | terminal-files/frontend | 已实现并含 UT/IT/IT：终端 shell/cwd 白名单、并发上限、双端超时、Origin 校验、帧上限、stream_id 清理；流式上传会话、Range/ETag 下载、归档/解压 API 与 UI；剩余跨发行版 E2E 与 openat2/cap-std 强化 |
 | N3-2 | ISSUE-014 / ISSUE-015 | 站点配置生命周期与证书 ACME | P1 | review | sites-proxy/frontend | 已实现并含 UT/IT：站点 PATCH/reapply/版本备份/回滚/漂移/受控选项、证书上传解析/匹配/存储/绑定/删除保护；ACME HTTP-01 签发/手动续期/绑定站点/定时自动续期/挑战清理与证书页面已落地，到期告警复用 `cert_expiry`；剩余站点健康检查探测细化与真实 ACME 域名验收记录 |
 | N3-3 | ISSUE-016 | 数据库引擎管理完整化 | P1 | review | databases/frontend | 已实现并含 UT/IT：安装 Job/纳管/启停/状态、数据库与用户/授权/回收/重置密码/凭据揭示审计、连通性测试、前端页面；剩余真实三发行版/三引擎适配验收记录；数据库备份恢复对接 v0.2 |
-| N3-4 | ISSUE-012 / ISSUE-013 / ISSUE-045 | 容器完整化与 Compose/应用商店 | P1 | review | containers-apps/appstore/frontend | 容器统计/exec/删除、镜像拉取/删除/清理、网络/卷、Docker 配置/加速/凭据；Compose Stack apply/up/down/restart/remove/logs、模板 manifest/变量 schema/渲染/部署升级/失败回滚/卸载与前端日志中心已实现并通过 UT/IT；独立官方应用商店仓库 + 用户 Git 仓库源、签名/TOFU、固定快照缓存与源 API/页面已实现；剩余私有源认证（A5）、auto_sync 调度/快照清理（A4）与真实 Docker 宿主端到端验收记录（ISSUE-024） |
+| N3-4 | ISSUE-012 / ISSUE-013 / ISSUE-045 | 容器完整化与 Compose/应用商店 | P1 | review | containers-apps/appstore/frontend | 容器统计/详情/exec/删除、镜像拉取 Job/删除/清理（确认/冲突）、网络/卷 CRUD、Docker daemon 受控配置/加速/registry 凭据、共享校验与前端管理页已实现并通过 UT/IT（真实 Docker 端到端归 ISSUE-024）；Compose Stack apply/up/down/restart/remove/logs、模板 manifest/变量 schema/渲染/部署升级/失败回滚/卸载与前端日志中心已实现并通过 UT/IT；独立官方应用商店仓库 + 用户 Git 仓库源、签名/TOFU、固定快照缓存与源 API/页面已实现；剩余私有源认证（A5）、auto_sync 调度/快照清理（A4）与真实 Docker 宿主端到端验收记录（ISSUE-024） |
 
 ### N4 插件、发布与硬化
 
@@ -198,7 +198,7 @@
 - **数据库工具与增强**：phpMyAdmin / pgAdmin（可选容器化部署）、慢查询/参数管理、远程数据库纳管、全量备份恢复、Redis ACL。
 - 插件 SDK/CLI、插件仓库/签名信任根、更多 host ABI 与事件订阅；独立插件进程评估。
 - 通知通道扩展（钉钉/企微/Telegram 等）、告警静默/维护窗口/分组、通知模板。
-- 容器：Podman 适配、registry 凭据/镜像加速、应用模板升级迁移动作、日志实时流。
+- 容器：Podman 适配、单容器创建表单、应用模板升级迁移动作、日志实时流。
 - 系统更新管理、SELinux/AppArmor 状态、nftables 后端、SSH 公钥管理。
 - OIDC/SSO、Passkey、资源级细粒度权限；审计转发/哈希链；Prometheus 指标导出。
 - **用户与会话增强**：登录通知、会话设备管理、可疑登录提示、密码过期策略（见 [users-rbac.md](modules/users-rbac.md) §7）。

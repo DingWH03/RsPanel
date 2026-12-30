@@ -1338,6 +1338,17 @@ pub async fn containers_action(
     let auth = authenticate(&state, &headers).await?;
     require_perm(&auth, "containers:manage")?;
     check_csrf(&auth, &headers)?;
+    if !rspanel_proto::container_contract::valid_container_ref(&id) {
+        return Err(ApiError::bad_request("invalid container id/name"));
+    }
+    if !matches!(
+        req.action.as_str(),
+        "start" | "stop" | "restart" | "pause" | "unpause" | "kill"
+    ) {
+        return Err(ApiError::bad_request(
+            "unsupported action; use DELETE /api/v1/containers/{id}?confirm=true to remove a container",
+        ));
+    }
     let value = agent_call(
         &state,
         "containers.action",

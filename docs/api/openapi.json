@@ -1261,6 +1261,101 @@
         "x-required-permission": "containers:read"
       }
     },
+    "/api/v1/containers/daemon-config": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get managed Docker daemon.json summary",
+        "x-required-permission": "containers:read"
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Apply safe Docker daemon.json options with backup/restart/rollback (confirm=true)",
+        "x-required-permission": "containers:manage"
+      }
+    },
+    "/api/v1/containers/registries/login": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Login to container registry (password via stdin, audited)",
+        "x-required-permission": "containers:manage"
+      }
+    },
+    "/api/v1/containers/registries/logout": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Logout from container registry",
+        "x-required-permission": "containers:manage"
+      }
+    },
     "/api/v1/containers/status": {
       "get": {
         "responses": {
@@ -1280,6 +1375,51 @@
           }
         ],
         "summary": "Container backend status",
+        "x-required-permission": "containers:read"
+      }
+    },
+    "/api/v1/containers/{id}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Remove container (confirm=true, optional force)",
+        "x-required-permission": "containers:manage"
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Container detail (sanitized inspect)",
         "x-required-permission": "containers:read"
       }
     },
@@ -1308,6 +1448,31 @@
         "x-required-permission": "containers:manage"
       }
     },
+    "/api/v1/containers/{id}/exec": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create container exec terminal session (containers:manage + terminal:use)",
+        "x-required-permission": "containers:manage"
+      }
+    },
     "/api/v1/containers/{id}/logs": {
       "get": {
         "responses": {
@@ -1328,6 +1493,28 @@
         ],
         "summary": "Container logs tail",
         "x-required-permission": "logs:read"
+      }
+    },
+    "/api/v1/containers/{id}/stats": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Container stats snapshot",
+        "x-required-permission": "containers:read"
       }
     },
     "/api/v1/database-instances": {
@@ -2777,6 +2964,81 @@
         "x-required-permission": "containers:read"
       }
     },
+    "/api/v1/images/prune": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Prune dangling images (confirm=true)",
+        "x-required-permission": "containers:manage"
+      }
+    },
+    "/api/v1/images/pull": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Pull container image via Job",
+        "x-required-permission": "containers:manage"
+      }
+    },
+    "/api/v1/images/{*image}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Remove image (confirm=true, optional force)",
+        "x-required-permission": "containers:manage"
+      }
+    },
     "/api/v1/jobs": {
       "get": {
         "responses": {
@@ -2863,6 +3125,76 @@
         ],
         "summary": "Get job logs",
         "x-required-permission": "authenticated"
+      }
+    },
+    "/api/v1/networks": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List Docker networks",
+        "x-required-permission": "containers:read"
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create Docker network",
+        "x-required-permission": "containers:manage"
+      }
+    },
+    "/api/v1/networks/{id}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Remove Docker network (confirm=true)",
+        "x-required-permission": "containers:manage"
       }
     },
     "/api/v1/plugins": {
@@ -3569,6 +3901,76 @@
         ],
         "summary": "Reset user password",
         "x-required-permission": "users:manage"
+      }
+    },
+    "/api/v1/volumes": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List Docker volumes",
+        "x-required-permission": "containers:read"
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create Docker volume",
+        "x-required-permission": "containers:manage"
+      }
+    },
+    "/api/v1/volumes/{name}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Remove Docker volume (confirm=true)",
+        "x-required-permission": "containers:manage"
       }
     },
     "/api/v1/ws/terminal/{session_id}": {

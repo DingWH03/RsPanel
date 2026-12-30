@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { api } from '../api/client';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import '@xterm/xterm/css/xterm.css';
+import { api, basePath } from '../api/client';
 import { useApp } from '../app/context';
 import { Card, Empty, ErrorBox, PageHeader, Table } from '../components/ui';
 import { InstallComponentButton } from '../components/InstallComponentButton';
@@ -462,34 +465,166 @@ export function DatabasesPage() {
 }
 
 interface ContainerStatus { host_id: string; installed: boolean; running: boolean; version?: string | null; compose_available: boolean; message?: string | null }
-interface ContainerSummary { id: string; name: string; image: string; state: string; status: string }
-interface ImageSummary { id: string; repository: string; tag: string; size: string }
+interface ContainerSummary { id: string; name: string; image: string; state: string; status: string; ports?: string }
+interface ContainerStats {
+  id: string; name: string; cpu_percent: string; memory_usage: string; memory_percent: string;
+  network_io: string; block_io: string; pids: string;
+}
+interface ImageSummary { id: string; repository: string; tag: string; size: string; created: string }
+interface NetworkItem { id: string; name: string; driver: string; scope: string; builtin: boolean }
+interface VolumeItem { name: string; driver: string; scope: string }
+interface DaemonConfigState {
+  present: boolean; docker_installed: boolean;
+  config: { 'registry-mirrors'?: string[]; 'log-driver'?: string; 'log-opts'?: Record<string, string>; 'live-restore'?: boolean };
+}
+
+function ContainerExecPanel({ containerId, onClose }: { containerId: string; onClose: () => void }) {
+  const { t } = useApp();
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const termRef = useRef<Terminal | null>(null);
+  const fitRef = useRef<FitAddon | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const sessionRef = useRef<string | null>(null);
+  const [status, setStatus] = useState('connecting');
+  const [error, setError] = useState<unknown>(null);
+
+  useEffect(() => {
+    let disposed = false;
+    const term = new Terminal({
+      cursorBlink: true, fontSize: 13,
+      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+      theme: { background: '#0f172a', foreground: '#e2e8f0' },
+    });
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    if (boxRef.current) {
+      term.open(boxRef.current);
+      fit.fit();
+    }
+    termRef.current = term;
+    fitRef.current = fit;
+    const onResize = () => {
+      try { fit.fit(); } catch { /* ignore */ }
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
+      }
+    };
+    window.addEventListener('resize', onResize);
+    async function connect() {
+      try {
+        const session = await api<{ session_id: string; ws_url: string }>(
+          `/containers/${encodeURIComponent(containerId)}/exec`,
+          { method: 'POST', body: JSON.stringify({ shell: '/bin/sh', cols: term.cols || 120, rows: term.rows || 32 }) },
+        );
+        if (disposed) return;
+        sessionRef.current = session.session_id;
+        const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const ws = new WebSocket(`${proto}//${location.host}${basePath}${session.ws_url}`);
+        ws.binaryType = 'arraybuffer';
+        wsRef.current = ws;
+        ws.onopen = () => {
+          setStatus('connected');
+          ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
+        };
+        ws.onmessage = (ev) => {
+          if (ev.data instanceof ArrayBuffer) term.write(new Uint8Array(ev.data));
+          else if (typeof ev.data === 'string') {
+            try {
+              const msg = JSON.parse(ev.data);
+              if (msg.type === 'exit') {
+                term.writeln(`\r\n[exit: ${msg.reason || 'closed'}]`);
+                setStatus('disconnected');
+              }
+            } catch { /* ignore */ }
+          }
+        };
+        ws.onclose = () => setStatus('disconnected');
+        ws.onerror = () => { setError(new Error('WebSocket connection error')); setStatus('disconnected'); };
+        term.onData((data) => {
+          if (ws.readyState === WebSocket.OPEN) ws.send(new TextEncoder().encode(data));
+        });
+      } catch (err) { setError(err); setStatus('error'); }
+    }
+    void connect();
+    return () => {
+      disposed = true;
+      window.removeEventListener('resize', onResize);
+      wsRef.current?.close();
+      if (sessionRef.current) void api(`/terminal/sessions/${sessionRef.current}`, { method: 'DELETE' }).catch(() => undefined);
+      term.dispose();
+    };
+  }, [containerId]);
+
+  return (
+    <Card title={`${t('containers.exec')} · ${containerId}`} actions={
+      <div className="inline-form">
+        <span className="muted">{status}</span>
+        <button className="btn btn-sm" onClick={onClose}>{t('common.cancel')}</button>
+      </div>
+    }>
+      <ErrorBox error={error} />
+      <div className="terminal-wrap"><div ref={boxRef} className="terminal-box" /></div>
+    </Card>
+  );
+}
 
 export function ContainersPage() {
   const { t } = useApp();
   const [status, setStatus] = useState<ContainerStatus | null>(null);
   const [items, setItems] = useState<ContainerSummary[]>([]);
   const [images, setImages] = useState<ImageSummary[]>([]);
+  const [networks, setNetworks] = useState<NetworkItem[]>([]);
+  const [volumes, setVolumes] = useState<VolumeItem[]>([]);
   const [error, setError] = useState<unknown>(null);
   const [message, setMessage] = useState('');
+  const [stats, setStats] = useState<ContainerStats | null>(null);
+  const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
+  const [pullImage, setPullImage] = useState('');
+  const [networkName, setNetworkName] = useState('');
+  const [networkDriver, setNetworkDriver] = useState('bridge');
+  const [volumeName, setVolumeName] = useState('');
+  const [execTarget, setExecTarget] = useState<string | null>(null);
+  const [daemon, setDaemon] = useState<DaemonConfigState | null>(null);
+  const [daemonForm, setDaemonForm] = useState({ mirrors: '', log_max_size: '', log_max_file: '', live_restore: false, confirm: false });
+  const [registryForm, setRegistryForm] = useState({ registry: '', username: '', password: '' });
 
   const load = useCallback(async () => {
     try {
       const st = await api<ContainerStatus>('/containers/status');
       setStatus(st);
       if (st.installed && st.running) {
-        const list = await api<{ items: ContainerSummary[]; message?: string }>('/containers');
-        setItems(list.items);
+        const [list, imgs, nets, vols] = await Promise.all([
+          api<{ items: ContainerSummary[]; message?: string }>('/containers'),
+          api<{ items: ImageSummary[]; message?: string }>('/images'),
+          api<{ items: NetworkItem[]; message?: string }>('/networks'),
+          api<{ items: VolumeItem[]; message?: string }>('/volumes'),
+        ]);
+        setItems(list.items || []);
+        setImages(imgs.items || []);
+        setNetworks(nets.items || []);
+        setVolumes(vols.items || []);
       } else {
-        setItems([]);
+        setItems([]); setImages([]); setNetworks([]); setVolumes([]);
       }
+      try {
+        const dc = await api<DaemonConfigState>('/containers/daemon-config');
+        setDaemon(dc);
+        setDaemonForm({
+          mirrors: (dc.config['registry-mirrors'] || []).join(', '),
+          log_max_size: dc.config['log-opts']?.['max-size'] || '',
+          log_max_file: dc.config['log-opts']?.['max-file'] || '',
+          live_restore: Boolean(dc.config['live-restore']),
+          confirm: false,
+        });
+      } catch { setDaemon(null); }
       setError(null);
     } catch (err) { setError(err); }
   }, []);
   const loadImages = useCallback(async () => {
     try {
       const res = await api<{ items: ImageSummary[] }>('/images');
-      setImages(res.items);
+      setImages(res.items || []);
     } catch (err) { setError(err); }
   }, []);
   useEffect(() => { void load(); }, [load]);
@@ -499,15 +634,159 @@ export function ContainersPage() {
     try {
       await api(`/containers/${id}/actions`, { method: 'POST', body: JSON.stringify({ action: act }) });
       setMessage(`${act} ✓`);
-      void load();
+      await load();
+    } catch (err) { setError(err); }
+  }
+
+  async function removeContainer(c: ContainerSummary) {
+    if (!window.confirm(`${t('containers.removeConfirm')} ${c.name || c.id}?`)) return;
+    setError(null); setMessage('');
+    try {
+      await api(`/containers/${encodeURIComponent(c.id)}?confirm=true`, { method: 'DELETE' });
+      setMessage(`${c.name || c.id} ${t('containers.removed')}`);
+      await load();
+    } catch (err) { setError(err); }
+  }
+
+  async function showStats(id: string) {
+    setError(null);
+    try { setStats(await api<ContainerStats>(`/containers/${encodeURIComponent(id)}/stats`)); }
+    catch (err) { setError(err); }
+  }
+
+  async function showDetail(id: string) {
+    setError(null);
+    try { setDetail(await api<Record<string, unknown>>(`/containers/${encodeURIComponent(id)}`)); }
+    catch (err) { setError(err); }
+  }
+
+  async function waitJob(jobId: string, label: string) {
+    setMessage(`${label}: ${jobId.slice(0, 8)}`);
+    for (let i = 0; i < 180; i++) {
+      await new Promise((resolve) => window.setTimeout(resolve, 1000));
+      try {
+        const job = await api<{ status: string; message?: string | null }>(`/jobs/${jobId}`);
+        if (['succeeded', 'failed', 'cancelled'].includes(job.status)) {
+          setMessage(`${label}: ${job.status}${job.message ? ` · ${job.message}` : ''}`);
+          break;
+        }
+      } catch (err) { setError(err); break; }
+    }
+    await load();
+  }
+
+  async function pull(e: FormEvent) {
+    e.preventDefault();
+    setError(null); setMessage('');
+    try {
+      const job = await api<{ id: string }>('/images/pull', { method: 'POST', body: JSON.stringify({ image: pullImage.trim() }) });
+      setPullImage('');
+      void waitJob(job.id, t('containers.pullImage'));
+    } catch (err) { setError(err); }
+  }
+
+  async function removeImage(i: ImageSummary) {
+    const ref = i.repository === '<none>' ? i.id : `${i.repository}:${i.tag}`;
+    if (!window.confirm(`${t('containers.removeImageConfirm')} ${ref}?`)) return;
+    setError(null); setMessage('');
+    try {
+      await api(`/images/${encodeURIComponent(ref)}?confirm=true`, { method: 'DELETE' });
+      setMessage(`${ref} ${t('containers.removed')}`);
+      await loadImages();
+    } catch (err) { setError(err); }
+  }
+
+  async function pruneImages() {
+    if (!window.confirm(t('containers.pruneConfirm'))) return;
+    setError(null); setMessage('');
+    try {
+      const res = await api<{ output: string }>('/images/prune', { method: 'POST', body: JSON.stringify({ confirm: true }) });
+      setMessage(`${t('containers.pruned')}: ${res.output || 'ok'}`);
+      await loadImages();
+    } catch (err) { setError(err); }
+  }
+
+  async function createNetwork(e: FormEvent) {
+    e.preventDefault();
+    setError(null); setMessage('');
+    try {
+      await api('/networks', { method: 'POST', body: JSON.stringify({ name: networkName.trim(), driver: networkDriver }) });
+      setNetworkName('');
+      setMessage(`${t('containers.networkCreated')}: ${networkName}`);
+      await load();
+    } catch (err) { setError(err); }
+  }
+
+  async function removeNetwork(n: NetworkItem) {
+    if (!window.confirm(`${t('containers.removeNetworkConfirm')} ${n.name}?`)) return;
+    setError(null); setMessage('');
+    try {
+      await api(`/networks/${encodeURIComponent(n.id)}?confirm=true`, { method: 'DELETE' });
+      await load();
+    } catch (err) { setError(err); }
+  }
+
+  async function createVolume(e: FormEvent) {
+    e.preventDefault();
+    setError(null); setMessage('');
+    try {
+      await api('/volumes', { method: 'POST', body: JSON.stringify({ name: volumeName.trim() }) });
+      setMessage(`${t('containers.volumeCreated')}: ${volumeName}`);
+      setVolumeName('');
+      await load();
+    } catch (err) { setError(err); }
+  }
+
+  async function removeVolume(v: VolumeItem) {
+    if (!window.confirm(`${t('containers.removeVolumeConfirm')} ${v.name}?`)) return;
+    setError(null); setMessage('');
+    try {
+      await api(`/volumes/${encodeURIComponent(v.name)}?confirm=true`, { method: 'DELETE' });
+      await load();
+    } catch (err) { setError(err); }
+  }
+
+  async function applyDaemon(e: FormEvent) {
+    e.preventDefault();
+    setError(null); setMessage('');
+    try {
+      const mirrors = daemonForm.mirrors.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+      const body: Record<string, unknown> = { confirm: daemonForm.confirm, registry_mirrors: mirrors };
+      if (daemonForm.log_max_size.trim()) body.log_max_size = daemonForm.log_max_size.trim();
+      if (daemonForm.log_max_file.trim()) body.log_max_file = Number(daemonForm.log_max_file);
+      body.live_restore = daemonForm.live_restore;
+      const res = await api<{ config: unknown }>('/containers/daemon-config', { method: 'POST', body: JSON.stringify(body) });
+      setMessage(`${t('containers.daemonApplied')}: ${JSON.stringify(res.config)}`);
+      await load();
+    } catch (err) { setError(err); }
+  }
+
+  async function registryLogin(e: FormEvent) {
+    e.preventDefault();
+    setError(null); setMessage('');
+    try {
+      await api('/containers/registries/login', {
+        method: 'POST',
+        body: JSON.stringify({ registry: registryForm.registry.trim(), username: registryForm.username.trim(), password: registryForm.password }),
+      });
+      setMessage(`${t('containers.registryLoggedIn')}: ${registryForm.registry}`);
+      setRegistryForm({ registry: registryForm.registry, username: '', password: '' });
+    } catch (err) { setError(err); }
+  }
+
+  async function registryLogout(registry: string) {
+    setError(null); setMessage('');
+    try {
+      await api('/containers/registries/logout', { method: 'POST', body: JSON.stringify({ registry }) });
+      setMessage(`${t('containers.registryLoggedOut')}: ${registry}`);
     } catch (err) { setError(err); }
   }
 
   return (
     <>
-      <PageHeader title={t('containers.title')} actions={<button className="btn" onClick={() => { void load(); void loadImages(); }}>{t('common.refresh')}</button>} />
+      <PageHeader title={t('containers.title')} actions={<button className="btn" onClick={() => void load()}>{t('common.refresh')}</button>} />
       <ErrorBox error={error} />
-      {message && <div className="alert alert-ok">{message}</div>}
+      {message && <div className="alert alert-info">{message}</div>}
       {status && (
         status.installed && status.running ? (
           <div className="alert alert-ok">
@@ -521,25 +800,111 @@ export function ContainersPage() {
         )
       )}
       <Card title="Containers">
-        <Table head={[t('common.name'), 'Image', t('common.status'), '']}>
+        <Table head={[t('common.name'), 'Image', t('common.status'), t('common.actions')]}>
           {items.length === 0 && <tr><td colSpan={4}><Empty /></td></tr>}
           {items.map((c) => (
             <tr key={c.id}>
-              <td>{c.name}</td><td className="mono">{c.image}</td><td>{c.state} ({c.status})</td>
+              <td>{c.name}<div className="muted small mono">{c.id}</div></td>
+              <td className="mono">{c.image}</td>
+              <td>{c.state} ({c.status})</td>
               <td className="row-actions">
                 <button className="btn btn-sm" onClick={() => void action(c.id, 'start')}>{t('containers.start')}</button>
                 <button className="btn btn-sm" onClick={() => void action(c.id, 'restart')}>{t('containers.restart')}</button>
                 <button className="btn btn-sm" onClick={() => void action(c.id, 'stop')}>{t('containers.stop')}</button>
+                <button className="btn btn-sm" onClick={() => void showStats(c.id)}>{t('containers.stats')}</button>
+                <button className="btn btn-sm" onClick={() => void showDetail(c.id)}>{t('common.detail')}</button>
+                <button className="btn btn-sm btn-primary" onClick={() => setExecTarget(c.id)}>{t('containers.exec')}</button>
+                <button className="btn btn-sm btn-danger" onClick={() => void removeContainer(c)}>{t('common.delete')}</button>
               </td>
             </tr>
           ))}
         </Table>
+        {stats && (
+          <div className="alert alert-info">
+            <strong>{t('containers.stats')}:</strong> {stats.name || stats.id} · CPU {stats.cpu_percent} · Mem {stats.memory_usage} ({stats.memory_percent}) · Net {stats.network_io} · Block {stats.block_io} · PIDs {stats.pids}
+            <button className="btn btn-sm" onClick={() => setStats(null)}>{t('common.cancel')}</button>
+          </div>
+        )}
+        {detail && (
+          <details open>
+            <summary>{t('common.detail')}</summary>
+            <pre className="log-view">{JSON.stringify(detail, null, 2)}</pre>
+          </details>
+        )}
       </Card>
+      {execTarget && <ContainerExecPanel containerId={execTarget} onClose={() => setExecTarget(null)} />}
       <Card title={t('containers.images')} actions={<button className="btn btn-sm" onClick={() => void loadImages()}>{t('common.refresh')}</button>}>
-        <Table head={['Repository', 'Tag', 'ID', 'Size']}>
-          {images.length === 0 && <tr><td colSpan={4}><Empty /></td></tr>}
-          {images.map((i) => <tr key={`${i.id}-${i.tag}`}><td>{i.repository}</td><td>{i.tag}</td><td className="mono">{i.id}</td><td>{i.size}</td></tr>)}
+        <form className="inline-form" onSubmit={pull}>
+          <input placeholder="nginx:1.25-alpine" value={pullImage} onChange={(e) => setPullImage(e.target.value)} required />
+          <button className="btn btn-primary btn-sm">{t('containers.pullImage')}</button>
+          <button type="button" className="btn btn-sm" onClick={() => void pruneImages()}>{t('containers.pruneImages')}</button>
+        </form>
+        <Table head={['Repository', 'Tag', 'ID', 'Size', '']}>
+          {images.length === 0 && <tr><td colSpan={5}><Empty /></td></tr>}
+          {images.map((i) => (
+            <tr key={`${i.id}-${i.tag}-${i.repository}`}>
+              <td>{i.repository}</td><td>{i.tag}</td><td className="mono">{i.id}</td><td>{i.size}</td>
+              <td><button className="btn btn-sm btn-danger" onClick={() => void removeImage(i)}>{t('common.delete')}</button></td>
+            </tr>
+          ))}
         </Table>
+      </Card>
+      <Card title={t('containers.networks')}>
+        <form className="inline-form" onSubmit={createNetwork}>
+          <input placeholder={t('common.name')} value={networkName} onChange={(e) => setNetworkName(e.target.value)} required />
+          <select value={networkDriver} onChange={(e) => setNetworkDriver(e.target.value)}>
+            <option value="bridge">bridge</option><option value="overlay">overlay</option>
+            <option value="macvlan">macvlan</option><option value="ipvlan">ipvlan</option>
+          </select>
+          <button className="btn btn-primary btn-sm">{t('containers.createNetwork')}</button>
+        </form>
+        <Table head={[t('common.name'), 'Driver', 'Scope', '']}>
+          {networks.length === 0 && <tr><td colSpan={4}><Empty /></td></tr>}
+          {networks.map((n) => (
+            <tr key={n.id}>
+              <td>{n.name}{n.builtin && <span className="badge">builtin</span>}</td><td>{n.driver}</td><td>{n.scope}</td>
+              <td>{!n.builtin && <button className="btn btn-sm btn-danger" onClick={() => void removeNetwork(n)}>{t('common.delete')}</button>}</td>
+            </tr>
+          ))}
+        </Table>
+      </Card>
+      <Card title={t('containers.volumes')}>
+        <form className="inline-form" onSubmit={createVolume}>
+          <input placeholder={t('common.name')} value={volumeName} onChange={(e) => setVolumeName(e.target.value)} required />
+          <button className="btn btn-primary btn-sm">{t('containers.createVolume')}</button>
+        </form>
+        <Table head={[t('common.name'), 'Driver', 'Scope', '']}>
+          {volumes.length === 0 && <tr><td colSpan={4}><Empty /></td></tr>}
+          {volumes.map((v) => (
+            <tr key={v.name}>
+              <td>{v.name}</td><td>{v.driver}</td><td>{v.scope}</td>
+              <td><button className="btn btn-sm btn-danger" onClick={() => void removeVolume(v)}>{t('common.delete')}</button></td>
+            </tr>
+          ))}
+        </Table>
+      </Card>
+      <Card title={t('containers.daemonConfig')}>
+        {daemon && <div className="muted small">{t('containers.daemonConfigHint')}</div>}
+        <form className="form-grid" onSubmit={applyDaemon}>
+          <label>{t('containers.registryMirrors')}<input placeholder="https://mirror.example.com" value={daemonForm.mirrors} onChange={(e) => setDaemonForm({ ...daemonForm, mirrors: e.target.value })} /></label>
+          <label>{t('containers.logMaxSize')}<input placeholder="10m" value={daemonForm.log_max_size} onChange={(e) => setDaemonForm({ ...daemonForm, log_max_size: e.target.value })} /></label>
+          <label>{t('containers.logMaxFile')}<input type="number" min={1} max={100} value={daemonForm.log_max_file} onChange={(e) => setDaemonForm({ ...daemonForm, log_max_file: e.target.value })} /></label>
+          <label className="checkbox"><input type="checkbox" checked={daemonForm.live_restore} onChange={(e) => setDaemonForm({ ...daemonForm, live_restore: e.target.checked })} /> live-restore</label>
+          <label className="checkbox"><input type="checkbox" checked={daemonForm.confirm} onChange={(e) => setDaemonForm({ ...daemonForm, confirm: e.target.checked })} /> {t('containers.confirmRestartDocker')}</label>
+          <div><button className="btn btn-primary">{t('containers.applyDaemonConfig')}</button></div>
+        </form>
+      </Card>
+      <Card title={t('containers.registryLogin')}>
+        <form className="form-grid" onSubmit={registryLogin}>
+          <label>{t('containers.registry')}<input placeholder="registry.example.com" value={registryForm.registry} onChange={(e) => setRegistryForm({ ...registryForm, registry: e.target.value })} required /></label>
+          <label>{t('databases.username')}<input value={registryForm.username} onChange={(e) => setRegistryForm({ ...registryForm, username: e.target.value })} required /></label>
+          <label>{t('databases.adminPassword')}<input type="password" autoComplete="new-password" value={registryForm.password} onChange={(e) => setRegistryForm({ ...registryForm, password: e.target.value })} required /></label>
+          <div><button className="btn btn-primary">{t('containers.login')}</button></div>
+        </form>
+        <div className="inline-form">
+          <input placeholder={t('containers.registry')} value={registryForm.registry} onChange={(e) => setRegistryForm({ ...registryForm, registry: e.target.value })} />
+          <button className="btn btn-sm" onClick={() => void registryLogout(registryForm.registry.trim())} disabled={!registryForm.registry.trim()}>{t('containers.logout')}</button>
+        </div>
       </Card>
     </>
   );

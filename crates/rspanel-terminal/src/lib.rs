@@ -240,6 +240,64 @@ impl Terminal {
         })
     }
 
+    pub fn spawn_docker_exec(
+        container_id: &str,
+        shell: &str,
+        cols: u16,
+        rows: u16,
+    ) -> Result<Self, TerminalError> {
+        if !rspanel_proto::container_contract::valid_container_ref(container_id) {
+            return Err(TerminalError::Invalid("invalid container id/name".into()));
+        }
+        let shell = match shell.trim() {
+            "" | "sh" | "/bin/sh" => "sh",
+            "bash" | "/bin/bash" => "bash",
+            other => {
+                return Err(TerminalError::Invalid(format!(
+                    "unsupported container shell: {other}"
+                )));
+            }
+        };
+        let pty_system = native_pty_system();
+        let pair = pty_system
+            .openpty(PtySize {
+                rows: rows.clamp(2, 500),
+                cols: cols.clamp(10, 500),
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .map_err(|e| TerminalError::Pty(e.to_string()))?;
+        let mut cmd = CommandBuilder::new("docker");
+        cmd.args(["exec", "-it", container_id, shell]);
+        cmd.env_clear();
+        cmd.env("TERM", "xterm-256color");
+        cmd.env(
+            "PATH",
+            "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        );
+        let child = pair
+            .slave
+            .spawn_command(cmd)
+            .map_err(|e| TerminalError::Pty(format!("failed to start docker exec: {e}")))?;
+        drop(pair.slave);
+        let reader = pair
+            .master
+            .try_clone_reader()
+            .map_err(|e| TerminalError::Pty(e.to_string()))?;
+        let writer = pair
+            .master
+            .take_writer()
+            .map_err(|e| TerminalError::Pty(e.to_string()))?;
+        let killer = child.clone_killer();
+        Ok(Self {
+            master: pair.master,
+            writer,
+            killer,
+            reader: Some(reader),
+            child,
+        })
+    }
+
     pub fn take_reader(&mut self) -> Option<Box<dyn Read + Send>> {
         self.reader.take()
     }
@@ -285,6 +343,13 @@ mod tests {
         t.resize(100, 30).unwrap();
         let _ = t.take_reader();
         t.kill();
+    }
+
+    #[test]
+    fn validates_docker_exec_arguments() {
+        assert!(Terminal::spawn_docker_exec("bad id;rm", "sh", 80, 24).is_err());
+        assert!(Terminal::spawn_docker_exec("-evil", "sh", 80, 24).is_err());
+        assert!(Terminal::spawn_docker_exec("abc", "/bin/zsh", 80, 24).is_err());
     }
 
     #[test]

@@ -6,4 +6,5 @@ license.workspace = true
 
 [dependencies]
 portable-pty.workspace = true
+rspanel-proto.workspace = true
 thiserror.workspace = true

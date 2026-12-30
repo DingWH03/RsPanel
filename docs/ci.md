@@ -52,7 +52,7 @@
 ### 3.4 打包与发布
 - `packaging/build-deb.sh <arch>`（当 `build_deb` 为 true 且脚本存在）、`build-rpm.sh`、`build-pacman.sh`；产物输出到 `dist/`；CI 验证 `scripts/check-release-assets.sh dist`。
 - 构建矩阵：`x86_64`（`ubuntu-24.04`）、`aarch64`（`ubuntu-24.04-arm`）。
-- 安装冒烟（`scripts/smoke.sh`，`run_smoke=true` 且 `build_deb=true` 时在 build job 内执行）：安装 `.deb`，临时为 `rspanel-server` 添加 `RSPANEL_APPSTORE_ALLOW_LOCAL=1` systemd drop-in 并重启服务；通过真实 HTTP API 初始化管理员/登录、校验 health/readyz/Agent 概览/安全状态/容器/应用源列表、创建本地 Git 应用源同步/目录/安装（校验 secret 不泄漏）/卸载、自定义 Compose 安全拒绝/生命周期、ACME 请求校验与 Agent `sites.cert_issue` RPC、审计动作；失败使打包 job 失败。
+- 安装冒烟（`scripts/smoke.sh`，`run_smoke=true` 且 `build_deb=true` 时在 build job 内执行）：安装 `.deb`，临时为 `rspanel-server` 添加 `RSPANEL_APPSTORE_ALLOW_LOCAL=1` systemd drop-in 并重启服务；通过真实 HTTP API 初始化管理员/登录、校验 health/readyz/Agent 概览/安全状态/容器/daemon 配置摘要/网络卷列表/应用源列表、容器删除/镜像清理/拉取确认与参数校验、创建本地 Git 应用源同步/目录/安装（校验 secret 不泄漏）/卸载、自定义 Compose 安全拒绝/生命周期、ACME 请求校验与 Agent `sites.cert_issue` RPC、审计动作；失败使打包 job 失败。
 - `release.yml` 只在 `vMAJOR.MINOR.PATCH` tag 且位于 `master` 上运行；校验 `scripts/check-version.sh vX.Y.Z`；发布为 draft release，由维护者复核后发布；GPG 签名取决于 `GPG_PRIVATE_KEY` secret 是否存在（未配置时在 release notes/步骤摘要中明确说明）。
 
 ## 4. 权限、缓存与安全

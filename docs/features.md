@@ -66,6 +66,14 @@
 - [x] 容器列表与 start/stop/restart/pause/unpause/kill/remove Agent 能力，前端启停/重启
 - [x] 镜像列表 API 与页面
 - [x] 容器日志查询（`docker logs`，tail/timestamps/关键字）与日志中心 Tab
+- [x] 容器详情（脱敏 inspect：状态/重启次数/labels/mounts）与资源统计快照（CPU/内存/网络/块 IO/PIDs）
+- [x] 容器 exec 终端：`POST /api/v1/containers/{id}/exec`（`containers:manage` + `terminal:use`、CSRF、并发上限、审计、`host_id` 校验）→ Agent `terminal.open(container_id)` 经 `docker exec -it <id> sh|bash` PTY，复用终端 WS 桥接与关闭/超时回收；前端容器页内嵌 xterm exec 面板
+- [x] 容器删除（`DELETE /api/v1/containers/{id}` 强制 `confirm=true`、可选 `force`，容器引用/不存在结构化错误，审计）
+- [x] 镜像拉取 Job（`POST /api/v1/images/pull`，受控镜像引用校验、202 Job + SSE/审计，Job 结果脱敏截断输出）、镜像删除（`DELETE /api/v1/images/{image}` 需确认，被引用返回 409 conflict）、悬空镜像清理（`POST /api/v1/images/prune` 需确认）
+- [x] Docker 网络/卷管理：`GET/POST /api/v1/networks`、`DELETE /api/v1/networks/{id}?confirm=true`（内置 bridge/host/none 保护、使用中冲突 409）、`GET/POST /api/v1/volumes`、`DELETE /api/v1/volumes/{name}?confirm=true`（确认失败 400、使用中冲突 409）；Agent 全部为白名单参数
+- [x] Docker daemon 受控配置：`GET/POST /api/v1/containers/daemon-config` 仅管理 `registry-mirrors`（仅 https URL）/`json-file` 日志轮转 `max-size`/`max-file`/`live-restore`，读取时只返回受管字段（不暴露 `auths` 等敏感配置）；应用需 `confirm=true`，备份旧文件（0600、目录 0700）→ 保留原文件权限原子写入 → `systemctl restart docker` → 失败自动回滚并返回 `apply_failed_rolled_back`；审计
+- [x] 镜像仓库凭据：`POST /api/v1/containers/registries/login`（密码经 `--password-stdin` 传入，不经命令行/日志/审计/响应，需 CSRF，审计不含密码）与 `POST /api/v1/containers/registries/logout`；Agent 以受控 registry 主机名校验
+- [x] 共享纯契约模块 `rspanel-proto::container_contract`（容器/镜像/资源名/registry 校验）与 `database_contract`（引擎归一化/标识符/密码/授权校验）供 server 与 Agent 领域 crate 共用，避免双端规则漂移；前端容器页扩展为完整资源管理（stats/详情/exec/删除、镜像拉取删除清理、网络/卷创建删除、daemon 配置表单、registry 登录/退出、全部中英文案）
 - [x] 容器页面缺失 Docker 时一键安装引导
 
 ## 6. 应用商店与 Compose

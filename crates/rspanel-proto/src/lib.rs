@@ -1,5 +1,7 @@
 #![recursion_limit = "512"]
 //! Wire contracts shared by server, agent, gateway, CLI and frontend generation.
+pub mod container_contract;
+pub mod database_contract;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
@@ -1040,6 +1042,19 @@ pub fn openapi_document() -> Value {
             "/api/v1/hosts/{host_id}/components": {"get": op("Detect optional components (nginx/docker/fail2ban) and service state", "host:read")},
             "/api/v1/hosts/{host_id}/components/install": {"post": post("Install/enable whitelisted component (nginx/docker/fail2ban) as Job", "sites:manage|containers:manage|security:manage")},
             "/api/v1/containers/status": {"get": op("Container backend status", "containers:read")},
+            "/api/v1/containers/daemon-config": {"get": op("Get managed Docker daemon.json summary", "containers:read"), "post": post("Apply safe Docker daemon.json options with backup/restart/rollback (confirm=true)", "containers:manage")},
+            "/api/v1/containers/registries/login": {"post": post("Login to container registry (password via stdin, audited)", "containers:manage")},
+            "/api/v1/containers/registries/logout": {"post": post("Logout from container registry", "containers:manage")},
+            "/api/v1/containers/{id}": {"get": op("Container detail (sanitized inspect)", "containers:read"), "delete": post("Remove container (confirm=true, optional force)", "containers:manage")},
+            "/api/v1/containers/{id}/stats": {"get": op("Container stats snapshot", "containers:read")},
+            "/api/v1/containers/{id}/exec": {"post": post("Create container exec terminal session (containers:manage + terminal:use)", "containers:manage")},
+            "/api/v1/images/pull": {"post": post("Pull container image via Job", "containers:manage")},
+            "/api/v1/images/prune": {"post": post("Prune dangling images (confirm=true)", "containers:manage")},
+            "/api/v1/images/{*image}": {"delete": post("Remove image (confirm=true, optional force)", "containers:manage")},
+            "/api/v1/networks": {"get": op("List Docker networks", "containers:read"), "post": post("Create Docker network", "containers:manage")},
+            "/api/v1/networks/{id}": {"delete": post("Remove Docker network (confirm=true)", "containers:manage")},
+            "/api/v1/volumes": {"get": op("List Docker volumes", "containers:read"), "post": post("Create Docker volume", "containers:manage")},
+            "/api/v1/volumes/{name}": {"delete": post("Remove Docker volume (confirm=true)", "containers:manage")},
             "/api/v1/containers": {"get": op("List containers", "containers:read")},
             "/api/v1/containers/{id}/actions": {"post": post("Container start/stop/restart action", "containers:manage")},
             "/api/v1/containers/{id}/logs": {"get": op("Container logs tail", "logs:read")},

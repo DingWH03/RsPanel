@@ -162,6 +162,33 @@ async fn execute(state: &AppState, job: JobRow) {
         "app-stack.action" => crate::appstacks::execute_action_job(state, &job).await,
         "sites.cert_issue" => crate::acme::execute_cert_issue_job(state, &job).await,
         "databases.install" => crate::databases::execute_install_job(state, &job).await,
+        "containers.image.pull" => {
+            let image = job
+                .params
+                .get("image")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            state
+                .agent
+                .with_timeout(Duration::from_secs(900))
+                .call_with_meta(
+                    "containers.pull",
+                    json!({"image": image}),
+                    Some(&job.id),
+                    job.operation_id.as_deref(),
+                    job.fencing_token.as_deref(),
+                )
+                .await
+                .map(|v| {
+                    json!({
+                        "image": image,
+                        "message": format!("image pulled: {image}"),
+                        "output": v.get("output").and_then(Value::as_str).map(|s| s.chars().take(500).collect::<String>())
+                    })
+                })
+                .map_err(|e| json!({"code": e.code(), "message": e.to_string()}))
+        }
         "components.install" => state
             .agent
             .with_timeout(Duration::from_secs(900))

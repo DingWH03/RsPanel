@@ -1841,6 +1841,7 @@ name = "rspanel-terminal"
 version = "0.1.0"
 dependencies = [
  "portable-pty",
+ "rspanel-proto",
  "thiserror 2.0.27",
 ]
 
