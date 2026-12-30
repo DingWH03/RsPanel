@@ -260,6 +260,28 @@
         "x-required-permission": "audit:read"
       }
     },
+    "/api/v1/audit-logs/export": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Export filtered audit logs as CSV or NDJSON (max 100000 rows / 100 MiB)",
+        "x-required-permission": "audit:read"
+      }
+    },
     "/api/v1/auth/csrf": {
       "get": {
         "responses": {
@@ -1196,6 +1218,28 @@
         ],
         "summary": "Get job",
         "x-required-permission": "authenticated"
+      }
+    },
+    "/api/v1/jobs/{id}/cancel": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Request job cancellation",
+        "x-required-permission": "authenticated (creator or host:manage)"
       }
     },
     "/api/v1/jobs/{id}/logs": {

@@ -17,7 +17,7 @@
 | M3 容器与应用商店 | Docker 管理、Compose stack、应用模板与目录、内置模板、前端页面 | in-progress（Docker 探测/列表/启停与模板预览已实现；Compose/Stack 部署与镜像管理动作待完成） |
 | M4 网站/数据库/安全 | Nginx/OpenResty 站点与 ACME、数据库引擎管理、防火墙/SSH 加固/fail2ban/基线、前端页面 | in-progress（站点 apply、引擎探测/连通性测试、安全只读概览已实现；ACME、数据库纳管、安全变更与 SSH 确认回滚待完成） |
 | M5 告警/插件/打包 | 告警规则与 SMTP/Webhook、审计导出/保留、WASM 插件宿主 MVP、deb/rpm/pacman 与 systemd 打包、release 草稿流程 | in-progress（告警 CRUD、插件清单/权限/UI ticket、三格式打包脚本与 systemd、后台 SQL 保留清理已实现；告警评估发送、WASM 运行时、审计导出/API、rpm/pacman 运行时实测待完成） |
-| N1 当前迭代（v0.1 功能补齐一） | Job 调度器收尾、审计导出、面板设置与运维、系统工具箱 | in-progress（ISSUE-033 日志/归档/access_events 已完成并移入 features；剩余 ISSUE-007/019/034/035） |
+| N1 当前迭代（v0.1 功能补齐一） | Job 调度器收尾、审计导出、面板设置与运维、系统工具箱 | in-progress（ISSUE-033 日志/归档/access_events 已完成；ISSUE-019 导出/清理已实现待验收；ISSUE-007 核心完成待收尾；剩余 ISSUE-034/035） |
 | N2 安全与可观测性增强 | 认证安全收尾、日志/连接监视增强、指标历史、告警评估通知、防火墙/SSH/fail2ban | todo |
 | N3 业务模块完整化 | 终端/文件收尾、站点与 ACME 证书、数据库纳管、容器资源与 Compose/应用商店 | todo |
 | N4 插件、发布与硬化 | WASM 插件宿主、跨发行版/架构打包矩阵、发布工具链、安全审查/E2E/性能/发布 | todo |
@@ -26,6 +26,31 @@
 | M8 多机运营（v0.3） | 主机组与批量操作、主机范围 RBAC/Token/插件授权、多机监控聚合与告警主机选择器、容量/安全硬化 | todo |
 
 依赖关系：M1 →（M2、M3、M4 可部分并行）→ M5 → N1 → N2 → N3 → N4 → M6 → M7 → M8。N1 聚焦日志/运营基础（已完成日志/归档），N2 补齐安全/可观测性基础，N3 补齐业务模块闭环，N4 完成插件/打包/安全硬化与发布；M5 插件/打包可与 N2/N3 并行准备。多机 M7/M8 在 v0.1 稳定后启动（与 v0.2 计划任务/备份等可并行，详见 [multi-host.md](multi-host.md) §1）。
+
+
+### 1.1 对标 1Panel 的功能分解总览
+
+> 约定：大功能对齐 1Panel 的成熟产品功能域，每个大功能拆成可独立验收的小特性；已实现项在 [features.md](features.md) 逐项列出，未实现项按下方任务编号在 N1–N4 迭代中逐项实现并验收。
+
+| 大功能（1Panel 对标） | 已实现小特性 | 未实现小特性 → 任务 / 迭代 |
+|----------------------|--------------|------------------------------|
+| 面板总览与主机监控 | 仪表盘静态信息、`/proc` 实时指标、短时内存历史、主机/健康 API、进程列表/结束确认、systemd 服务操作/日志 | 指标持久化 rollup/降采样/保留、SSE 实时指标与历史曲线 → ISSUE-008（N2-3）；进程/服务分页与注入测试收尾 → ISSUE-009 |
+| 终端与文件 | PTY+UDS 帧+WS 桥接、xterm.js 页面、文件列表/读写/ETag/原子写/上传下载/mkdir/rename/remove/chmod、tar.gz 基础库、文件页面 | 终端超时/并发上限/Origin 校验/E2E → ISSUE-010（N3-1）；大文件流式上传下载/归档 UI/路径安全强化 → ISSUE-011（N3-1） |
+| 网站与反向代理/证书 | Nginx/OpenResty 探测/安装引导、站点静态/反代创建/列表/删除、`nginx -t`/reload、固定日志路径+logrotate、日志中心站点 Tab、证书入口 | 站点 PATCH/reapply、配置备份/版本/回滚/健康检查/漂移、扩展选项 → ISSUE-014（N3-2）；证书上传/解析/绑定、ACME HTTP-01 签发/续期/到期告警 → ISSUE-015（N3-2）；DNS-01/证书导出/WAF/重定向/缓存等 → v0.2+ |
+| 数据库 | 引擎能力探测、TCP 连通性测试、数据库页面 | 安装/纳管/启停/库/用户/授权/密码重置/凭据揭示审计/三发行版验证 → ISSUE-016（N3-3）；备份恢复/phpMyAdmin/pgAdmin/慢查询/远程纳管/Redis ACL → v0.2+ |
+| 容器与镜像 | Docker 探测/安装引导/默认日志轮转、容器列表/启停重启/Agent 动作/日志、镜像列表、容器页面 | 统计/exec/删除、镜像拉取/删除/清理、网络/卷、Docker 配置/镜像加速/registry 凭据 → ISSUE-012（N3-4）；Podman → v0.2+ |
+| 应用商店与 Compose | 内置模板预览目录、受管 Stack 占位列表、前端页面 | Compose Stack apply/up/down/logs、模板 manifest/变量 schema/渲染/部署/升级/卸载、内置 2–3 模板 → ISSUE-013（N3-4）；外部应用源/签名 → v0.2+ |
+| 安全与防火墙 | 防火墙/SSH/fail2ban 只读状态、安全基线检查、页面；登录/SSH 事件监视 | 防火墙规则 apply/回滚、SSH 加固+持久化确认回滚、fail2ban 管理、基线修复 → ISSUE-017（N2-5）；SSH 公钥/系统更新/SELinux/nftables → v0.2+ |
+| 用户/认证/RBAC | setup token、登录/登出/会话/CSRF、Argon2id、内置/自定义角色、用户 CRUD/禁用/重置密码、`reset-admin`、日志权限、登录事件 | TOTP+恢复码、API Token、登录限速/失败锁定、密码修改/个人资料、会话列表/撤销 → ISSUE-005（N2-1）；OIDC/Passkey/细粒度 ACL → v0.3+ |
+| 审计、日志中心与连接监视 | 审计查询/页面、审计 CSV/NDJSON 导出、SQL 保留清理、固定路径面板 JSON 日志、20MiB/每日轮转+gzip 归档、日志中心（面板/服务/站点/容器/登录与连接）、归档下载/清理、`access_events` 面板/SSH 事件、ctl 日志与审计 | 日志实时跟随（SSE/WS）、Compose Stack 日志、站点/面板日志清理联动、当前 SSH 活跃会话/断开与失败统计、筛选导出 → ISSUE-036（N2-2）；审计哈希链/转发/Prometheus → v0.3+ |
+| 告警与通知 | 规则/通道 CRUD、告警事件列表、告警页面、评估辅助库 | 后台评估（指标/事件/证书/离线）、持续窗口、冷却/恢复/去重、SSE 告警事件、SMTP/Webhook（HMAC/重试/SSRF）、测试发送、事件/投递页面 → ISSUE-018（N2-4）；更多通道/静默/分组 → v0.2+ |
+| 插件系统 | manifest/权限/签名策略库、UI ticket HMAC、插件列表/UI ticket API 与页面 | wasmtime WASM 宿主、安装/启停/升级/卸载、权限授权、KV/http/notify/capability 代理、UI iframe 桥、示例插件、插件页面 → ISSUE-020（N4-1）；插件 SDK/仓库/签名信任根 → v0.2+ |
+| 任务中心与实时事件 | 持久化 Job 调度器、队列领取/并发限制、取消 API、启动恢复 reconciling+对账、Job 日志/页面、job SSE 事件、SSE 主题/主机过滤+Last-Event-ID 重放+overflow | 每类任务并发策略配置、Idempotency-Key、Agent fencing 强校验/恢复边界测试、Job SSE 前端实时 Hook（当前列表轮询） → ISSUE-007 收尾（N1） |
+| 系统设置与运维 | 站点名/语言/保留策略设置、系统信息、组件状态/安装 API/页面、`doctor`/OpenAPI/版本/个人资料 | 安全入口、面板 HTTPS/绑定域名、可信代理、面板元数据库+配置最小备份导出/恢复、版本检查/升级引导 → ISSUE-034（N1）；时区/系统信息/磁盘、journald vacuum/Docker prune/更新检查与重启提示 → ISSUE-035（N1，P2） |
+| 打包、安装与升级 | deb/rpm/pacman 脚本、systemd/sysusers/tmpfiles、配置模板、日志目录、本机 Debian arm64 `.deb` 安装/升级与接口验收 | x86_64/arm64 打包矩阵、rpm/pacman 安装/升级/卸载冒烟、Agent-only 包 → ISSUE-021（N4-2）；校验和/签名/发布草稿/诊断 → ISSUE-022（N4-2）；安全审查/E2E 矩阵/性能/文档发布 → ISSUE-023–026（N4-3/4） |
+| 计划任务与备份（v0.2） | 5 段 cron 解析基础库（无用户页面） | Cron 调度器、备份策略/本地/S3/WebDAV、恢复/保留、面板定期备份 → [scheduler-backup.md](modules/scheduler-backup.md) / v0.2；面板最小备份导出由 ISSUE-034 先覆盖 |
+| 多机管理（v0.2/v0.3） | 无（单机 `local`） | Agent Gateway mTLS/PKI/主机注册审批、`host_id` 全链路、远程 Job 围栏对账/滚动升级、多机前端主机选择器 → ISSUE-027–030（M7）；主机组/批量/主机范围 RBAC/容量安全 → ISSUE-031–032（M8） |
+
 
 ## 2. 活跃任务
 
@@ -39,7 +64,7 @@
 | ISSUE-004 | Server↔Agent UDS 通信与能力框架 | P1 | review | server/agent | UDS 权限与 SO_PEERCRED 校验；JSON-RPC/SSE/文件流/WS 通道骨架；健康检查与能力发现；错误映射；契约测试 |
 | ISSUE-005 | 初始化、认证、会话、TOTP、RBAC、API Token | P1 | in-progress | users-rbac | setup token 全流程；登录/登出/限速/CSRF/会话；TOTP+恢复码；内置角色与权限矩阵；Token scope/撤销；审计与测试 |
 | ISSUE-006 | 前端壳、OpenAPI 生成与认证页面 | P1 | review | frontend/server | 路由/布局/主题/i18n；生成类型客户端；setup/login/个人设置/用户角色页面；SSE/Job hooks 基础；门禁通过 |
-| ISSUE-007 | 审计服务与通用 Job 调度器 | P1 | in-progress | server/audit | 审计记录/查询/脱敏；Job 状态机/并发限额/取消/恢复/日志截断；SSE 网关（主题权限过滤/心跳/重放/溢出）与测试 |
+| ISSUE-007 | 审计服务与通用 Job 调度器 | P1 | in-progress | server/audit | 已实现持久 Job 队列/调度器/取消 API/启动恢复 reconciling 对账/Job 日志/SSE 主题过滤+Last-Event-ID 重放+overflow；剩余每类任务并发策略、Idempotency-Key、Agent fencing 强校验与边界测试、前端 Job SSE Hook |
 
 ### M2 主机、终端与文件
 
@@ -71,7 +96,7 @@
 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
 |----|------|--------|------|------|----------|
 | ISSUE-018 | 告警规则评估与通知通道 | P1 | in-progress | audit-alerts | metric/event/cert_expiry/agent_offline 规则；冷却/恢复/去重；SMTP 与 Webhook（HMAC/重试/SSRF 防护）；测试发送；前端页面 |
-| ISSUE-019 | 审计导出与保留策略清理 | P1 | in-progress | audit-alerts | 背景 SQL 保留清理（audit/job/job_log/access_events）已实现；剩余审计筛选/导出 CSV/NDJSON、导出大小/权限/API 与测试 |
+| ISSUE-019 | 审计导出与保留策略清理 | P1 | review | audit-alerts | 背景 SQL 保留清理与 CSV/NDJSON 导出（过滤/上限/权限/审计动作）已实现；待补导出边界/权限测试与验收记录 |
 | ISSUE-020 | WASM 插件宿主 MVP 与示例插件 | P1 | in-progress | plugin-system | wasmtime Component 加载/manifest/权限/签名校验/KV/http/notify/capability 代理/限额；安装启停升级卸载；UI iframe 桥；示例插件端到端；前端页面 |
 | ISSUE-021 | 打包（deb/rpm/pacman）、systemd 与安装初始化 | P1 | in-progress | packaging | 三格式包构建（x86_64/arm64 矩阵）、sysusers/tmpfiles、服务单元、setup-token/初始化、升级/卸载冒烟；文档/用户手册安装章节 |
 | ISSUE-022 | 发布工具链与诊断命令 | P2 | in-progress | release/ctl | set-version/check-version、CHANGELOG/版本一致性检查、`rspanel-ctl doctor`、产物校验和与发布草稿流程 |

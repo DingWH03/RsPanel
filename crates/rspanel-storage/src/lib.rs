@@ -146,6 +146,18 @@ pub struct JobRow {
     pub created_at: i64,
     pub started_at: Option<i64>,
     pub finished_at: Option<i64>,
+    #[serde(default)]
+    pub params: serde_json::Value,
+    #[serde(default)]
+    pub operation_id: Option<String>,
+    #[serde(default)]
+    pub fencing_token: Option<String>,
+    #[serde(default)]
+    pub attempt: i64,
+    #[serde(default)]
+    pub cancel_requested_at: Option<i64>,
+    #[serde(default)]
+    pub lease_expires_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -683,51 +695,89 @@ impl Store {
             .execute(&self.pool).await?;
         Ok(())
     }
+    fn map_audit(r: &sqlx::any::AnyRow) -> Result<AuditRow> {
+        Ok(AuditRow {
+            id: r.try_get("id")?,
+            ts: r.try_get("ts")?,
+            host_id: r.try_get("host_id")?,
+            actor_type: r.try_get("actor_type")?,
+            actor_id: r.try_get("actor_id")?,
+            actor_name: r.try_get("actor_name")?,
+            action: r.try_get("action")?,
+            resource_type: r.try_get("resource_type")?,
+            resource_id: r.try_get("resource_id")?,
+            result: r.try_get("result")?,
+            error_code: r.try_get("error_code")?,
+            source_ip: r.try_get("source_ip")?,
+            request_id: r.try_get("request_id")?,
+            job_id: r.try_get("job_id")?,
+            detail: json_opt(r.try_get("detail_json")?),
+        })
+    }
+
     pub async fn list_audit(
         &self,
         limit: i64,
         host_id: Option<&str>,
         action: Option<&str>,
     ) -> Result<Vec<AuditRow>> {
-        let rows = if let Some(h) = host_id {
-            sqlx::query("SELECT * FROM audit_logs WHERE host_id = ? ORDER BY ts DESC LIMIT ?")
-                .bind(h)
-                .bind(limit)
-                .fetch_all(&self.pool)
-                .await?
-        } else if let Some(a) = action {
-            sqlx::query("SELECT * FROM audit_logs WHERE action = ? ORDER BY ts DESC LIMIT ?")
-                .bind(a)
-                .bind(limit)
-                .fetch_all(&self.pool)
-                .await?
-        } else {
-            sqlx::query("SELECT * FROM audit_logs ORDER BY ts DESC LIMIT ?")
-                .bind(limit)
-                .fetch_all(&self.pool)
-                .await?
-        };
-        rows.iter()
-            .map(|r| {
-                Ok(AuditRow {
-                    id: r.try_get("id")?,
-                    ts: r.try_get("ts")?,
-                    host_id: r.try_get("host_id")?,
-                    actor_type: r.try_get("actor_type")?,
-                    actor_id: r.try_get("actor_id")?,
-                    actor_name: r.try_get("actor_name")?,
-                    action: r.try_get("action")?,
-                    resource_type: r.try_get("resource_type")?,
-                    resource_id: r.try_get("resource_id")?,
-                    result: r.try_get("result")?,
-                    error_code: r.try_get("error_code")?,
-                    source_ip: r.try_get("source_ip")?,
-                    request_id: r.try_get("request_id")?,
-                    job_id: r.try_get("job_id")?,
-                    detail: json_opt(r.try_get("detail_json")?),
-                })
-            })
-            .collect()
+        self.list_audit_filtered(limit, host_id, action, None, None, None, None)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn list_audit_filtered(
+        &self,
+        limit: i64,
+        host_id: Option<&str>,
+        action: Option<&str>,
+        actor: Option<&str>,
+        result: Option<&str>,
+        from_ts: Option<i64>,
+        to_ts: Option<i64>,
+    ) -> Result<Vec<AuditRow>> {
+        let mut sql = String::from("SELECT * FROM audit_logs WHERE 1 = 1");
+        if host_id.is_some() {
+            sql.push_str(" AND host_id = ?");
+        }
+        if action.is_some() {
+            sql.push_str(" AND action = ?");
+        }
+        if actor.is_some() {
+            sql.push_str(" AND actor_name = ?");
+        }
+        if result.is_some() {
+            sql.push_str(" AND result = ?");
+        }
+        if from_ts.is_some() {
+            sql.push_str(" AND ts >= ?");
+        }
+        if to_ts.is_some() {
+            sql.push_str(" AND ts <= ?");
+        }
+        sql.push_str(" ORDER BY ts DESC LIMIT ?");
+        let mut q = sqlx::query(&sql);
+        if let Some(v) = host_id {
+            q = q.bind(v);
+        }
+        if let Some(v) = action {
+            q = q.bind(v);
+        }
+        if let Some(v) = actor {
+            q = q.bind(v);
+        }
+        if let Some(v) = result {
+            q = q.bind(v);
+        }
+        if let Some(v) = from_ts {
+            q = q.bind(v);
+        }
+        if let Some(v) = to_ts {
+            q = q.bind(v);
+        }
+        q = q.bind(limit);
+        let rows = q.fetch_all(&self.pool).await?;
+        rows.iter().map(Self::map_audit).collect()
     }
 
     // ---- access / monitoring events (panel login, SSH connections) ----
@@ -872,11 +922,51 @@ impl Store {
     }
 
     // ---- jobs ----
+    fn map_job(r: &sqlx::any::AnyRow) -> Result<JobRow> {
+        Ok(JobRow {
+            id: r.try_get("id")?,
+            host_id: r.try_get("host_id")?,
+            kind: r.try_get("kind")?,
+            target_type: r.try_get("target_type")?,
+            target_id: r.try_get("target_id")?,
+            status: r.try_get("status")?,
+            progress: r.try_get("progress")?,
+            message: r.try_get("message")?,
+            result_json: json_opt(r.try_get("result_json")?),
+            error_json: json_opt(r.try_get("error_json")?),
+            created_by: r.try_get("created_by")?,
+            created_at: r.try_get("created_at")?,
+            started_at: r.try_get("started_at")?,
+            finished_at: r.try_get("finished_at")?,
+            params: json_opt(r.try_get("params_json")?).unwrap_or(serde_json::Value::Null),
+            operation_id: r.try_get("operation_id")?,
+            fencing_token: r.try_get("fencing_token")?,
+            attempt: r.try_get::<i64, _>("attempt").unwrap_or(1),
+            cancel_requested_at: r.try_get("cancel_requested_at")?,
+            lease_expires_at: r.try_get("lease_expires_at")?,
+        })
+    }
+
     pub async fn create_job(&self, job: &JobRow) -> Result<()> {
-        sqlx::query("INSERT INTO jobs (id, host_id, kind, target_type, target_id, status, attempt, progress, message, params_json, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, '{}', ?, ?)")
-            .bind(&job.id).bind(&job.host_id).bind(&job.kind).bind(&job.target_type).bind(&job.target_id)
-            .bind(&job.status).bind(job.progress).bind(&job.message).bind(&job.created_by).bind(job.created_at)
-            .execute(&self.pool).await?;
+        sqlx::query("INSERT INTO jobs (id, host_id, kind, target_type, target_id, status, attempt, operation_id, fencing_token, progress, message, params_json, created_by, created_at, lease_expires_at, cancel_requested_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(&job.id)
+            .bind(&job.host_id)
+            .bind(&job.kind)
+            .bind(&job.target_type)
+            .bind(&job.target_id)
+            .bind(&job.status)
+            .bind(job.attempt.max(1))
+            .bind(&job.operation_id)
+            .bind(&job.fencing_token)
+            .bind(job.progress)
+            .bind(&job.message)
+            .bind(serde_json::to_string(&job.params).unwrap_or_else(|_| "{}".into()))
+            .bind(&job.created_by)
+            .bind(job.created_at)
+            .bind(job.lease_expires_at)
+            .bind(job.cancel_requested_at)
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
     pub async fn update_job(
@@ -908,25 +998,7 @@ impl Store {
             .bind(id)
             .fetch_optional(&self.pool)
             .await?;
-        match row {
-            None => Ok(None),
-            Some(r) => Ok(Some(JobRow {
-                id: r.try_get("id")?,
-                host_id: r.try_get("host_id")?,
-                kind: r.try_get("kind")?,
-                target_type: r.try_get("target_type")?,
-                target_id: r.try_get("target_id")?,
-                status: r.try_get("status")?,
-                progress: r.try_get("progress")?,
-                message: r.try_get("message")?,
-                result_json: json_opt(r.try_get("result_json")?),
-                error_json: json_opt(r.try_get("error_json")?),
-                created_by: r.try_get("created_by")?,
-                created_at: r.try_get("created_at")?,
-                started_at: r.try_get("started_at")?,
-                finished_at: r.try_get("finished_at")?,
-            })),
-        }
+        row.as_ref().map(Self::map_job).transpose()
     }
     pub async fn list_jobs(&self, limit: i64, host_id: Option<&str>) -> Result<Vec<JobRow>> {
         let rows = if let Some(h) = host_id {
@@ -941,27 +1013,89 @@ impl Store {
                 .fetch_all(&self.pool)
                 .await?
         };
-        rows.iter()
-            .map(|r| {
-                Ok(JobRow {
-                    id: r.try_get("id")?,
-                    host_id: r.try_get("host_id")?,
-                    kind: r.try_get("kind")?,
-                    target_type: r.try_get("target_type")?,
-                    target_id: r.try_get("target_id")?,
-                    status: r.try_get("status")?,
-                    progress: r.try_get("progress")?,
-                    message: r.try_get("message")?,
-                    result_json: json_opt(r.try_get("result_json")?),
-                    error_json: json_opt(r.try_get("error_json")?),
-                    created_by: r.try_get("created_by")?,
-                    created_at: r.try_get("created_at")?,
-                    started_at: r.try_get("started_at")?,
-                    finished_at: r.try_get("finished_at")?,
-                })
-            })
-            .collect()
+        rows.iter().map(Self::map_job).collect()
     }
+
+    /// Atomically claim the oldest queued job for execution.
+    pub async fn claim_next_job(&self, lease_ms: i64) -> Result<Option<JobRow>> {
+        for _ in 0..4 {
+            let row = sqlx::query(
+                "SELECT * FROM jobs WHERE status = 'queued' ORDER BY created_at ASC LIMIT 1",
+            )
+            .fetch_optional(&self.pool)
+            .await?;
+            let Some(row) = row else {
+                return Ok(None);
+            };
+            let job = Self::map_job(&row)?;
+            let now = now_ms();
+            let res = sqlx::query("UPDATE jobs SET status = 'running', started_at = COALESCE(started_at, ?), lease_expires_at = ?, attempt = attempt + 1, message = COALESCE(message, 'running') WHERE id = ? AND status = 'queued'")
+                .bind(now)
+                .bind(now + lease_ms.max(1000))
+                .bind(&job.id)
+                .execute(&self.pool)
+                .await?;
+            if res.rows_affected() == 1 {
+                return self.get_job(&job.id).await;
+            }
+        }
+        Ok(None)
+    }
+
+    /// Request cancellation: queued jobs become cancelled immediately; running ones
+    /// become cancelling and are finalized by the scheduler after the current step.
+    pub async fn request_job_cancel(&self, id: &str) -> Result<Option<JobRow>> {
+        let Some(job) = self.get_job(id).await? else {
+            return Ok(None);
+        };
+        if matches!(job.status.as_str(), "succeeded" | "failed" | "cancelled") {
+            return Ok(Some(job));
+        }
+        let now = now_ms();
+        if job.status == "queued" {
+            sqlx::query("UPDATE jobs SET status = 'cancelled', cancel_requested_at = ?, finished_at = ?, message = 'cancelled before start' WHERE id = ? AND status = 'queued'")
+                .bind(now)
+                .bind(now)
+                .bind(id)
+                .execute(&self.pool)
+                .await?;
+        } else if job.status == "running" || job.status == "cancelling" {
+            sqlx::query("UPDATE jobs SET status = 'cancelling', cancel_requested_at = ? WHERE id = ? AND status IN ('running', 'cancelling')")
+                .bind(now)
+                .bind(id)
+                .execute(&self.pool)
+                .await?;
+        } else {
+            // reconciling: remember cancellation; reconciliation finalizes it.
+            sqlx::query(
+                "UPDATE jobs SET cancel_requested_at = ? WHERE id = ? AND status = 'reconciling'",
+            )
+            .bind(now)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        }
+        self.get_job(id).await
+    }
+
+    /// On server startup, transition unfinished running/cancelling jobs to reconciling.
+    pub async fn mark_jobs_reconciling(&self) -> Result<u64> {
+        let res = sqlx::query("UPDATE jobs SET status = 'reconciling', lease_expires_at = NULL, message = 'reconciling after server restart' WHERE status IN ('running', 'cancelling')")
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected())
+    }
+
+    pub async fn list_reconciling_jobs(&self, limit: i64) -> Result<Vec<JobRow>> {
+        let rows = sqlx::query(
+            "SELECT * FROM jobs WHERE status = 'reconciling' ORDER BY created_at ASC LIMIT ?",
+        )
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter().map(Self::map_job).collect()
+    }
+
     pub async fn append_job_log(&self, job_id: &str, stream: &str, line: &str) -> Result<i64> {
         let row = sqlx::query("SELECT COALESCE(MAX(seq), 0) AS m FROM job_logs WHERE job_id = ?")
             .bind(job_id)
@@ -1288,6 +1422,12 @@ mod tests {
                 created_at: now,
                 started_at: None,
                 finished_at: None,
+                params: serde_json::json!({"unit": "nginx", "action": "restart"}),
+                operation_id: Some("op-test".into()),
+                fencing_token: Some("fence-test".into()),
+                attempt: 1,
+                cancel_requested_at: None,
+                lease_expires_at: None,
             })
             .await
             .unwrap();
@@ -1331,6 +1471,15 @@ mod tests {
                 .len(),
             0
         );
+        // Claim / cancel / recovery helpers
+        let claimed = store.claim_next_job(60_000).await.unwrap().unwrap();
+        assert_eq!(claimed.status, "running");
+        assert_eq!(claimed.params["unit"], "nginx");
+        let cancelling = store.request_job_cancel("j1").await.unwrap().unwrap();
+        assert_eq!(cancelling.status, "cancelling");
+        assert!(store.mark_jobs_reconciling().await.unwrap() >= 1);
+        let rec = store.list_reconciling_jobs(10).await.unwrap();
+        assert_eq!(rec[0].id, "j1");
         store
             .update_job("j1", "succeeded", Some(100), None, None, None)
             .await

@@ -23,6 +23,8 @@
 - 新增日志中心（`/logs`）与固定磁盘日志归档：面板 server/agent/ctl JSON 日志按大小/日期轮转并 gzip 压缩归档，支持面板日志、systemd 服务日志、站点固定路径日志、容器日志查询与归档下载；新增 `logs:read`/`logs:manage` 权限与审计。
 - 新增 SQL 设备/登录监视表 `access_events`：记录面板登录/登出/初始化/登录失败与 SSH 认证成功/失败事件（Agent 解析 journald、Server 批量去重写入），默认保留 90 天；后台任务分批清理审计/任务/连接事件等少量 SQL 日志，原始系统/站点/容器日志只落固定磁盘不进 SQL。
 - 受管站点写入独立访问/错误日志路径并由 Agent 维护 logrotate；`rspanel-ctl` 写入 ctl 日志与操作审计（不记录明文凭据）。
+- 完善任务中心与实时事件：新增持久化 Job 调度器（队列领取/并发限制/状态机）、Job 取消 API（`POST /api/v1/jobs/{id}/cancel`）、启动后 `reconciling` 恢复与 Agent `operations.status` 对账、Job SSE 事件（created/started/progress/log/finished）；SSE `/api/v1/events` 支持主题权限过滤、`host_id` 过滤、`Last-Event-ID` 重放与 `stream.overflow` 通知。
+- 新增审计日志导出 API `POST /api/v1/audit-logs/export`（CSV/NDJSON，支持 host/action/actor/result/时间/limit 过滤与大小上限），导出动作写审计；前端审计页增加导出按钮、任务中心增加取消按钮。
 
 ### Changed
 

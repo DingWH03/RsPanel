@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { api, qs } from '../api/client';
+import { api, qs, refreshCsrf } from '../api/client';
 import { useApp } from '../app/context';
 import { Card, Empty, ErrorBox, PageHeader, Table } from '../components/ui';
 import { formatTs } from '../lib/format';
@@ -33,6 +33,15 @@ export function JobsPage() {
     } catch (err) { setError(err); }
   }
 
+  async function cancel(job: Job) {
+    if (!window.confirm(t('jobs.cancelConfirm'))) return;
+    setError(null);
+    try {
+      await api(`/jobs/${job.id}/cancel`, { method: 'POST' });
+      void load();
+    } catch (err) { setError(err); }
+  }
+
   return (
     <>
       <PageHeader title={t('jobs.title')} actions={<button className="btn" onClick={() => void load()}>{t('common.refresh')}</button>} />
@@ -48,7 +57,14 @@ export function JobsPage() {
               <td>{j.progress ?? 0}%</td>
               <td>{j.host_id}</td>
               <td>{formatTs(j.created_at)}</td>
-              <td><button className="btn btn-sm" onClick={() => void open(j)}>{t('common.detail')}</button></td>
+              <td className="row-actions">
+                <button className="btn btn-sm" onClick={() => void open(j)}>{t('common.detail')}</button>
+                {['queued', 'running', 'reconciling', 'cancelling'].includes(j.status) && (
+                  <button className="btn btn-sm btn-danger" onClick={() => void cancel(j)} disabled={j.status === 'cancelling'}>
+                    {t('jobs.cancel')}
+                  </button>
+                )}
+              </td>
             </tr>
           ))}
         </Table>
@@ -86,12 +102,37 @@ export function AuditPage() {
   }, []);
   useEffect(() => { void load(); }, [load]);
 
+  async function exportAudit(format: 'csv' | 'ndjson') {
+    setError(null);
+    try {
+      const csrf = await refreshCsrf();
+      const resp = await fetch('/api/v1/audit-logs/export', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', 'X-Rspanel-CSRF': csrf },
+        body: JSON.stringify({ format, action: action || undefined, limit: 10000 }),
+      });
+      if (!resp.ok) throw new Error(`export failed: HTTP ${resp.status}`);
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `rspanel-audit-${Date.now()}.${format === 'csv' ? 'csv' : 'ndjson'}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err);
+    }
+  }
+
   return (
     <>
       <PageHeader title={t('audit.title')} actions={
         <div className="inline-form">
           <input placeholder={t('audit.action')} value={action} onChange={(e) => setAction(e.target.value)} />
           <button className="btn" onClick={() => void load(action)}>{t('common.search')}</button>
+          <button className="btn" onClick={() => void exportAudit('csv')}>{t('audit.exportCsv')}</button>
+          <button className="btn" onClick={() => void exportAudit('ndjson')}>{t('audit.exportNdjson')}</button>
         </div>
       } />
       <ErrorBox error={error} />

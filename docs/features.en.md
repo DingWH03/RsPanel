@@ -1,64 +1,115 @@
 # Implemented Features (English)
 
-This file records **implemented and locally verified** user-facing capabilities grouped by major feature. Unfinished items live only in [roadmap.md](roadmap.md).
+This file records **implemented and locally verified** user-facing capabilities. It is organized against **1Panel** feature domains: each major feature is broken into small independently acceptable capabilities; `[x]` means implemented and verified locally. Unimplemented small items are tracked only in [roadmap.md](roadmap.md) using the same feature domains and moved here after acceptance.
 
-> Status: **v0.1.0 unreleased (M1–M5 vertical-slice baseline)**. Verified locally on Debian 12 arm64; cross-distro/architecture matrices and E2E remain on the roadmap.
+> Status: **v0.1.0 unreleased**. Locally verified on Debian 12 arm64 via build, unit tests, API verification and `.deb` install; cross-distro/arch matrix, E2E and release remain on the roadmap.
 
-## v0.1.0 (unreleased)
+## 1. Dashboard & Host Monitoring (1Panel Dashboard/Monitoring)
+- [x] Dashboard: hostname, OS, kernel, arch, uptime, CPU model/count
+- [x] `/proc` live metrics: CPU usage, load 1/5/15m, memory/swap, disk usage, network interfaces/rates, process count
+- [x] Short in-agent metric history + metric range API; dashboard 5s refresh
+- [x] Host list/health/online-offline status (`/hosts`, `/hosts/local/health`, `/hosts/local/overview`)
+- [x] Process list (sort/filter/limit) and kill process (TERM/KILL, confirmation + audit)
+- [x] systemd service list and start/stop/restart/reload/enable/disable (Job + audit), service log tail
+- [x] Offline host error mapping (`503 host_offline` with `host_id`), `/healthz` and `/readyz`
 
-### Engineering & Core Contracts
-- Rust workspace with 19 crates and enforced dependency boundaries; core ID/time/permission/config loading (rejecting unknown fields) and config templates (v0.1.0)
-- Three-backend migration SQL (SQLite/PostgreSQL/MySQL) with SQLx `Any` storage; SQLite verified (v0.1.0)
-- OpenAPI 3.1 export (`rspanel-ctl export-openapi`) and generated frontend API path/type manifest (v0.1.0)
-- React + TypeScript + Vite SPA embedded in `rspanel-server`, with zh-CN/en i18n and light/dark themes (v0.1.0)
+## 2. Terminal & Files (1Panel Terminal/Files)
+- [x] Web terminal: session create, Agent PTY, dedicated UDS framed stream, Server WebSocket binary bridge, resize/close
+- [x] xterm.js terminal page with zh-CN/en UI and connection status
+- [x] File listing, hidden/sort/pagination, path normalization and protected path rejection
+- [x] File stat/ETag, text read/edit/save, optimistic conflict detection, atomic write
+- [x] Upload/download (baseline size limits), mkdir, rename, delete confirmation, chmod
+- [x] tar.gz archive/extract Agent capability (foundation)
+- [x] Frontend Files page: navigation, view/edit, upload, download, mkdir, delete
 
-### Authentication, Sessions & RBAC
-- First-run setup token flow (`rspanel-ctl setup-token`), `/api/v1/auth/setup|login|logout|me|status|csrf` (v0.1.0)
-- Argon2id password hashing, HttpOnly/SameSite=Strict session cookie, absolute/idle expiry, CSRF header validation (v0.1.0)
-- Built-in `super_admin`/`operator`/`viewer` roles, custom roles and permission checks; user CRUD/disable/password reset (v0.1.0)
-- Offline admin password reset via `rspanel-ctl reset-admin` (v0.1.0)
+## 3. Sites & Reverse Proxy (1Panel Websites/Certificates)
+- [x] Nginx/OpenResty detection/version, controlled component install (`components.install` nginx) with `nginx -t`
+- [x] Managed site config dir (default distro `conf.d`, `rspanel-` prefix, overridable via `agent.toml`)
+- [x] Static/reverse-proxy site create/list/delete with domain/port/upstream/root validation and injection guards
+- [x] Config render/write, `nginx -t`, reload (cleanup on failure), site metadata registration and audit
+- [x] Fixed managed site log paths `/var/log/nginx/rspanel-<site>-{access,error}.log` (OpenResty equivalent)
+- [x] Agent-managed `/etc/logrotate.d/rspanel-nginx` (daily, compress, 14 rotations)
+- [x] Site logs queryable in Log Center by site and kind
+- [x] Sites page (create/list/delete/missing-dependency install prompt); Certificates navigation placeholder
 
-### Server ↔ Agent Local UDS Loop
-- Agent listens only on UDS `/run/rspanel/agent.sock` (0660), validates SO_PEERCRED allowed UID, HTTP JSON-RPC with `X-Rspanel-Host-Id` consistency check (v0.1.0)
-- Capability discovery and health (`/health/v1`, `host.info`, `pkg.info`); mutating operations record local operation status via `operations.list/status` (v0.1.0)
-- `rspanel-ctl doctor` checks config, master key, database and Agent connectivity (v0.1.0)
+## 4. Databases (1Panel Databases)
+- [x] MySQL/MariaDB, PostgreSQL, Redis capability detection (installed/version/client/service)
+- [x] Database instance API and TCP connectivity test (API + page)
+- [x] Database page showing detected engine capabilities
 
-### Host Monitoring, Operations & Jobs
-- `/proc` host metrics (CPU/memory/swap/load/disks/network/process count) with short in-agent history; overview/health/metrics APIs and dashboard page (v0.1.0)
-- Process list/sort/search and TERM/KILL (confirmation + audit); systemd service list/actions and log tail (v0.1.0)
-- Service actions create Job records/logs, execute in background, and emit `job.finished` SSE; Jobs page and log viewer (v0.1.0)
-- Authenticated SSE `/api/v1/events` with heartbeat (v0.1.0)
+## 5. Containers & Images (1Panel Containers)
+- [x] Docker detection and controlled install/enable/health check (`components.install`; apt/dnf/pacman mapping; existing `daemon.json` preserved)
+- [x] Docker first-install default log rotation (`json-file`, `max-size=10m`, `max-file=3`)
+- [x] Container list and start/stop/restart/pause/unpause/kill/remove Agent capability; frontend start/stop/restart
+- [x] Image list API and page
+- [x] Container logs query (`docker logs`, tail/timestamps/keyword) and Log Center tab
+- [x] Containers page one-click install prompt when Docker is missing
 
-### Terminal & Files
-- Web terminal: session creation, Agent PTY, dedicated UDS framed stream socket, server WebSocket bridge for binary I/O and resize/close, xterm.js page (v0.1.0)
-- File manager: safe path resolution, listing, stat/etag, read/write with conflict detection and atomic writes, upload/download, mkdir/rename/remove/chmod, tar.gz archive/extract, Files page (v0.1.0)
+## 6. App Store & Compose (1Panel App Store)
+- [x] Built-in template preview catalog API and page (Nginx / Redis / PostgreSQL preview entries)
+- [x] Managed stack list placeholder API and page empty state (Compose deployment is not in this baseline; see roadmap)
 
-### Sites, Databases, Containers, Apps & Security
-- Nginx/OpenResty detection, static/reverse-proxy config render/validate/write/reload, site CRUD and frontend page; Certificates navigation placeholder (v0.1.0)
-- Database engine capability detection (MySQL/PostgreSQL/Redis) and TCP connectivity test API/page (v0.1.0)
-- Docker detection, container list/start/stop/restart (when installed), image list API/page; built-in app template preview and managed stack placeholder API/page (v0.1.0)
-- Security overview: firewall/SSH/fail2ban status and baseline checks (read-only; mutations/auto-rollback remain on roadmap) (v0.1.0)
+## 7. Security & Firewall (1Panel Security)
+- [x] Firewall/SSH/fail2ban status and security baseline checks (read-only) API and page
+- [x] Login and SSH connection monitoring events (see §10)
 
-### Audit, Alerts & Plugin Foundation
-- Audit records/query API and Audit page for mutations and auth events (v0.1.0)
-- Alert rule/channel CRUD storage and event query API/page; evaluator/notification dispatch not yet wired (v0.1.0)
-- Plugin manifest/permission/signature policy validation, HMAC UI ticket library, plugin list/UI-ticket API and page; WASM runtime/installation not enabled (v0.1.0)
+## 8. Users, Authentication & RBAC (1Panel Users/Roles)
+- [x] First-run setup token (`rspanel-ctl setup-token`) and public initialization status endpoint
+- [x] Login/logout/me/CSRF endpoints; Argon2id password hashing; HttpOnly/SameSite=Strict session cookie
+- [x] Absolute/idle session expiry and session revocation (reset-admin/disable user)
+- [x] Built-in `super_admin`/`operator`/`viewer` roles, custom role creation, permission whitelist validation
+- [x] User CRUD, enable/disable, password reset, offline `rspanel-ctl reset-admin`
+- [x] Permissions cover host/files/sites/databases/containers/apps/security/users/audit/alerts/plugins/settings/logs; `logs:read`/`logs:manage` active
+- [x] Login/logout/failure events recorded in audit and `access_events`
 
-### Log Center, Fixed-Path Archives & Login/Connection Monitoring
-- Panel binaries (`rspanel-server`/`rspanel-agent`/`rspanel-ctl`) write structured JSON-line logs to fixed paths (`/var/log/rspanel/{server,agent,ctl}/`), rotate at 20 MiB or daily UTC rollover, gzip-compress closed files into sibling `archive/`, retain 30 days with an archive size cap, and fall back to stderr on write failure (v0.1.0)
-- New `/logs` log center: panel logs (server/agent/ctl with level/keyword filters and archive download), systemd unit logs via parameterized journalctl, fixed-path site access/error logs, container `docker logs`, and a Logins & Connections view; new `logs:read`/`logs:manage` permissions with download/cleanup audit (v0.1.0)
-- Managed sites write `/var/log/nginx/rspanel-<site>-{access,error}.log` (or OpenResty log dir) and the Agent maintains `/etc/logrotate.d/rspanel-nginx` (daily, gzip, 14 rotations); Docker first-install keeps `json-file` 10m×3 rotation config (v0.1.0)
-- New small SQL monitoring table `access_events` with retention cleanup: panel login/logout/setup/login-failure and SSH authentication success/failure events (Agent parses journald; Server batches every 10s with content-hash dedup into SQL), retained 90 days by default; background retention prunes `audit_logs`/`job_logs`/`jobs`/`access_events`; raw system/site/container logs are never stored in SQL (v0.1.0)
-- `rspanel-ctl setup-token`/`reset-admin` write `ctl` logs and SQL operation audit without plaintext token/password; `logs.cleanup` prunes panel archives or runs SQL retention cleanup with confirmation (v0.1.0)
+## 9. Jobs & Realtime Events (1Panel Tasks/Realtime)
+- [x] Persistent Job table and scheduler: queue claim, states (queued/running/cancelling/cancelled/succeeded/failed/reconciling), concurrency limit (4)
+- [x] Service actions and component installs execute as Jobs; Agent calls carry `operation_id`/`fencing_token`
+- [x] Job cancel API (creator or `host:manage`; queued cancels immediately, running becomes cancelling and finalizes after step; audit)
+- [x] Startup recovery: unfinished running/cancelling jobs move to reconciling and reconcile via Agent `operations.status`
+- [x] Job logs table, append and cursor query, job detail/logs page
+- [x] Job SSE events: `job.created`, `job.started`, `job.progress`, `job.log`, `job.finished`
+- [x] SSE gateway: topic allowlist + permission check, `host_id` filter, `Last-Event-ID` history replay (512-event ring), `stream.overflow` on lag, 15s heartbeat
+- [x] Frontend Jobs page list/detail/logs/cancel button
 
-### Optional Component Provisioning
-- Component detection API and whitelisted one-click installation (`nginx`, `docker`): distro package mapping (apt/dnf/pacman), asynchronous Agent Job, systemd enablement and health checks (`nginx -t` / `docker info`); Docker first-install writes default log-rotation `daemon.json` without overwriting existing config; frontend prompts and progress on Sites/Containers/Apps pages when a dependency is missing (v0.1.0)
+## 10. Audit, Log Center & Connection Monitoring (1Panel Logs/Audit)
+- [x] Audit record/query API and Audit page; auth/mutations, log download/cleanup, job cancel audited
+- [x] Audit export: CSV/NDJSON with host/action/actor/result/time/limit filters, 100000 rows/100 MiB caps, export action audited
+- [x] Background SQL retention cleanup (every 6h): `audit_logs` (180d), `job_logs` (14d), terminal `jobs` (30d), `access_events` (90d)
+- [x] Fixed-path panel logs: `/var/log/rspanel/{server,agent,ctl}/<name>.log` (JSON Lines)
+- [x] Panel log size/date rotation (20 MiB / daily UTC) → gzip archive `archive/*.log.gz`, 30d + archive size cap
+- [x] Log Center `/logs`: panel (server/agent/ctl + level/keyword filter + archive download), service (journalctl), site (access/error), container (docker logs)
+- [x] Log Center "Logins & Connections" tab: `access_events` filter by kind/username
+- [x] `access_events` SQL table: panel login/failure/logout/setup + SSH auth success/failure (Agent parses journald, Server polls every 10s with content-hash dedup)
+- [x] `rspanel-ctl setup-token`/`reset-admin` write ctl file log + SQL audit (no plaintext credentials)
+- [x] Log permissions `logs:read`/`logs:manage`; archive download/cleanup audited; path/size/redaction guards
+- [x] Archive cleanup API (`logs.cleanup`: panel_archive / sql_retention)
 
-### Settings, Packaging & Installation
-- System settings read/update (site name, language, retention whitelist + audit) and page (v0.1.0)
-- systemd units, sysusers, tmpfiles, deb/rpm/pacman build scripts with config preservation (v0.1.0)
-- Local Debian arm64 `.deb` install, systemd startup, setup token, login, dashboard/terminal/files/sites/users/audit/settings API verification (v0.1.0)
+## 11. Alerts & Notifications (1Panel Alerts)
+- [x] Alert rule CRUD (metric/event/cert_expiry/offline kind validation), channel CRUD (SMTP/Webhook config storage)
+- [x] Alert events list API and Alerts page (rules/channels/events)
+- [x] Alert evaluation helper library (compare/host match/fingerprint) and 5-field cron parser foundation
+
+## 12. Plugin System (1Panel Plugins)
+- [x] Plugin manifest parse/validate, permission vocabulary validation, signature policy foundation
+- [x] Plugin UI ticket HMAC sign/verify; plugin list and UI ticket API/page
+- [x] Plugin list empty state and navigation entry
+
+## 13. System Settings & Operations (1Panel Settings/System)
+- [x] Site name, language, audit/job/log/metric retention settings read/update (whitelist + audit)
+- [x] System info API (version, build, hostname, initialization state, Agent connectivity)
+- [x] Component status/install API (nginx/docker) and frontend install button/Job progress
+- [x] `rspanel-ctl doctor`, `export-openapi`, `version`, `setup-token`, `reset-admin`
+- [x] Profile page with user info/roles/permissions; zh-CN/en switching and light/dark theme
+
+## 14. Packaging, Installation & Engineering Foundation
+- [x] 19-crate Rust workspace and dependency boundaries; three-backend migration SQL (SQLite verified, PG/MySQL schema ready)
+- [x] OpenAPI 3.1 export (`docs/api/openapi.json`, 67 paths) and frontend generation drift check
+- [x] React + TypeScript + Vite SPA embedded in `rspanel-server`, SPA fallback and static cache headers
+- [x] systemd units, `rspanel` system user/group (sysusers), tmpfiles (including `/var/log/rspanel`), config templates
+- [x] deb/rpm/pacman packaging scripts; local Debian arm64 `.deb` install/upgrade, systemd startup, component install, log center and API smoke verification
+- [x] `/etc/rspanel/*.toml` upgrade preservation, `rspanel-ctl` root SQLite ownership fix, Agent socket 0660 root:rspanel + SO_PEERCRED validation
+- [x] Local quality gates: cargo fmt/clippy/test, frontend lint/typecheck/test/build, OpenAPI generation check, docs link check, version consistency check
 
 ## Notes
-
-- TOTP, API tokens, rate limiting, job cancel/recovery, alert evaluation/delivery, WASM runtime, certificates/ACME, managed database operations, Compose/stacks deployment and SSH rollback hardening remain on the roadmap.
+Unimplemented capabilities (TOTP/API tokens, metric persistence, live log tail, alert delivery, security mutations, site PATCH/rollback, ACME certificates, database management, Compose/app deployment, WASM plugins, panel backup/security entrance, system toolbox, multi-host M7/M8, etc.) are tracked in [roadmap.md](roadmap.md) under the same feature domains and N1–N4 tasks, and move here only after acceptance.

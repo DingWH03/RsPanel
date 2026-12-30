@@ -1,64 +1,130 @@
 # 已实现功能清单（中文）
 
-本文只记录**已经实现并通过本地验收**的用户能力，按“大特性 → 子特性”组织并标注首次引入版本；不保留提交哈希、测试函数名或长篇进展日志。未完成项只在 [roadmap.md](roadmap.md) 维护。
+本文记录**已经实现并通过本地验收**的用户能力。结构对标 **1Panel** 的成熟功能域：先列大功能（主机、终端文件、网站、数据库、容器、应用商店、安全、用户、日志、告警、插件、任务、设置、安装），再在每个大功能下拆成可独立验收的小特性；`[x]` 表示已实现并有本地测试/接口/安装验证。**未实现的小特性不写在本文件**，统一按相同功能域记录在 [roadmap.md](roadmap.md) 的 N1–N4 任务与功能树中，完成并验收后再移入本文件。
 
-> 当前状态：**v0.1.0 未发布（M1–M5 垂直切片基线已实现）**。以下能力已在本地 Debian 12 arm64 上通过构建/单元测试/接口验收；跨发行版矩阵、跨架构打包与 E2E 仍需在 [roadmap.md](roadmap.md) 中完成。
+> 当前状态：**v0.1.0 未发布**。已在 Debian 12 arm64 本地完成构建、单元测试、接口验收与 `.deb` 安装验证；跨发行版/架构矩阵、E2E 与发布见 [roadmap.md](roadmap.md)。
 
-## v0.1.0（未发布）
+## 1. 面板总览与主机监控（对标 1Panel「概览/主机监控」）
 
-### 工程与核心契约
-- Rust workspace 19 个 crate 与依赖边界；核心 ID/时间/权限/配置加载（拒绝未知字段）与配置模板（v0.1.0）
-- 三后端迁移 SQL（SQLite/PostgreSQL/MySQL）与 SQLx `Any` 存储层；SQLite 已实测（v0.1.0）
-- OpenAPI 3.1 文档导出（`rspanel-ctl export-openapi`）与前端生成类型/路径清单（v0.1.0）
-- React + TypeScript + Vite 前端 SPA，内嵌于 `rspanel-server`，含中英文切换、浅色/深色主题（v0.1.0）
+- [x] 登录后仪表盘：主机名、OS、内核、架构、运行时间、CPU 核/型号
+- [x] `/proc` 实时指标：CPU 使用率、负载 1/5/15m、内存/交换、磁盘容量/使用率、网络接口/速率、进程数
+- [x] Agent 侧短时指标历史 + 指标区间 API；仪表盘 5 秒轮询刷新
+- [x] 主机列表/健康状态/在线离线展示（`/hosts`、`/hosts/local/health`、`/hosts/local/overview`）
+- [x] 进程列表（排序/过滤/限制）与结束进程（TERM/KILL，确认参数 + 审计）
+- [x] systemd 服务列表、start/stop/restart/reload/enable/disable 操作（Job + 审计），服务日志尾部
+- [x] 主机离线错误映射（`503 host_offline`，含 `host_id`）与健康检查 `/healthz`、`/readyz`
 
-### 认证、会话与权限
-- 首次初始化 setup token 流程（`rspanel-ctl setup-token`）、`/api/v1/auth/setup|login|logout|me|status|csrf`（v0.1.0）
-- Argon2id 密码哈希、HttpOnly/SameSite=Strict 会话 Cookie、绝对/空闲会话过期、CSRF 头校验（v0.1.0）
-- 内置角色 `super_admin`/`operator`/`viewer`、自定义角色创建与权限校验；用户 CRUD/禁用/重置密码（v0.1.0）
-- `rspanel-ctl reset-admin` 离线密码重置（v0.1.0）
+## 2. 终端与文件管理（对标 1Panel「终端/文件」）
 
-### Server ↔ Agent 本地 UDS 闭环
-- Agent 仅监听 UDS `/run/rspanel/agent.sock`（0660），校验 SO_PEERCRED 允许 UID，HTTP JSON-RPC 请求/响应与 `X-Rspanel-Host-Id` 一致性校验（v0.1.0）
-- 能力发现与健康检查（`/health/v1`、`host.info`、`pkg.info` 等）；变更操作写入 Agent 本地操作日志目录并支持 `operations.list/status`（v0.1.0）
-- `rspanel-ctl doctor` 检查配置、master key、数据库与 Agent 连通性（v0.1.0）
+- [x] Web 终端：创建会话、Agent PTY、独立 UDS 帧流、Server WebSocket 二进制桥接、resize/close
+- [x] xterm.js 终端页面，支持中英文界面与连接状态
+- [x] 文件目录列表、隐藏/排序/分页、路径规范化与受保护路径拒绝
+- [x] 文件 stat/ETag、文本读取/编辑保存、乐观锁冲突检测、原子写
+- [x] 文件上传/下载（基线大小限制）、新建目录、重命名、删除确认、chmod
+- [x] tar.gz 归档/解压 Agent 能力（基础库）
+- [x] 前端文件管理页：路径导航、查看/编辑、上传、下载、新建目录、删除
 
-### 主机监控、运维与任务
-- `/proc` 主机指标采集（CPU/内存/交换/负载/磁盘/网络/进程数）与 Agent 侧短时环形历史；主机概览/健康/指标区间接口与仪表盘页面（v0.1.0）
-- 进程列表/排序/搜索与 TERM/KILL（确认参数 + 审计）；systemd 服务列表/start|stop|restart|reload|enable|disable 与日志尾部（v0.1.0）
-- 服务操作创建 Job 记录与日志、后台执行并广播 `job.finished` SSE 事件；任务中心页面与日志查看（v0.1.0）
-- SSE `/api/v1/events` 认证事件流与心跳（v0.1.0）
+## 3. 网站与反向代理（对标 1Panel「网站/证书」）
 
-### 终端与文件
-- Web 终端：创建会话、Agent PTY、独立 UDS 流式帧 socket、server WebSocket 桥接二进制输入输出与 resize/close、xterm.js 页面（v0.1.0）
-- 文件管理：安全路径解析、目录列表、stat/etag、读写与冲突检测、原子写入、上传/下载、mkdir/rename/remove/chmod、tar.gz 归档/解压、前端文件页面（v0.1.0）
+- [x] Nginx/OpenResty 探测与版本识别，受控组件安装（`components.install` nginx）与 `nginx -t` 校验
+- [x] 受管站点配置目录（默认发行版 `conf.d`，文件前缀 `rspanel-`，可用 `agent.toml` 覆盖）
+- [x] 静态站点与反向代理站点创建/列表/删除，域名/端口/上游/根目录校验，防注入
+- [x] 配置渲染、写入、`nginx -t` 校验、reload（失败清理）、站点元数据登记与审计
+- [x] 受管站点固定日志路径 `/var/log/nginx/rspanel-<site>-{access,error}.log`（OpenResty 对应目录）
+- [x] Agent 维护 `/etc/logrotate.d/rspanel-nginx`（daily、compress、保留 14 份）
+- [x] 站点日志通过日志中心按站点/类型查询
+- [x] 站点管理页面（创建/列表/删除/缺失依赖安装引导）；证书导航入口页面
 
-### 站点、数据库、容器、应用与安全
-- Nginx/OpenResty 探测、站点静态/反向代理配置生成/校验/写入受管 include 目录/重载，站点 CRUD 与前端页面；证书管理页面入口（v0.1.0）
-- 数据库引擎能力探测（MySQL/PostgreSQL/Redis）与 TCP 连通性测试接口/页面（v0.1.0）
-- Docker 探测、容器列表/启停重启（若本机安装 Docker）、镜像列表接口/页面；应用商店内置模板预览与受管 Stack 占位接口/页面（v0.1.0）
-- 安全概览：防火墙/SSH/fail2ban 状态探测与基线检查接口/页面（只读；变更与自动回滚仍属 roadmap）（v0.1.0）
+## 4. 数据库（对标 1Panel「数据库」）
 
-### 审计、告警与插件基础
-- 写操作与认证事件审计记录/查询 API 与审计页面（v0.1.0）
-- 告警规则/通知通道存储 CRUD 与事件查询 API/页面；告警评估与通知发送器尚未接入调度（v0.1.0）
-- 插件 manifest/权限/签名策略校验、UI ticket HMAC 签发与校验库，插件列表与 UI ticket 接口/页面；WASM 运行时与安装管理未启用（v0.1.0）
+- [x] MySQL/MariaDB、PostgreSQL、Redis 能力探测（已安装/版本/客户端/服务）
+- [x] 数据库实例列表 API 与 TCP 连通性测试（接口 + 页面）
+- [x] 数据库页面展示检测到的引擎能力
 
-### 日志中心、固定磁盘归档与登录连接监视
-- 面板 `rspanel-server`/`rspanel-agent`/`rspanel-ctl` 按固定路径写入 JSON 行日志（`/var/log/rspanel/{server,agent,ctl}/`），按 20 MiB 或每日 UTC 切换，关闭文件 gzip 压缩归档到同级 `archive/`，默认保留 30 天并限制归档总量；写入失败降级 stderr 不影响服务（v0.1.0）
-- 新增 `/logs` 日志中心：面板日志（server/agent/ctl、级别/关键字过滤、归档列表/下载）、systemd 服务日志（journalctl 参数化）、站点固定路径 access/error 日志、容器 `docker logs` 日志，以及“登录与连接”事件视图；新增 `logs:read`/`logs:manage` 权限与下载/清理审计（v0.1.0）
-- 受管站点配置自动写入 `/var/log/nginx/rspanel-<site>-{access,error}.log`（OpenResty 对应目录）并由 Agent 维护 `/etc/logrotate.d/rspanel-nginx`（每日、gzip、保留 14 份）；Docker 首次安装保持 `json-file` 10m×3 轮转配置（v0.1.0）
-- 新增 SQL 少量监视表 `access_events` 与保留清理：面板登录/登出/初始化/登录失败、SSH 认证成功/失败事件（Agent 解析 journald，Server 每 10 秒批量拉取并按内容去重写入 SQL），默认保留 90 天；`audit_logs`/`job_logs`/`jobs`/`access_events` 由后台保留任务分批清理，原始系统/站点/容器日志不写入 SQL（v0.1.0）
-- `rspanel-ctl setup-token`/`reset-admin` 写入固定 `ctl` 日志与 SQL 操作审计（不记录明文令牌/密码）；`logs.cleanup` 支持受控清理面板归档或执行 SQL 保留清理（v0.1.0）
+## 5. 容器与镜像（对标 1Panel「容器」）
 
-### 可选组件供应与一键安装
-- 可选组件检测 API 与受控白名单安装（`nginx`、`docker`）：按发行版映射包名（apt/dnf/pacman），通过 Agent 异步 Job 安装、启用 systemd 服务并执行健康校验（`nginx -t` / `docker info`）；Docker 首次安装写入默认日志轮转 `daemon.json`（已有配置不覆盖）；前端在站点/容器/应用页面缺少依赖时显示引导安装按钮与任务进度（v0.1.0）
+- [x] Docker 探测与受控安装/启用/健康校验（`components.install`；apt/dnf/pacman 包映射；不覆盖已有 `daemon.json`）
+- [x] Docker 首次安装写入默认日志轮转配置（`json-file`，`max-size=10m`，`max-file=3`）
+- [x] 容器列表与 start/stop/restart/pause/unpause/kill/remove Agent 能力，前端启停/重启
+- [x] 镜像列表 API 与页面
+- [x] 容器日志查询（`docker logs`，tail/timestamps/关键字）与日志中心 Tab
+- [x] 容器页面缺失 Docker 时一键安装引导
 
-### 设置、打包与安装
-- 系统设置读取/更新（站点名、语言、保留天数白名单与审计）与页面（v0.1.0）
-- systemd 单元、sysusers、tmpfiles、deb/rpm/pacman 打包脚本与优先级/配置保留逻辑（v0.1.0）
-- 本机 Debian arm64 `.deb` 安装、systemd 启动、初始化令牌、登录、仪表盘/终端/文件/站点/用户/审计/设置接口验收（v0.1.0）
+## 6. 应用商店与 Compose（对标 1Panel「应用商店」）
+
+- [x] 内置模板预览目录 API 与页面（Nginx / Redis / PostgreSQL 预览条目）
+- [x] 受管 Stack 列表占位接口与页面空状态（Compose 部署能力不在本基线，见 roadmap）
+
+## 7. 安全与防火墙（对标 1Panel「安全」）
+
+- [x] 防火墙/SSH/fail2ban 状态与安全基线检查（只读）API 与页面
+- [x] 登录与 SSH 连接监视事件（见第 10 节日志与监视）
+
+## 8. 用户、认证与权限（对标 1Panel「用户/角色」）
+
+- [x] 首次初始化 setup token（`rspanel-ctl setup-token`）与公开初始化状态接口
+- [x] 登录/登出/当前用户/CSRF token 接口；Argon2id 密码哈希；HttpOnly/SameSite=Strict 会话 Cookie
+- [x] 绝对/空闲会话过期，会话撤销（reset-admin/禁用用户）
+- [x] 内置角色 `super_admin`/`operator`/`viewer`，自定义角色创建，权限白名单校验
+- [x] 用户 CRUD、禁用/启用、重置密码、离线 `rspanel-ctl reset-admin`
+- [x] 权限包含主机/文件/站点/数据库/容器/应用/安全/用户/审计/告警/插件/设置/日志等；`logs:read`、`logs:manage` 已生效
+- [x] 登录/登出/失败事件记录到审计与 `access_events`
+
+## 9. 任务中心与实时事件（对标 1Panel「任务/实时状态」）
+
+- [x] 持久化 Job 表与调度器：队列领取、状态（queued/running/cancelling/cancelled/succeeded/failed/reconciling）、并发限制（4）
+- [x] 服务操作与组件安装通过 Job 执行；Agent 调用带 `operation_id`/`fencing_token`
+- [x] Job 取消 API（创建者或 `host:manage`；queued 直接取消，running 置 cancelling 并在步骤结束后取消；审计）
+- [x] 启动恢复：未完成 running/cancelling 任务转 reconciling，经 Agent `operations.status` 对账终态
+- [x] Job 日志表、日志追加与截断查询、Job 详情/日志页面
+- [x] Job SSE 事件：`job.created`、`job.started`、`job.progress`、`job.log`、`job.finished`
+- [x] SSE 网关：主题白名单与权限校验、`host_id` 过滤、`Last-Event-ID` 历史重放（512 条环形缓冲）、Lagged 时 `stream.overflow` 事件、15s 心跳
+- [x] 前端任务中心列表/详情/日志/取消按钮
+
+## 10. 审计、日志中心与连接监视（对标 1Panel「日志审计/系统日志」）
+
+- [x] 审计记录/查询 API 与审计页面；认证与写操作、日志下载/清理、Job 取消写审计
+- [x] 审计导出：CSV/NDJSON，支持 host/action/actor/result/时间/limit 过滤、100000 行/100 MiB 上限，导出动作写审计
+- [x] SQL 保留清理后台任务（每 6 小时）：`audit_logs`（180 天）、`job_logs`（14 天）、`jobs` 终态（30 天）、`access_events`（90 天）
+- [x] 面板日志固定磁盘路径：`/var/log/rspanel/{server,agent,ctl}/<name>.log`（JSON Lines）
+- [x] 面板日志大小/日期轮转（20 MiB / 每日 UTC）→ gzip 归档 `archive/*.log.gz`，保留 30 天 + 归档总量上限
+- [x] 日志中心 `/logs`：面板（server/agent/ctl + 级别/关键字过滤 + 归档下载）、服务（journalctl）、站点（access/error）、容器（docker logs）
+- [x] 日志中心“登录与连接”Tab：`access_events` 按类型/用户名查询
+- [x] `access_events` SQL 表：面板登录/失败/登出/初始化 + SSH 认证成功/失败（Agent 解析 journald，Server 10 秒批量拉取 + 内容哈希去重）
+- [x] `rspanel-ctl setup-token`/`reset-admin` 写 ctl 固定日志与 SQL 审计（不含明文凭据）
+- [x] 日志权限 `logs:read`/`logs:manage`；日志归档下载与清理写审计；路径/输出上限/脱敏校验
+- [x] 日志归档清理 API（`logs.cleanup`：panel_archive / sql_retention）
+
+## 11. 告警与通知（对标 1Panel「告警」）
+
+- [x] 告警规则 CRUD（指标阈值/事件/证书到期/离线类型校验）、通知通道 CRUD（SMTP/Webhook 配置存储）
+- [x] 告警事件列表 API 与告警页面（规则/通道/事件展示）
+- [x] 告警评估辅助库（比较运算、主机匹配、fingerprint）与 5 段 cron 解析基础库
+
+## 12. 插件系统（对标 1Panel「插件」）
+
+- [x] 插件 manifest 解析/校验、权限词法校验、签名策略校验基础库
+- [x] 插件 UI ticket HMAC 签发/校验；插件列表与 UI ticket API/页面
+- [x] 插件列表空状态与基础入口
+
+## 13. 系统设置与运维（对标 1Panel「面板设置/系统」）
+
+- [x] 站点名称、语言、审计/Job/日志/指标保留天数设置读取/更新（白名单 + 审计）
+- [x] 系统信息接口（版本、构建、主机名、初始化状态、Agent 连通性）
+- [x] 组件状态/安装 API（nginx/docker）与页面安装按钮/Job 进度
+- [x] `rspanel-ctl doctor`、`export-openapi`、`version`、`setup-token`、`reset-admin`
+- [x] 个人资料页展示用户信息/角色/权限；中英文切换与浅/深色主题
+
+## 14. 打包、安装与工程基础（工程交付）
+
+- [x] 19 个 Rust workspace crate 与依赖边界；三后端迁移 SQL（SQLite 已实测，PG/MySQL schema 就绪）
+- [x] OpenAPI 3.1 导出（`docs/api/openapi.json`，当前 67 条路径）与前端生成物漂移检查
+- [x] React + TypeScript + Vite SPA，内嵌于 `rspanel-server`，SPA fallback 与静态缓存头
+- [x] systemd 单元、`rspanel` 系统用户/组（sysusers）、tmpfiles（含 `/var/log/rspanel`）、配置模板
+- [x] deb/rpm/pacman 打包脚本；本机 Debian arm64 `.deb` 安装/升级、systemd 启动、组件安装、日志中心与接口冒烟验证
+- [x] `/etc/rspanel/*.toml` 升级保留、`rspanel-ctl` root 运行 SQLite 属主修复、Agent socket 0660 root:rspanel 与 SO_PEERCRED 校验
+- [x] 本地质量门禁：cargo fmt/clippy/test、前端 lint/typecheck/test/build、OpenAPI 生成检查、文档链接检查、版本一致性检查
 
 ## 说明
 
-- “已实现”以可复现的本地测试/手动验证为准；仅代码合入但未完成验收的深化能力（TOTP、API Token、限流、Job 取消/恢复、告警评估发送、WASM 插件运行时、证书/ACME、数据库纳管写入、Compose/Stack 部署、SSH 加固回滚等）仍列在 roadmap 中。
+- 未实现能力（如 TOTP/API Token、指标持久化、实时日志跟随、告警发送、安全变更、站点 PATCH/回滚、ACME 证书、数据库纳管、Compose/应用部署、WASM 插件、面板备份/安全入口、系统工具箱、多机 M7/M8 等）不在本文件宣称；请按 [roadmap.md](roadmap.md) 的 1Panel 对标功能树与 N1–N4 任务推进，验收通过后移入本文件。

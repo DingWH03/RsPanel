@@ -9,7 +9,6 @@ use rspanel_storage::{AlertChannelRow, AlertEventRow, AlertRuleRow, AuditRow, Jo
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
-use std::time::Duration;
 
 use crate::handlers::job_row_to_dto;
 use crate::http_util::*;
@@ -320,8 +319,27 @@ pub async fn components_install(
         created_at: now,
         started_at: None,
         finished_at: None,
+        params: json!({"component": component}),
+        operation_id: Some(op_id),
+        fencing_token: Some(fencing),
+        attempt: 1,
+        cancel_requested_at: None,
+        lease_expires_at: None,
     };
     state.store.create_job(&row).await.map_err(db_err)?;
+    state.events.publish(EventEnvelope {
+        topic: "job".into(),
+        event_type: "job.created".into(),
+        ts: now,
+        payload: json!({
+            "job_id": job_id,
+            "host_id": host_id,
+            "kind": "components.install",
+            "component": component,
+            "status": "queued",
+            "actor": auth.username
+        }),
+    });
     audit(
         &state,
         Some(&auth),
@@ -336,86 +354,6 @@ pub async fn components_install(
     )
     .await;
     let dto = job_row_to_dto(&row);
-    let state2 = state.clone();
-    let job_id_task = job_id.clone();
-    let component_task = component.clone();
-    let host_task = host_id.clone();
-    let actor = auth.username.clone();
-    tokio::spawn(async move {
-        let _ = state2
-            .store
-            .update_job(
-                &job_id_task,
-                "running",
-                Some(10),
-                Some("installing component"),
-                None,
-                None,
-            )
-            .await;
-        let _ = state2
-            .store
-            .append_job_log(
-                &job_id_task,
-                "system",
-                &format!("installing component {component_task}"),
-            )
-            .await;
-        let res = state2
-            .agent
-            .with_timeout(Duration::from_secs(900))
-            .call_with_meta(
-                "components.install",
-                json!({"component": component_task}),
-                Some(&job_id_task),
-                Some(&op_id),
-                Some(&fencing),
-            )
-            .await;
-        let (status, result, err, msg) = match res {
-            Ok(v) => {
-                let note = v
-                    .get("message")
-                    .and_then(Value::as_str)
-                    .unwrap_or("component ready")
-                    .to_string();
-                ("succeeded", Some(v), None, Some(note))
-            }
-            Err(e) => (
-                "failed",
-                None,
-                Some(json!({"code": e.code(), "message": e.to_string()})),
-                Some(e.to_string()),
-            ),
-        };
-        if let Some(m) = &msg {
-            let _ = state2.store.append_job_log(&job_id_task, "system", m).await;
-        }
-        let _ = state2
-            .store
-            .update_job(
-                &job_id_task,
-                status,
-                Some(100),
-                msg.as_deref(),
-                result.as_ref(),
-                err.as_ref(),
-            )
-            .await;
-        let _ = state2.events.send(EventEnvelope {
-            topic: "job".into(),
-            event_type: "job.finished".into(),
-            ts: now_ms(),
-            payload: json!({
-                "job_id": job_id_task,
-                "host_id": host_task,
-                "status": status,
-                "kind": "components.install",
-                "component": component_task,
-                "actor": actor
-            }),
-        });
-    });
     let mut resp = (StatusCode::ACCEPTED, Json(dto)).into_response();
     if let Ok(v) = axum::http::header::HeaderValue::from_str(&format!("/api/v1/jobs/{job_id}")) {
         resp.headers_mut().insert(axum::http::header::LOCATION, v);
@@ -491,10 +429,14 @@ pub async fn audit_list(
     require_perm(&auth, "audit:read")?;
     let rows = state
         .store
-        .list_audit(
+        .list_audit_filtered(
             q.limit.unwrap_or(100).min(500) as i64,
-            q.host_id.as_deref(),
-            q.action.as_deref(),
+            q.host_id.as_deref().filter(|s| !s.is_empty()),
+            q.action.as_deref().filter(|s| !s.is_empty()),
+            q.actor.as_deref().filter(|s| !s.is_empty()),
+            q.result.as_deref().filter(|s| !s.is_empty()),
+            q.from_ms,
+            q.to_ms,
         )
         .await
         .map_err(db_err)?;
@@ -507,6 +449,132 @@ pub struct AuditQuery {
     pub limit: Option<u32>,
     pub host_id: Option<String>,
     pub action: Option<String>,
+    pub actor: Option<String>,
+    pub result: Option<String>,
+    pub from_ms: Option<i64>,
+    pub to_ms: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AuditExportRequest {
+    pub format: Option<String>,
+    pub host_id: Option<String>,
+    pub action: Option<String>,
+    pub actor: Option<String>,
+    pub result: Option<String>,
+    pub from_ms: Option<i64>,
+    pub to_ms: Option<i64>,
+    pub limit: Option<u32>,
+}
+
+fn csv_escape(value: &str) -> String {
+    if value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r') {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.to_string()
+    }
+}
+
+pub async fn audit_export(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<AuditExportRequest>,
+) -> Result<Response, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "audit:read")?;
+    check_csrf(&auth, &headers)?;
+    let format = req.format.as_deref().unwrap_or("csv");
+    if !matches!(format, "csv" | "ndjson") {
+        return Err(ApiError::bad_request("format must be csv or ndjson"));
+    }
+    let limit = req.limit.unwrap_or(10_000).clamp(1, 100_000) as i64;
+    let rows = state
+        .store
+        .list_audit_filtered(
+            limit,
+            req.host_id.as_deref().filter(|s| !s.is_empty()),
+            req.action.as_deref().filter(|s| !s.is_empty()),
+            req.actor.as_deref().filter(|s| !s.is_empty()),
+            req.result.as_deref().filter(|s| !s.is_empty()),
+            req.from_ms,
+            req.to_ms,
+        )
+        .await
+        .map_err(db_err)?;
+    let count = rows.len();
+    let (body, content_type, filename) = if format == "csv" {
+        let mut out = String::from(
+            "id,ts,host_id,actor_type,actor_id,actor_name,action,resource_type,resource_id,result,error_code,source_ip,request_id,job_id,detail_json\n",
+        );
+        for r in &rows {
+            let ts = r.ts.to_string();
+            let detail = r.detail.as_ref().map(|v| v.to_string()).unwrap_or_default();
+            let cols = [
+                r.id.as_str(),
+                ts.as_str(),
+                r.host_id.as_deref().unwrap_or(""),
+                r.actor_type.as_str(),
+                r.actor_id.as_deref().unwrap_or(""),
+                r.actor_name.as_str(),
+                r.action.as_str(),
+                r.resource_type.as_deref().unwrap_or(""),
+                r.resource_id.as_deref().unwrap_or(""),
+                r.result.as_str(),
+                r.error_code.as_deref().unwrap_or(""),
+                r.source_ip.as_deref().unwrap_or(""),
+                r.request_id.as_deref().unwrap_or(""),
+                r.job_id.as_deref().unwrap_or(""),
+                detail.as_str(),
+            ];
+            let line: Vec<String> = cols.iter().map(|v| csv_escape(v)).collect();
+            out.push_str(&line.join(","));
+            out.push('\n');
+        }
+        (out, "text/csv; charset=utf-8", "rspanel-audit.csv")
+    } else {
+        let mut out = String::new();
+        for r in &rows {
+            out.push_str(&serde_json::to_string(r).map_err(|e| ApiError::internal(e.to_string()))?);
+            out.push('\n');
+        }
+        (
+            out,
+            "application/x-ndjson; charset=utf-8",
+            "rspanel-audit.ndjson",
+        )
+    };
+    if body.len() > 100 * 1024 * 1024 {
+        return Err(ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "payload_too_large",
+            "audit export exceeds 100 MiB; narrow the filter",
+        ));
+    }
+    audit(
+        &state,
+        Some(&auth),
+        "audit.export",
+        req.host_id.as_deref(),
+        Some("audit_logs"),
+        None,
+        "success",
+        None,
+        Some(json!({"format": format, "count": count})),
+        Some(&headers),
+    )
+    .await;
+    let mut resp = Response::new(axum::body::Body::from(body));
+    resp.headers_mut().insert(
+        axum::http::header::CONTENT_TYPE,
+        axum::http::HeaderValue::from_static(content_type),
+    );
+    if let Ok(v) =
+        axum::http::HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
+    {
+        resp.headers_mut()
+            .insert(axum::http::header::CONTENT_DISPOSITION, v);
+    }
+    Ok(resp)
 }
 
 fn audit_row_to_dto(a: AuditRow) -> AuditLogDto {

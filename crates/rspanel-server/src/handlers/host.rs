@@ -11,11 +11,12 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::convert::Infallible;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio_stream::wrappers::BroadcastStream;
 
 use crate::http_util::*;
-use crate::state::AppState;
+use crate::state::{AppState, PublishedEvent};
 
 fn ensure_local(host_id: &str) -> Result<(), ApiError> {
     if host_id == "local" {
@@ -278,6 +279,7 @@ pub async fn host_service_action(
     let op_id = new_id();
     let fencing = uuid::Uuid::now_v7().to_string();
     let now = now_ms();
+    let params = json!({"unit": unit, "action": req.action});
     let row = JobRow {
         id: job_id.clone(),
         host_id: host_id.clone(),
@@ -293,8 +295,20 @@ pub async fn host_service_action(
         created_at: now,
         started_at: None,
         finished_at: None,
+        params,
+        operation_id: Some(op_id),
+        fencing_token: Some(fencing),
+        attempt: 1,
+        cancel_requested_at: None,
+        lease_expires_at: None,
     };
     state.store.create_job(&row).await.map_err(db_err)?;
+    state.events.publish(EventEnvelope {
+        topic: "job".into(),
+        event_type: "job.created".into(),
+        ts: now,
+        payload: json!({"job_id": job_id, "host_id": host_id, "kind": "host.service.action", "status": "queued", "actor": auth.username}),
+    });
     audit(
         &state,
         Some(&auth),
@@ -309,71 +323,6 @@ pub async fn host_service_action(
     )
     .await;
     let dto = job_row_to_dto(&row);
-    let state2 = state.clone();
-    let job_id_for_task = job_id.clone();
-    let action = req.action.clone();
-    let unit2 = unit.clone();
-    let host2 = host_id.clone();
-    let auth_name = auth.username.clone();
-    tokio::spawn(async move {
-        let _ = state2
-            .store
-            .update_job(
-                &job_id_for_task,
-                "running",
-                Some(10),
-                Some("executing"),
-                None,
-                None,
-            )
-            .await;
-        let _ = state2
-            .store
-            .append_job_log(&job_id_for_task, "system", &format!("{action} {unit2}"))
-            .await;
-        let res = state2
-            .agent
-            .call_with_meta(
-                "host.service.action",
-                json!({"unit": unit2, "action": action}),
-                Some(&job_id_for_task),
-                Some(&op_id),
-                Some(&fencing),
-            )
-            .await;
-        let (status, result, err, msg) = match res {
-            Ok(v) => (
-                "succeeded",
-                Some(v.clone()),
-                None,
-                Some("completed".to_string()),
-            ),
-            Err(e) => (
-                "failed",
-                None,
-                Some(json!({"code": e.code(), "message": e.to_string()})),
-                Some(e.to_string()),
-            ),
-        };
-        if let Some(m) = &msg {
-            let _ = state2
-                .store
-                .append_job_log(&job_id_for_task, "system", m)
-                .await;
-        }
-        let _ = state2
-            .store
-            .update_job(
-                &job_id_for_task,
-                status,
-                Some(100),
-                msg.as_deref(),
-                result.as_ref(),
-                err.as_ref(),
-            )
-            .await;
-        let _ = state2.events.send(EventEnvelope { topic: "job".into(), event_type: "job.finished".into(), ts: now_ms(), payload: json!({"job_id": job_id_for_task, "host_id": host2, "status": status, "actor": auth_name}) });
-    });
     let mut resp = (StatusCode::ACCEPTED, Json(dto)).into_response();
     if let Ok(v) = header::HeaderValue::from_str(&format!("/api/v1/jobs/{job_id}")) {
         resp.headers_mut().insert(header::LOCATION, v);
@@ -508,22 +457,198 @@ pub async fn job_logs(
     Ok(Json(json!({ "items": items })))
 }
 
+pub async fn job_cancel(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    check_csrf(&auth, &headers)?;
+    let job = state
+        .store
+        .get_job(&id)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| ApiError::not_found("job not found"))?;
+    let owner = job.created_by.as_deref() == Some(auth.user_id.as_str());
+    let privileged = auth
+        .permissions
+        .iter()
+        .any(|p| p == "*" || p == "host:manage");
+    if !owner && !privileged {
+        return Err(ApiError::forbidden("not allowed to cancel this job"));
+    }
+    if matches!(job.status.as_str(), "succeeded" | "failed" | "cancelled") {
+        return Err(ApiError::conflict(
+            "already_finished",
+            format!("job is already {}", job.status),
+        ));
+    }
+    let updated = state
+        .store
+        .request_job_cancel(&id)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| ApiError::not_found("job not found"))?;
+    if updated.status == "cancelled" {
+        state.events.publish(EventEnvelope {
+            topic: "job".into(),
+            event_type: "job.finished".into(),
+            ts: now_ms(),
+            payload: json!({"job_id": id, "host_id": updated.host_id, "kind": updated.kind, "status": "cancelled", "message": "cancelled before start"}),
+        });
+    } else {
+        state.events.publish(EventEnvelope {
+            topic: "job".into(),
+            event_type: "job.cancelling".into(),
+            ts: now_ms(),
+            payload: json!({"job_id": id, "host_id": updated.host_id, "kind": updated.kind, "status": updated.status}),
+        });
+    }
+    audit(
+        &state,
+        Some(&auth),
+        "job.cancel",
+        Some(&updated.host_id),
+        Some("job"),
+        Some(&id),
+        "success",
+        None,
+        Some(json!({"status": updated.status})),
+        Some(&headers),
+    )
+    .await;
+    let mut resp = (StatusCode::ACCEPTED, Json(job_row_to_dto(&updated))).into_response();
+    if let Ok(v) = header::HeaderValue::from_str(&format!("/api/v1/jobs/{id}")) {
+        resp.headers_mut().insert(header::LOCATION, v);
+    }
+    Ok(resp)
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct EventsQuery {
+    pub topics: Option<String>,
+    pub host_id: Option<String>,
+}
+
+fn topic_allowed(topic: &str, auth: &AuthUser) -> bool {
+    let has = |p: &str| auth.permissions.iter().any(|x| x == "*" || x == p);
+    match topic {
+        "job" | "system" => true,
+        "host" => has("host:read"),
+        "resources" => {
+            has("host:read")
+                || has("sites:read")
+                || has("containers:read")
+                || has("databases:read")
+                || has("apps:read")
+        }
+        "alerts" => has("alerts:read"),
+        "plugins" => has("plugins:read"),
+        "backups" => has("backups:read") || has("settings:read"),
+        _ => false,
+    }
+}
+
+fn event_matches(ev: &PublishedEvent, topics: &[String], host_id: Option<&str>) -> bool {
+    if !topics.iter().any(|t| t == &ev.envelope.topic) {
+        return false;
+    }
+    if let Some(host) = host_id
+        && let Some(event_host) = ev.envelope.payload.get("host_id").and_then(Value::as_str)
+        && event_host != host
+    {
+        return false;
+    }
+    true
+}
+
+fn event_to_sse(
+    ev: &PublishedEvent,
+    last_seen: &AtomicU64,
+) -> Option<Result<SseEvent, Infallible>> {
+    let current = last_seen.load(Ordering::SeqCst);
+    if ev.id <= current {
+        return None;
+    }
+    last_seen.store(ev.id, Ordering::SeqCst);
+    SseEvent::default()
+        .event("message")
+        .id(ev.id.to_string())
+        .json_data(&ev.envelope)
+        .ok()
+        .map(Ok)
+}
+
 pub async fn events_sse(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
+    Query(q): Query<EventsQuery>,
 ) -> Result<Response, ApiError> {
-    let _auth = authenticate(&state, &headers).await?;
+    let auth = authenticate(&state, &headers).await?;
+    let all_topics = [
+        "job",
+        "host",
+        "alerts",
+        "resources",
+        "plugins",
+        "system",
+        "backups",
+    ];
+    let requested: Vec<String> = match &q.topics {
+        Some(raw) => raw
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        None => all_topics.iter().map(|s| s.to_string()).collect(),
+    };
+    let allowed: Vec<String> = requested
+        .into_iter()
+        .filter(|t| topic_allowed(t, &auth))
+        .collect();
+    if allowed.is_empty() {
+        return Err(ApiError::forbidden("no permitted event topics"));
+    }
+    let last_event_id = headers
+        .get("last-event-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .unwrap_or(0);
+    let host_filter = q.host_id.filter(|s| !s.is_empty());
     let rx = state.events.subscribe();
-    let stream = BroadcastStream::new(rx).filter_map(|msg| async move {
-        match msg {
-            Ok(env) => SseEvent::default()
-                .event("message")
-                .json_data(env)
-                .ok()
-                .map(Ok::<_, Infallible>),
-            Err(_) => None,
+    let last_seen = Arc::new(AtomicU64::new(last_event_id));
+    let history = state.events.replay_since(last_event_id);
+    let mut prelude: Vec<Result<SseEvent, Infallible>> = Vec::new();
+    for ev in history {
+        if event_matches(&ev, &allowed, host_filter.as_deref())
+            && let Some(sse) = event_to_sse(&ev, &last_seen)
+        {
+            prelude.push(sse);
+        }
+    }
+    let allowed_live = allowed.clone();
+    let host_live = host_filter.clone();
+    let last_live = last_seen.clone();
+    let live = BroadcastStream::new(rx).filter_map(move |msg| {
+        let allowed = allowed_live.clone();
+        let host = host_live.clone();
+        let last = last_live.clone();
+        async move {
+            match msg {
+                Ok(ev) => {
+                    if !event_matches(&ev, &allowed, host.as_deref()) {
+                        return None;
+                    }
+                    event_to_sse(&ev, &last)
+                }
+                Err(_) => Some(Ok(SseEvent::default()
+                    .event("stream.overflow")
+                    .data("{\"dropped\":true}"))),
+            }
         }
     });
+    let stream = futures_util::stream::iter(prelude).chain(live);
     Ok(Sse::new(stream)
         .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
         .into_response())

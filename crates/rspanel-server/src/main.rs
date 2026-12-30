@@ -1,6 +1,7 @@
 #![allow(clippy::result_large_err)]
 mod handlers;
 mod http_util;
+mod jobs;
 mod state;
 
 use axum::extract::{Request, State};
@@ -21,7 +22,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::net::TcpListener;
-use tokio::sync::{Mutex, broadcast};
+use tokio::sync::Mutex;
 use tracing::{error, info};
 
 #[derive(RustEmbed)]
@@ -145,16 +146,16 @@ async fn main() {
         "local",
         config.agent.request_timeout_ms,
     );
-    let (events, _) = broadcast::channel(1024);
     let bind = config.server.bind.clone();
     let state = Arc::new(AppState {
         config: Arc::new(config),
         store,
         agent,
         master_key: Arc::new(master_key),
-        events,
+        events: state::EventBus::new(1024),
         terminals: Arc::new(Mutex::new(HashMap::new())),
     });
+    jobs::spawn(state.clone());
 
     // Background retention pruning (SQL minimal logs + panel log archives).
     {
@@ -277,6 +278,7 @@ async fn main() {
         )
         .route("/api/v1/jobs", get(handlers::jobs_list))
         .route("/api/v1/jobs/{id}", get(handlers::job_get))
+        .route("/api/v1/jobs/{id}/cancel", post(handlers::job_cancel))
         .route("/api/v1/jobs/{id}/logs", get(handlers::job_logs))
         .route("/api/v1/events", get(handlers::events_sse))
         .route(
@@ -321,6 +323,7 @@ async fn main() {
             get(handlers::app_store_catalog),
         )
         .route("/api/v1/audit-logs", get(handlers::audit_list))
+        .route("/api/v1/audit-logs/export", post(handlers::audit_export))
         .route(
             "/api/v1/alert-rules",
             get(handlers::alert_rules_list).post(handlers::alert_rules_create),
