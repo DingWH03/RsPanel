@@ -98,7 +98,7 @@
 |----|------|--------|------|------|----------|
 | ISSUE-012 | Docker 引擎探测与安装引导、容器/镜像/网络/卷管理 | P1 | in-progress | containers-apps | 能力探测与引导安装 Job（已实现 `components.install` 引导安装/启用/校验）；容器列表/操作/日志/统计/exec；镜像/网络/卷；确认与审计；测试 |
 | ISSUE-013 | Compose Stack 与声明式应用商店 | P1 | in-progress | containers-apps | 受管 stack 目录、compose 校验/apply/up/down/logs；模板 manifest/变量 schema/渲染安全/升级/卸载数据保留；官方应用商店仓库模板 2–3 个；前端页面 |
-| ISSUE-045 | 应用商店独立仓库格式、多源同步与签名信任 | P1 | in-progress | appstore/containers-apps/server | 设计已确认（ADR-0014 Accepted）；官方公开仓库 `DingWH03/rspanel-appstore`、私有签名密钥仓库 `DingWH03/keys` 的 `rspanel-appstore/` 目录（key `official-2026`，指纹 `sha256:692a1a739107fd67e15a23de3a5d978fe64e00af27ddca58ee53288f418c2c8b`）、schema/校验脚本/索引签名/3 个示例模板与负向校验已落地；剩余 RsPanel 侧 `app-store.sync` Job、源管理、缓存/API/前端与测试 |
+| ISSUE-045 | 应用商店独立仓库格式、多源同步与签名信任 | P1 | review | appstore/containers-apps/server | 已落地：官方公开仓库 `DingWH03/rspanel-appstore`、私有密钥仓库 `DingWH03/keys/rspanel-appstore`（key `official-2026`）、schema/脚本/索引签名/3 模板；RsPanel 侧源种子/CRUD、`app-store.sync` Job（受限 Git、固定 commit、哈希/Ed25519/TOFU/unsigned、快照缓存）、目录/详情 API 与源管理/目录页面、迁移与 UT/IT；剩余私有源凭据、定时自动同步与安装联动（ISSUE-013） |
 
 ### M4 网站、数据库与安全
 
@@ -154,7 +154,7 @@
 | N3-1 | ISSUE-010 / ISSUE-011 | 终端与文件收尾 | P1 | review | terminal-files/frontend | 已实现并含 UT/IT/IT：终端 shell/cwd 白名单、并发上限、双端超时、Origin 校验、帧上限、stream_id 清理；流式上传会话、Range/ETag 下载、归档/解压 API 与 UI；剩余跨发行版 E2E 与 openat2/cap-std 强化 |
 | N3-2 | ISSUE-014 / ISSUE-015 | 站点配置生命周期与证书 ACME | P1 | review / in-progress | sites-proxy/frontend | 已实现并含 UT/IT：站点 PATCH/reapply/版本备份/回滚/漂移/受控选项、证书上传解析/匹配/存储/绑定/删除保护与页面；剩余 ACME HTTP-01 签发/续期/到期告警与健康检查细化 |
 | N3-3 | ISSUE-016 | 数据库引擎管理完整化 | P1 | in-progress | databases/frontend | 安装/纳管/启停/状态、数据库与用户/授权/重置密码/凭据揭示审计、连通性测试；数据库备份恢复对接 v0.2；三发行版适配验证 |
-| N3-4 | ISSUE-012 / ISSUE-013 / ISSUE-045 | 容器完整化与 Compose/应用商店 | P1 | in-progress | containers-apps/appstore/frontend | 容器统计/exec/删除、镜像拉取/删除/清理、网络/卷、Docker 配置/加速/凭据；Compose Stack apply/up/down/logs、模板 manifest/变量 schema/渲染/部署升级卸载；独立官方应用商店仓库 + 用户 Git 仓库源、签名/TOFU、固定快照缓存与源 API/页面（设计已确认，官方仓库/密钥仓库/示例模板已落地，待 RsPanel 实现） |
+| N3-4 | ISSUE-012 / ISSUE-013 / ISSUE-045 | 容器完整化与 Compose/应用商店 | P1 | in-progress | containers-apps/appstore/frontend | 容器统计/exec/删除、镜像拉取/删除/清理、网络/卷、Docker 配置/加速/凭据；Compose Stack apply/up/down/logs、模板 manifest/变量 schema/渲染/部署升级卸载；独立官方应用商店仓库 + 用户 Git 仓库源、签名/TOFU、固定快照缓存与源 API/页面已实现；剩余 Compose 安装/升级/卸载闭环（ISSUE-013）与私有源认证/定时同步 |
 
 ### N4 插件、发布与硬化
 

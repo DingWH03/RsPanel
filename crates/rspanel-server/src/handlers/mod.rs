@@ -1,3 +1,4 @@
+mod appstore;
 mod auth;
 mod files;
 mod host;
@@ -5,6 +6,7 @@ mod logs;
 mod modules;
 mod security;
 mod system;
+pub use appstore::*;
 pub use auth::*;
 pub use files::*;
 pub use host::*;

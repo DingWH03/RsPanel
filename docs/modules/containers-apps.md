@@ -1,6 +1,6 @@
 # 容器与应用商店模块（containers-apps）
 
-> 实现状态（v0.1.0 未发布）：已实现 Docker 探测与受控安装引导、容器列表/启停重启、镜像列表与应用模板预览接口/页面；Compose Stack 应用、网络/卷、日志/统计/exec 与完整应用部署待完成。应用商店采用**独立官方仓库 + 用户自定义 Git 仓库源**设计（见 [app-store-repository.md](../app-store-repository.md) 与 ADR-0014），当前代码仍为内置预览占位，仓库格式/多源同步/签名与安装按 ISSUE-045 / ISSUE-013（N3-4）实现。
+> 实现状态（v0.1.0 未发布）：已实现 Docker 探测与受控安装引导、容器列表/启停重启、镜像列表；应用商店独立官方仓库 + 用户自定义 Git 源设计已确认（ADR-0014），RsPanel 侧已实现源种子/CRUD、`app-store.sync` Job（受限 Git、固定 commit、签名/TOFU/unsigned、快照缓存）、目录/详情 API 与源管理/目录页面；剩余 Compose Stack 部署/安装升级卸载、私有源凭据与定时自动同步。
 
 ## 1. 职责与边界
 

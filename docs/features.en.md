@@ -61,6 +61,9 @@ This file records **implemented and locally verified** user-facing capabilities.
 ## 6. App Store & Compose
 - [x] Built-in template preview catalog API and page (Nginx / Redis / PostgreSQL preview entries)
 - [x] Managed stack list placeholder API and page empty state (Compose deployment is not in this baseline; see roadmap)
+- [x] App store multi-source foundation: seeded official source (`DingWH03/rspanel-appstore` + pinned Ed25519 fingerprint); custom Git HTTPS source CRUD/enable; `app-store.sync` Job (restricted Git fetch, pinned commit snapshot, index/file SHA-256, Ed25519 or TOFU awaiting-trust, explicit allow_unsigned, old snapshot kept on failure); immutable cache snapshots
+- [x] App catalog API/page: cross-trusted source catalog with search/category, app detail (versions/manifest/README), source/signature badges; source management/sync/TOFU fingerprint confirmation UI
+- [x] App store schema: `app_sources`, `app_source_snapshots`, `app_catalog_cache` migrations for all backends; audit `app_sources.create/update/delete/sync/trust`
 
 ## 7. Security & Firewall
 - [x] Firewall backend detection (UFW/firewalld) and unified structured rule model (action/protocol/port or range/source CIDR/interface/comment, default inbound policy, version hash)
@@ -143,7 +146,7 @@ This file records **implemented and locally verified** user-facing capabilities.
 
 ## 14. Packaging, Installation & Engineering Foundation
 - [x] 19-crate Rust workspace and dependency boundaries; three-backend migration SQL (SQLite verified, PG/MySQL schema ready)
-- [x] OpenAPI 3.1 export (`docs/api/openapi.json`, 110 paths) and frontend generation drift check
+- [x] OpenAPI 3.1 export (`docs/api/openapi.json`, 115 paths) and frontend generation drift check
 - [x] React + TypeScript + Vite SPA embedded in `rspanel-server`, SPA fallback and static cache headers
 - [x] systemd units, `rspanel` system user/group (sysusers), tmpfiles (including `/var/log/rspanel`), config templates
 - [x] deb/rpm/pacman packaging scripts; local Debian arm64 `.deb` install/upgrade, systemd startup, component install, log center and API smoke verification

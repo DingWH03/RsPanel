@@ -1416,20 +1416,6 @@ pub async fn app_stacks_list(
     Ok(Json(json!({ "items": [] })))
 }
 
-pub async fn app_store_catalog(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, ApiError> {
-    let auth = authenticate(&state, &headers).await?;
-    require_perm(&auth, "apps:read")?;
-    let items = vec![
-        json!({"id": "nginx", "name": "Nginx", "version": "1.27", "description": "High performance web server and reverse proxy (built-in template preview)", "category": "Web"}),
-        json!({"id": "redis", "name": "Redis", "version": "7.4", "description": "In-memory data store (built-in template preview)", "category": "Database"}),
-        json!({"id": "postgresql", "name": "PostgreSQL", "version": "17", "description": "Relational database (built-in template preview)", "category": "Database"}),
-    ];
-    Ok(Json(json!({"items": items})))
-}
-
 pub async fn audit_list(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,

@@ -191,6 +191,29 @@ pub mod config {
         pub telemetry: TelemetryConfig,
         pub logging: LoggingConfig,
         pub terminal: AgentTerminalConfig,
+        pub app_store: AppStoreConfig,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    #[serde(default, deny_unknown_fields)]
+    pub struct AppStoreConfig {
+        pub official_url: String,
+        pub official_ref: String,
+        pub official_key_id: String,
+        pub official_fingerprint: String,
+        pub cache_dir: String,
+    }
+    impl Default for AppStoreConfig {
+        fn default() -> Self {
+            Self {
+                official_url: "https://github.com/DingWH03/rspanel-appstore.git".into(),
+                official_ref: "main".into(),
+                official_key_id: "official-2026".into(),
+                official_fingerprint:
+                    "sha256:692a1a739107fd67e15a23de3a5d978fe64e00af27ddca58ee53288f418c2c8b".into(),
+                cache_dir: "/var/lib/rspanel/server/appstore".into(),
+            }
+        }
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]

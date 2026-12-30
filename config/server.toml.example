@@ -74,3 +74,10 @@ archive_max_mb = 512
 max_sessions_per_user = 5
 idle_timeout_minutes = 30
 max_session_hours = 8
+
+[app_store]
+official_url = "https://github.com/DingWH03/rspanel-appstore.git"
+official_ref = "main"
+official_key_id = "official-2026"
+official_fingerprint = "sha256:692a1a739107fd67e15a23de3a5d978fe64e00af27ddca58ee53288f418c2c8b"
+cache_dir = "/var/lib/rspanel/server/appstore"

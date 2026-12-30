@@ -1,5 +1,6 @@
 #![allow(clippy::result_large_err)]
 mod alerts;
+mod appstore;
 mod handlers;
 mod http_util;
 mod jobs;
@@ -167,6 +168,9 @@ async fn main() {
         terminals: Arc::new(Mutex::new(HashMap::new())),
         login_limiter: std::sync::Mutex::new(HashMap::new()),
     });
+    if let Err(e) = appstore::seed_official_source(&state).await {
+        tracing::warn!("failed to seed official app store source: {e}");
+    }
     jobs::spawn(state.clone());
     alerts::spawn(state.clone());
     tokio::spawn(handlers::run_metrics_collector(state.clone()));
@@ -438,10 +442,6 @@ async fn main() {
         )
         .route("/api/v1/images", get(handlers::images_list))
         .route("/api/v1/app-stacks", get(handlers::app_stacks_list))
-        .route(
-            "/api/v1/app-store/catalog",
-            get(handlers::app_store_catalog),
-        )
         .route("/api/v1/audit-logs", get(handlers::audit_list))
         .route("/api/v1/audit-logs/export", post(handlers::audit_export))
         .route(
@@ -480,6 +480,27 @@ async fn main() {
         .route(
             "/api/v1/alert-deliveries",
             get(handlers::alert_deliveries_list),
+        )
+        .route("/api/v1/app-store/catalog", get(handlers::catalog_list))
+        .route(
+            "/api/v1/app-store/catalog/{source_id}/{app_id}",
+            get(handlers::catalog_detail),
+        )
+        .route(
+            "/api/v1/app-store/sources",
+            get(handlers::sources_list).post(handlers::sources_create),
+        )
+        .route(
+            "/api/v1/app-store/sources/{id}",
+            patch(handlers::sources_update).delete(handlers::sources_delete),
+        )
+        .route(
+            "/api/v1/app-store/sources/{id}/sync",
+            post(handlers::sources_sync),
+        )
+        .route(
+            "/api/v1/app-store/sources/{id}/trust",
+            post(handlers::sources_trust),
         )
         .route("/api/v1/plugins", get(handlers::plugins_list))
         .route(

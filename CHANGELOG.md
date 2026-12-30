@@ -6,6 +6,7 @@
 
 ### Added
 
+- 应用商店多源同步：新增官方源种子（固定 Ed25519 指纹）与自定义 Git HTTPS 源管理、`app-store.sync` Job（受限 Git 拉取、固定 commit 快照、索引/文件 SHA-256、签名/TOFU 待信任/显式未签名模式、失败保留旧快照）、源缓存与三后端迁移；应用目录/详情 API、源管理/同步/信任确认与目录浏览页面。
 - 站点生命周期与证书管理：站点 PATCH/reapply、版本登记与配置备份、漂移检测、回滚、受控 Nginx 选项与 TLS 渲染（证书路径/HTTPS 跳转/ACME 挑战路径）；证书上传（PEM 校验、证书/私钥匹配、SAN/有效期/指纹解析）、受管 0600 私钥存储、列表/改名/自动续期/删除、站点证书域名覆盖校验与引用保护；站点与证书管理页面。
 - 终端与文件闭环：终端 shell/cwd 白名单与环境清理、每用户并发上限、Server/Agent 双端空闲与最大时长超时（带退出原因）、WebSocket Origin 同源校验、64KiB 输入帧上限、会话 `stream_id` 修正与失效回收；文件分块流式上传（Agent upload 会话、ETag 冲突、超限/取消清理）、流式下载（Range/206/ETag/304/416）、`/files/archive` 与 `/files/extract` API 及前端压缩/解压按钮。
 - 日志中心增强：新增 SSE 实时日志流（面板日志按 inode+offset 增量读取并处理轮转，服务/站点/容器增量去重推送；前端 Tab 内实时追加）、`logs.panel.follow`/`logs.site.prune` Agent RPC、`site_logs` 清理联动、`access_events` 最近 7 天总量/失败/类型/每日统计 API 与柱状图。

@@ -67,6 +67,9 @@
 
 - [x] 内置模板预览目录 API 与页面（Nginx / Redis / PostgreSQL 预览条目）
 - [x] 受管 Stack 列表占位接口与页面空状态（Compose 部署能力不在本基线，见 roadmap）
+- [x] 应用商店多源基础：官方源种子（`DingWH03/rspanel-appstore` + 固定 Ed25519 指纹）；自定义 Git HTTPS 源增删改/启停；`app-store.sync` Job（受限 Git 拉取、固定 commit 快照、索引/文件 SHA-256、Ed25519 签名或 TOFU 待信任、allow_unsigned 显式模式，失败保留旧快照）；源缓存目录与不可变快照
+- [x] 应用商店目录 API/页面：跨已信任源查询/搜索/分类、应用详情（版本/manifest/README）、来源/签名状态展示；源管理/同步/TOFU 指纹确认界面
+- [x] 应用商店数据库：`app_sources`、`app_source_snapshots`、`app_catalog_cache` 三后端迁移；审计 `app_sources.create/update/delete/sync/trust`
 
 ## 7. 安全与防火墙
 
@@ -157,7 +160,7 @@
 ## 14. 打包、安装与工程基础（工程交付）
 
 - [x] 19 个 Rust workspace crate 与依赖边界；三后端迁移 SQL（SQLite 已实测，PG/MySQL schema 就绪）
-- [x] OpenAPI 3.1 导出（`docs/api/openapi.json`，当前 110 条路径）与前端生成物漂移检查
+- [x] OpenAPI 3.1 导出（`docs/api/openapi.json`，当前 115 条路径）与前端生成物漂移检查
 - [x] React + TypeScript + Vite SPA，内嵌于 `rspanel-server`，SPA fallback 与静态缓存头
 - [x] systemd 单元、`rspanel` 系统用户/组（sysusers）、tmpfiles（含 `/var/log/rspanel`）、配置模板
 - [x] deb/rpm/pacman 打包脚本；本机 Debian arm64 `.deb` 安装/升级、systemd 启动、组件安装、日志中心与接口冒烟验证

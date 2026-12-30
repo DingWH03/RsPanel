@@ -167,6 +167,63 @@ pub struct MetricRollupRow {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppSourceRow {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub url: String,
+    pub git_ref: Option<String>,
+    pub trust_mode: String,
+    pub pinned_fingerprint: Option<String>,
+    pub pending_fingerprint: Option<String>,
+    pub auth_secret_id: Option<String>,
+    pub enabled: bool,
+    pub auto_sync: bool,
+    pub sync_interval_hours: i64,
+    pub last_sync_at: Option<i64>,
+    pub last_commit: Option<String>,
+    pub last_index_sha256: Option<String>,
+    pub last_error: Option<String>,
+    pub created_by: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppSourceSnapshotRow {
+    pub id: String,
+    pub source_id: String,
+    pub commit_sha: String,
+    pub index_sha256: String,
+    pub store_meta: serde_json::Value,
+    pub signature_status: String,
+    pub trusted_fingerprint: Option<String>,
+    pub status: String,
+    pub error: Option<String>,
+    pub fetched_at: i64,
+    pub activated_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppCatalogCacheRow {
+    pub snapshot_id: String,
+    pub source_id: String,
+    pub app_id: String,
+    pub version: String,
+    pub name: String,
+    pub summary: Option<String>,
+    pub categories: Vec<String>,
+    pub icon_path: Option<String>,
+    pub manifest: serde_json::Value,
+    pub manifest_sha256: String,
+    pub compose_sha256: String,
+    pub min_rspanel_version: String,
+    pub deprecated: bool,
+    pub signature_status: String,
+    pub synced_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JobRow {
     pub id: String,
     pub host_id: String,
@@ -417,21 +474,24 @@ impl Store {
     }
 
     pub async fn migrate(&self) -> Result<()> {
-        let sqls: [&str; 3] = match self.kind {
+        let sqls: [&str; 4] = match self.kind {
             DbKind::Sqlite => [
                 include_str!("../migrations/sqlite/0001_init.sql"),
                 include_str!("../migrations/sqlite/0002_access_events.sql"),
                 include_str!("../migrations/sqlite/0003_sites_certs.sql"),
+                include_str!("../migrations/sqlite/0004_app_store.sql"),
             ],
             DbKind::Postgres => [
                 include_str!("../migrations/postgres/0001_init.sql"),
                 include_str!("../migrations/postgres/0002_access_events.sql"),
                 include_str!("../migrations/postgres/0003_sites_certs.sql"),
+                include_str!("../migrations/postgres/0004_app_store.sql"),
             ],
             DbKind::MySql => [
                 include_str!("../migrations/mysql/0001_init.sql"),
                 include_str!("../migrations/mysql/0002_access_events.sql"),
                 include_str!("../migrations/mysql/0003_sites_certs.sql"),
+                include_str!("../migrations/mysql/0004_app_store.sql"),
             ],
         };
         // Execute statement by statement for maximum driver compatibility.
@@ -2420,6 +2480,227 @@ impl Store {
             .collect()
     }
 
+    // ---- app store sources / snapshots / cache ----
+    fn map_app_source(r: &sqlx::any::AnyRow) -> Result<AppSourceRow> {
+        Ok(AppSourceRow {
+            id: r.try_get("id")?,
+            name: r.try_get("name")?,
+            kind: r.try_get("kind")?,
+            url: r.try_get("url")?,
+            git_ref: r.try_get("git_ref")?,
+            trust_mode: r.try_get("trust_mode")?,
+            pinned_fingerprint: r.try_get("pinned_fingerprint")?,
+            pending_fingerprint: r.try_get("pending_fingerprint")?,
+            auth_secret_id: r.try_get("auth_secret_id")?,
+            enabled: parse_bool_i64(r.try_get::<i64, _>("enabled")?),
+            auto_sync: parse_bool_i64(r.try_get::<i64, _>("auto_sync")?),
+            sync_interval_hours: r.try_get("sync_interval_hours")?,
+            last_sync_at: r.try_get("last_sync_at")?,
+            last_commit: r.try_get("last_commit")?,
+            last_index_sha256: r.try_get("last_index_sha256")?,
+            last_error: r.try_get("last_error")?,
+            created_by: r.try_get("created_by")?,
+            created_at: r.try_get("created_at")?,
+            updated_at: r.try_get("updated_at")?,
+        })
+    }
+    pub async fn list_app_sources(&self) -> Result<Vec<AppSourceRow>> {
+        let rows = sqlx::query("SELECT * FROM app_sources ORDER BY CASE WHEN kind = 'official' THEN 0 ELSE 1 END, name ASC")
+            .fetch_all(&self.pool)
+            .await?;
+        rows.iter().map(Self::map_app_source).collect()
+    }
+    pub async fn get_app_source(&self, id: &str) -> Result<Option<AppSourceRow>> {
+        let row = sqlx::query("SELECT * FROM app_sources WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        row.as_ref().map(Self::map_app_source).transpose()
+    }
+    pub async fn insert_app_source(&self, s: &AppSourceRow) -> Result<()> {
+        sqlx::query("INSERT INTO app_sources (id, name, kind, url, git_ref, trust_mode, pinned_fingerprint, pending_fingerprint, auth_secret_id, enabled, auto_sync, sync_interval_hours, last_sync_at, last_commit, last_index_sha256, last_error, created_by, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)")
+            .bind(&s.id)
+            .bind(&s.name)
+            .bind(&s.kind)
+            .bind(&s.url)
+            .bind(&s.git_ref)
+            .bind(&s.trust_mode)
+            .bind(&s.pinned_fingerprint)
+            .bind(&s.pending_fingerprint)
+            .bind(&s.auth_secret_id)
+            .bind(if s.enabled { 1i64 } else { 0i64 })
+            .bind(if s.auto_sync { 1i64 } else { 0i64 })
+            .bind(s.sync_interval_hours)
+            .bind(s.last_sync_at)
+            .bind(&s.last_commit)
+            .bind(&s.last_index_sha256)
+            .bind(&s.last_error)
+            .bind(&s.created_by)
+            .bind(s.created_at)
+            .bind(s.updated_at)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+    pub async fn update_app_source(&self, s: &AppSourceRow) -> Result<bool> {
+        let res = sqlx::query("UPDATE app_sources SET name = ?, url = ?, git_ref = ?, trust_mode = ?, pinned_fingerprint = ?, pending_fingerprint = ?, auth_secret_id = ?, enabled = ?, auto_sync = ?, sync_interval_hours = ?, last_sync_at = ?, last_commit = ?, last_index_sha256 = ?, last_error = ?, updated_at = ?, version = version + 1 WHERE id = ?")
+            .bind(&s.name)
+            .bind(&s.url)
+            .bind(&s.git_ref)
+            .bind(&s.trust_mode)
+            .bind(&s.pinned_fingerprint)
+            .bind(&s.pending_fingerprint)
+            .bind(&s.auth_secret_id)
+            .bind(if s.enabled { 1i64 } else { 0i64 })
+            .bind(if s.auto_sync { 1i64 } else { 0i64 })
+            .bind(s.sync_interval_hours)
+            .bind(s.last_sync_at)
+            .bind(&s.last_commit)
+            .bind(&s.last_index_sha256)
+            .bind(&s.last_error)
+            .bind(s.updated_at)
+            .bind(&s.id)
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected() > 0)
+    }
+    pub async fn delete_app_source(&self, id: &str) -> Result<bool> {
+        sqlx::query("DELETE FROM app_catalog_cache WHERE source_id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        sqlx::query("DELETE FROM app_source_snapshots WHERE source_id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        let res = sqlx::query("DELETE FROM app_sources WHERE id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected() > 0)
+    }
+    fn map_app_snapshot(r: &sqlx::any::AnyRow) -> Result<AppSourceSnapshotRow> {
+        Ok(AppSourceSnapshotRow {
+            id: r.try_get("id")?,
+            source_id: r.try_get("source_id")?,
+            commit_sha: r.try_get("commit_sha")?,
+            index_sha256: r.try_get("index_sha256")?,
+            store_meta: serde_json::from_str(&r.try_get::<String, _>("store_meta_json")?)
+                .unwrap_or_default(),
+            signature_status: r.try_get("signature_status")?,
+            trusted_fingerprint: r.try_get("trusted_fingerprint")?,
+            status: r.try_get("status")?,
+            error: r.try_get("error")?,
+            fetched_at: r.try_get("fetched_at")?,
+            activated_at: r.try_get("activated_at")?,
+        })
+    }
+    pub async fn insert_app_snapshot(&self, s: &AppSourceSnapshotRow) -> Result<()> {
+        sqlx::query("INSERT INTO app_source_snapshots (id, source_id, commit_sha, index_sha256, store_meta_json, signature_status, trusted_fingerprint, status, error, fetched_at, activated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(&s.id)
+            .bind(&s.source_id)
+            .bind(&s.commit_sha)
+            .bind(&s.index_sha256)
+            .bind(s.store_meta.to_string())
+            .bind(&s.signature_status)
+            .bind(&s.trusted_fingerprint)
+            .bind(&s.status)
+            .bind(&s.error)
+            .bind(s.fetched_at)
+            .bind(s.activated_at)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+    pub async fn list_app_snapshots(&self, source_id: &str) -> Result<Vec<AppSourceSnapshotRow>> {
+        let rows = sqlx::query(
+            "SELECT * FROM app_source_snapshots WHERE source_id = ? ORDER BY fetched_at DESC",
+        )
+        .bind(source_id)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter().map(Self::map_app_snapshot).collect()
+    }
+    pub async fn activate_app_snapshot(
+        &self,
+        source_id: &str,
+        snapshot_id: &str,
+        now: i64,
+    ) -> Result<()> {
+        sqlx::query("UPDATE app_source_snapshots SET status = 'superseded' WHERE source_id = ? AND status = 'active' AND id <> ?")
+            .bind(source_id)
+            .bind(snapshot_id)
+            .execute(&self.pool)
+            .await?;
+        sqlx::query(
+            "UPDATE app_source_snapshots SET status = 'active', activated_at = ? WHERE id = ?",
+        )
+        .bind(now)
+        .bind(snapshot_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+    pub async fn insert_app_catalog_row(&self, r: &AppCatalogCacheRow) -> Result<()> {
+        sqlx::query("INSERT INTO app_catalog_cache (snapshot_id, source_id, app_id, version, name, summary, categories_json, icon_path, manifest_json, manifest_sha256, compose_sha256, min_rspanel_version, deprecated, signature_status, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(&r.snapshot_id)
+            .bind(&r.source_id)
+            .bind(&r.app_id)
+            .bind(&r.version)
+            .bind(&r.name)
+            .bind(&r.summary)
+            .bind(serde_json::to_string(&r.categories).unwrap_or_default())
+            .bind(&r.icon_path)
+            .bind(r.manifest.to_string())
+            .bind(&r.manifest_sha256)
+            .bind(&r.compose_sha256)
+            .bind(&r.min_rspanel_version)
+            .bind(if r.deprecated { 1i64 } else { 0i64 })
+            .bind(&r.signature_status)
+            .bind(r.synced_at)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+    pub async fn list_catalog_cache_active(
+        &self,
+        source_id: Option<&str>,
+    ) -> Result<Vec<AppCatalogCacheRow>> {
+        let sql = if source_id.is_some() {
+            "SELECT c.* FROM app_catalog_cache c JOIN app_source_snapshots s ON c.snapshot_id = s.id AND s.status = 'active' JOIN app_sources src ON src.id = c.source_id AND src.enabled = 1 WHERE c.source_id = ? ORDER BY c.app_id ASC, c.version DESC"
+        } else {
+            "SELECT c.* FROM app_catalog_cache c JOIN app_source_snapshots s ON c.snapshot_id = s.id AND s.status = 'active' JOIN app_sources src ON src.id = c.source_id AND src.enabled = 1 ORDER BY c.app_id ASC, c.version DESC"
+        };
+        let mut q = sqlx::query(sql);
+        if let Some(id) = source_id {
+            q = q.bind(id);
+        }
+        let rows = q.fetch_all(&self.pool).await?;
+        rows.iter()
+            .map(|r| {
+                Ok(AppCatalogCacheRow {
+                    snapshot_id: r.try_get("snapshot_id")?,
+                    source_id: r.try_get("source_id")?,
+                    app_id: r.try_get("app_id")?,
+                    version: r.try_get("version")?,
+                    name: r.try_get("name")?,
+                    summary: r.try_get("summary")?,
+                    categories: serde_json::from_str(&r.try_get::<String, _>("categories_json")?)
+                        .unwrap_or_default(),
+                    icon_path: r.try_get("icon_path")?,
+                    manifest: serde_json::from_str(&r.try_get::<String, _>("manifest_json")?)
+                        .unwrap_or_default(),
+                    manifest_sha256: r.try_get("manifest_sha256")?,
+                    compose_sha256: r.try_get("compose_sha256")?,
+                    min_rspanel_version: r.try_get("min_rspanel_version")?,
+                    deprecated: parse_bool_i64(r.try_get::<i64, _>("deprecated")?),
+                    signature_status: r.try_get("signature_status")?,
+                    synced_at: r.try_get("synced_at")?,
+                })
+            })
+            .collect()
+    }
+
     // ---- plugins ----
     pub async fn list_plugins(&self) -> Result<Vec<PluginRow>> {
         let rows = sqlx::query("SELECT * FROM plugins ORDER BY name ASC")
@@ -3057,6 +3338,120 @@ mod tests {
         assert!(
             store
                 .list_site_versions("site-1", 10)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[tokio::test]
+    async fn app_sources_snapshots_and_catalog_cache() {
+        let dir = std::env::temp_dir().join(format!(
+            "rspanel-storage-appstore-test-{}",
+            uuid::Uuid::now_v7()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let url = format!("sqlite://{}", dir.join("appstore.db").display());
+        let store = Store::connect(&url, 2).await.unwrap();
+        store.migrate().await.unwrap();
+        let now = now_ms();
+        let mut src = AppSourceRow {
+            id: "official".into(),
+            name: "Official".into(),
+            kind: "official".into(),
+            url: "https://github.com/DingWH03/rspanel-appstore.git".into(),
+            git_ref: Some("main".into()),
+            trust_mode: "pinned_key".into(),
+            pinned_fingerprint: Some("sha256:abc".into()),
+            pending_fingerprint: None,
+            auth_secret_id: None,
+            enabled: true,
+            auto_sync: true,
+            sync_interval_hours: 24,
+            last_sync_at: None,
+            last_commit: None,
+            last_index_sha256: None,
+            last_error: None,
+            created_by: None,
+            created_at: now,
+            updated_at: now,
+        };
+        store.insert_app_source(&src).await.unwrap();
+        assert_eq!(store.list_app_sources().await.unwrap().len(), 1);
+        src.last_commit = Some("deadbeef".into());
+        src.last_error = Some("x".into());
+        assert!(store.update_app_source(&src).await.unwrap());
+        assert_eq!(
+            store
+                .get_app_source("official")
+                .await
+                .unwrap()
+                .unwrap()
+                .last_commit
+                .as_deref(),
+            Some("deadbeef")
+        );
+        let snap = AppSourceSnapshotRow {
+            id: "snap-1".into(),
+            source_id: "official".into(),
+            commit_sha: "deadbeef".into(),
+            index_sha256: "sha256:idx".into(),
+            store_meta: serde_json::json!({"store_id":"official"}),
+            signature_status: "verified".into(),
+            trusted_fingerprint: Some("sha256:abc".into()),
+            status: "active".into(),
+            error: None,
+            fetched_at: now,
+            activated_at: Some(now),
+        };
+        store.insert_app_snapshot(&snap).await.unwrap();
+        let mut snap2 = snap.clone();
+        snap2.id = "snap-2".into();
+        snap2.status = "superseded".into();
+        snap2.activated_at = None;
+        store.insert_app_snapshot(&snap2).await.unwrap();
+        store
+            .activate_app_snapshot("official", "snap-1", now + 1)
+            .await
+            .unwrap();
+        let snaps = store.list_app_snapshots("official").await.unwrap();
+        assert_eq!(snaps.len(), 2);
+        assert!(
+            snaps
+                .iter()
+                .any(|s| s.id == "snap-1" && s.status == "active")
+        );
+        store
+            .insert_app_catalog_row(&AppCatalogCacheRow {
+                snapshot_id: "snap-1".into(),
+                source_id: "official".into(),
+                app_id: "redis".into(),
+                version: "1.0.0".into(),
+                name: "Redis".into(),
+                summary: Some("cache".into()),
+                categories: vec!["cache".into()],
+                icon_path: Some("templates/redis/1.0.0/icon.svg".into()),
+                manifest: serde_json::json!({"id":"redis","version":"1.0.0"}),
+                manifest_sha256: "sha256:m".into(),
+                compose_sha256: "sha256:c".into(),
+                min_rspanel_version: "0.1.0".into(),
+                deprecated: false,
+                signature_status: "verified".into(),
+                synced_at: now,
+            })
+            .await
+            .unwrap();
+        let catalog = store
+            .list_catalog_cache_active(Some("official"))
+            .await
+            .unwrap();
+        assert_eq!(catalog.len(), 1);
+        assert_eq!(catalog[0].app_id, "redis");
+        assert_eq!(catalog[0].categories, vec!["cache"]);
+        assert!(store.delete_app_source("official").await.unwrap());
+        assert!(
+            store
+                .list_catalog_cache_active(None)
                 .await
                 .unwrap()
                 .is_empty()
