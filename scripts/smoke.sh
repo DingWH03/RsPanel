@@ -36,13 +36,12 @@ import hashlib
 import http.client
 import json
 import os
-import shutil
 import stat
 import subprocess
 import sys
-import tempfile
 import time
 import urllib.parse
+import uuid
 
 BASE = sys.argv[1].rstrip("/")
 USER = os.environ.get("RSPANEL_SMOKE_USER", "admin")
@@ -144,7 +143,16 @@ def sha(data):
 
 
 def build_store_repo():
-    repo = tempfile.mkdtemp(prefix="rspanel-smoke-store-")
+    # /tmp is private to rspanel-server (PrivateTmp=true) and /home is hidden
+    # by ProtectHome=true, so use a world-traversable location outside /tmp.
+    base = "/srv"
+    run_root(["mkdir", "-p", base])
+    repo = os.path.join(base, f"rspanel-smoke-store-{uuid.uuid4().hex}")
+    if os.geteuid() == 0:
+        os.makedirs(repo, mode=0o700)
+    else:
+        run_root(["mkdir", "-m", "700", repo])
+        run_root(["chown", "-R", f"{os.getuid()}:{os.getgid()}", repo])
     vdir = os.path.join(repo, "templates", "demo", "1.0.0")
     os.makedirs(vdir, exist_ok=True)
     manifest = (
@@ -449,7 +457,7 @@ assert secret_value not in text
 actions = {i.get("action") for i in audits.get("items", [])}
 for expected in ("apps.install", "apps.uninstall", "stacks.apply", "stacks.remove"):
     assert expected in actions, f"missing audit action {expected}: {sorted(actions)}"
-shutil.rmtree(repo, ignore_errors=True)
+run_root(["rm", "-rf", repo])
 print("smoke: audit checks ok")
 print("smoke: ALL OK")
 PY
