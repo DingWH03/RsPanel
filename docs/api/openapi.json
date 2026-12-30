@@ -1199,7 +1199,7 @@
             "bearerAuth": []
           }
         ],
-        "summary": "Detect optional components (nginx/docker) and service state",
+        "summary": "Detect optional components (nginx/docker/fail2ban) and service state",
         "x-required-permission": "host:read"
       }
     },
@@ -1224,8 +1224,8 @@
             "bearerAuth": []
           }
         ],
-        "summary": "Install/enable whitelisted component (nginx/docker) as Job",
-        "x-required-permission": "sites:manage|containers:manage"
+        "summary": "Install/enable whitelisted component (nginx/docker/fail2ban) as Job",
+        "x-required-permission": "sites:manage|containers:manage|security:manage"
       }
     },
     "/api/v1/hosts/{host_id}/health": {
@@ -1474,6 +1474,294 @@
         ],
         "summary": "Firewall/SSH/fail2ban/baseline overview",
         "x-required-permission": "security:read"
+      }
+    },
+    "/api/v1/hosts/{host_id}/security/baseline": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Run security baseline checks",
+        "x-required-permission": "security:read"
+      }
+    },
+    "/api/v1/hosts/{host_id}/security/fail2ban": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "fail2ban status and jails",
+        "x-required-permission": "security:read"
+      }
+    },
+    "/api/v1/hosts/{host_id}/security/fail2ban/install": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Install fail2ban as component Job",
+        "x-required-permission": "security:manage"
+      }
+    },
+    "/api/v1/hosts/{host_id}/security/fail2ban/jails/{jail}": {
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Enable/disable jail or update whitelist params",
+        "x-required-permission": "security:manage"
+      }
+    },
+    "/api/v1/hosts/{host_id}/security/fail2ban/jails/{jail}/unban": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Unban an IP address from a jail",
+        "x-required-permission": "security:manage"
+      }
+    },
+    "/api/v1/hosts/{host_id}/security/firewall": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Firewall backend status and structured rules",
+        "x-required-permission": "security:read"
+      }
+    },
+    "/api/v1/hosts/{host_id}/security/firewall/apply": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Apply desired firewall spec with snapshot/rollback",
+        "x-required-permission": "security:manage"
+      }
+    },
+    "/api/v1/hosts/{host_id}/security/firewall/disable": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Disable firewall (explicit confirm required)",
+        "x-required-permission": "security:manage"
+      }
+    },
+    "/api/v1/hosts/{host_id}/security/firewall/enable": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Enable firewall (explicit confirm required)",
+        "x-required-permission": "security:manage"
+      }
+    },
+    "/api/v1/hosts/{host_id}/security/ssh": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Effective SSH config summary and pending confirmation windows",
+        "x-required-permission": "security:read"
+      }
+    },
+    "/api/v1/hosts/{host_id}/security/ssh/apply": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Apply whitelisted SSH options with confirmation window",
+        "x-required-permission": "security:manage"
+      }
+    },
+    "/api/v1/hosts/{host_id}/security/ssh/confirm": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Confirm SSH change within rollback window",
+        "x-required-permission": "security:manage"
       }
     },
     "/api/v1/hosts/{host_id}/services": {

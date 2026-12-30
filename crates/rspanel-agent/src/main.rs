@@ -241,6 +241,33 @@ async fn main() {
         socket_gid,
     });
 
+    // Recover any expired SSH confirmation transactions left from a previous process.
+    match tokio::task::spawn_blocking(rspanel_security::recover_pending).await {
+        Ok(results) => {
+            for r in results {
+                tracing::warn!(result = %r, "expired SSH change rolled back on startup");
+            }
+        }
+        Err(e) => tracing::error!("ssh pending recovery task failed: {e}"),
+    }
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        loop {
+            tick.tick().await;
+            let results = match tokio::task::spawn_blocking(rspanel_security::recover_pending).await
+            {
+                Ok(v) => v,
+                Err(e) => {
+                    tracing::error!("ssh pending recovery task failed: {e}");
+                    Vec::new()
+                }
+            };
+            for r in results {
+                tracing::warn!(result = %r, "expired SSH confirmation window rolled back");
+            }
+        }
+    });
+
     // Background sampling for host metrics history.
     let sampler_state = state.clone();
     let interval = config.host.metric_sample_interval_ms.clamp(300, 30_000);
@@ -318,7 +345,8 @@ async fn health_handler(
         "sites": rspanel_sites::detect_servers(if state.config.sites.managed_include_dir.trim().is_empty() { None } else { Some(&state.config.sites.managed_include_dir) }),
         "components": {
             "nginx": rspanel_pkg::component_status("nginx").ok(),
-            "docker": rspanel_container::status(&state.host_id)
+            "docker": rspanel_container::status(&state.host_id),
+            "fail2ban": rspanel_pkg::component_status("fail2ban").ok()
         },
         "databases": rspanel_database::capabilities(),
         "container": rspanel_container::status(&state.host_id),
@@ -382,6 +410,12 @@ fn mutating_method(m: &str) -> bool {
             | "containers.pull"
             | "components.install"
             | "logs.panel.prune"
+            | "security.firewall.apply"
+            | "security.firewall.set_enabled"
+            | "security.ssh.apply"
+            | "security.ssh.confirm"
+            | "security.fail2ban.jail_set"
+            | "security.fail2ban.unban"
     )
 }
 
@@ -481,6 +515,23 @@ fn pkg_err(e: rspanel_pkg::PkgError) -> (i32, String, String) {
         rspanel_pkg::PkgError::InvalidName(m) => (-32602, "invalid_argument".into(), m),
         rspanel_pkg::PkgError::Command(m) => (-32000, "operation_failed".into(), m),
         rspanel_pkg::PkgError::Io(e) => (-32000, "operation_failed".into(), e.to_string()),
+    }
+}
+
+fn sec_err(e: rspanel_security::SecurityError) -> (i32, String, String) {
+    use rspanel_security::SecurityError as E;
+    match e {
+        E::Invalid(m) => (-32602, "invalid_argument".into(), m),
+        E::NotSupported(m) => (-32012, "not_supported".into(), m),
+        E::DependencyMissing(m) => (-32012, "dependency_missing".into(), m),
+        E::Conflict(m) => (-32009, "conflict".into(), m),
+        E::ConfigValidation(m) => (-32010, "config_validation_failed".into(), m),
+        E::Confirmation(m) => (-32010, "confirmation_failed".into(), m),
+        E::NotFound(m) => (-32004, "not_found".into(), m),
+        E::ApplyFailedRolledBack(m) => (-32000, "apply_failed_rolled_back".into(), m),
+        E::ReloadFailed(m) => (-32000, "reload_failed".into(), m),
+        E::Command(m) => (-32000, "operation_failed".into(), m),
+        E::Io(e) => (-32000, "operation_failed".into(), e.to_string()),
     }
 }
 
@@ -726,6 +777,7 @@ async fn dispatch_inner(state: &SharedState, method: &str, params: Value) -> Rpc
         }
         "components.status" => {
             let nginx = rspanel_pkg::component_status("nginx").map_err(pkg_err)?;
+            let fail2ban = rspanel_pkg::component_status("fail2ban").map_err(pkg_err)?;
             let docker = rspanel_container::status(&state.host_id);
             Ok(json!({
                 "items": [
@@ -748,6 +800,15 @@ async fn dispatch_inner(state: &SharedState, method: &str, params: Value) -> Rpc
                         "service": "docker",
                         "compose_available": docker.compose_available,
                         "message": docker.message
+                    },
+                    {
+                        "id": "fail2ban",
+                        "name": fail2ban.name,
+                        "installed": fail2ban.installed,
+                        "running": fail2ban.running,
+                        "version": fail2ban.version,
+                        "service": fail2ban.service,
+                        "message": fail2ban.message
                     }
                 ]
             }))
@@ -868,9 +929,76 @@ async fn dispatch_inner(state: &SharedState, method: &str, params: Value) -> Rpc
             serde_json::to_value(rspanel_security::overview(&state.host_id))
                 .map_err(|e| internal(e.to_string()))?,
         ),
+        "security.firewall.capabilities" => {
+            let ctx = rspanel_security::SecurityContext::default();
+            Ok(rspanel_security::firewall_capabilities(&ctx))
+        }
         "security.firewall.status" => Ok(rspanel_security::firewall()),
+        "security.firewall.apply" => {
+            let p = params.clone();
+            let result = tokio::task::spawn_blocking(move || rspanel_security::firewall_apply(&p))
+                .await
+                .map_err(|e| internal(format!("firewall apply task failed: {e}")))?
+                .map_err(sec_err)?;
+            Ok(result)
+        }
+        "security.firewall.set_enabled" => {
+            let enabled = params
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .ok_or_else(|| invalid("enabled boolean is required"))?;
+            let confirm = params
+                .get("confirm")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let result = tokio::task::spawn_blocking(move || {
+                rspanel_security::firewall_set_enabled(enabled, confirm)
+            })
+            .await
+            .map_err(|e| internal(format!("firewall toggle task failed: {e}")))?
+            .map_err(sec_err)?;
+            Ok(result)
+        }
         "security.ssh.status" => Ok(rspanel_security::ssh_status()),
+        "security.ssh.apply" => {
+            let host_id = state.host_id.clone();
+            let p = params.clone();
+            let result =
+                tokio::task::spawn_blocking(move || rspanel_security::ssh_apply(&host_id, &p))
+                    .await
+                    .map_err(|e| internal(format!("ssh apply task failed: {e}")))?
+                    .map_err(sec_err)?;
+            Ok(result)
+        }
+        "security.ssh.confirm" => {
+            let token = str_param(&params, "confirm_token")?.to_string();
+            let host_id = state.host_id.clone();
+            let result = tokio::task::spawn_blocking(move || {
+                rspanel_security::ssh_confirm(&host_id, &token)
+            })
+            .await
+            .map_err(|e| internal(format!("ssh confirm task failed: {e}")))?
+            .map_err(sec_err)?;
+            Ok(result)
+        }
         "security.fail2ban.status" => Ok(rspanel_security::fail2ban_status()),
+        "security.fail2ban.jail_set" => {
+            let p = params.clone();
+            let result =
+                tokio::task::spawn_blocking(move || rspanel_security::fail2ban_jail_set(&p))
+                    .await
+                    .map_err(|e| internal(format!("fail2ban jail task failed: {e}")))?
+                    .map_err(sec_err)?;
+            Ok(result)
+        }
+        "security.fail2ban.unban" => {
+            let p = params.clone();
+            let result = tokio::task::spawn_blocking(move || rspanel_security::fail2ban_unban(&p))
+                .await
+                .map_err(|e| internal(format!("fail2ban unban task failed: {e}")))?
+                .map_err(sec_err)?;
+            Ok(result)
+        }
         "security.baseline.check" => Ok(json!({ "checks": rspanel_security::baseline() })),
         "operations.list" => {
             let mut items = Vec::new();

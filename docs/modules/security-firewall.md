@@ -1,6 +1,6 @@
 # 防火墙与安全模块（security-firewall）
 
-> 实现状态（v0.1.0 未发布）：已实现防火墙/SSH/fail2ban 状态与基线只读概览及页面；规则修改、SSH 确认窗口自动回滚与 fail2ban 管理待完成。
+> 实现状态（v0.1.0 未发布）：已实现 UFW/firewalld 状态与统一规则、快照/apply/启停回滚；SSH 白名单受管片段、`sshd -t` 校验、持久化待确认事务与 Agent 本地回滚定时器（含启动恢复）；fail2ban 状态/受管 jail/解封/组件 Job 安装；7 项基线检查与修复建议、权限/审计/SSE 与前端页面。SSH 公钥、基线自动修复与更多后端列入 v0.2+。
 
 ## 1. 职责与边界
 
@@ -60,9 +60,10 @@
 | 方法 | 参数要点 | 返回/说明 |
 |------|----------|-----------|
 | `security.firewall.capabilities` | `{ host_id? }` | 后端类型、可用性、状态 |
-| `security.firewall.status` | `{ host_id? }` | 后端、启用状态、默认策略、统一规则列表、原始摘要 |
-| `security.firewall.apply` | `{ desired: FirewallSpec, expected_version? }` | 快照/应用/读回验证；失败回滚；返回新状态 |
-| `security.firewall.set_enabled` | `{ enabled: bool, confirm?: ... }` | 启用/禁用（快照+回滚） |
+| `security.firewall.capabilities` | `{ host_id? }` | 后端探测与支持列表 |
+| `security.firewall.status` | `{ host_id? }` | 后端、启用状态、默认策略、统一规则列表、版本哈希与摘要 |
+| `security.firewall.apply` | `{ default_inbound, rules, version? }` | 快照/应用/读回验证；失败回滚；返回新状态与快照路径 |
+| `security.firewall.set_enabled` | `{ enabled: bool, confirm: bool }` | 启用/禁用（快照+校验+失败恢复） |
 | `security.ssh.status` | `{}` | 生效配置摘要、受管片段内容/存在性、当前端口 |
 | `security.ssh.apply` | `{ host_id, options: SshOptions }` | 持久化待确认事务并启动确认窗口，返回 `{ confirm_token, expires_at, operation_id }`；校验失败不改动 |
 | `security.ssh.confirm` | `{ host_id, confirm_token }` | 校验一次性 token + 当前配置哈希，确认成功并取消回滚 |
@@ -77,13 +78,13 @@
 | 方法与路径 | 权限 | 说明 |
 |------------|------|------|
 | `GET /api/v1/hosts/{host_id}/security/firewall` | `security:read` | 后端/状态/规则 |
-| `POST /api/v1/hosts/{host_id}/security/firewall/apply` | `security:manage` | 应用期望规则（202 Job；风险确认字段） |
-| `POST /api/v1/hosts/{host_id}/security/firewall/enable` / `disable` | `security:manage` | 启用/禁用（确认 + Job） |
+| `POST /api/v1/hosts/{host_id}/security/firewall/apply` | `security:manage` | 同步校验并应用期望规则（返回新状态与快照路径；未放行 SSH 端口时要求 `confirm=true`，失败自动回滚并返回 `apply_failed_rolled_back`） |
+| `POST /api/v1/hosts/{host_id}/security/firewall/enable` / `disable` | `security:manage` | 启用/禁用（要求 `confirm=true`；快照+状态读回验证，失败恢复原状态） |
 | `GET /api/v1/hosts/{host_id}/security/ssh` | `security:read` | 当前 SSH 配置摘要、受管片段与待确认窗口状态 |
-| `POST /api/v1/hosts/{host_id}/security/ssh/apply` | `security:manage` | 提交 SSH 变更（202 Job；返回确认窗口 token/expires_at；审计） |
-| `POST /api/v1/hosts/{host_id}/security/ssh/confirm` | `security:manage` | 确认变更（取消自动回滚） |
+| `POST /api/v1/hosts/{host_id}/security/ssh/apply` | `security:manage` | 同步校验并应用 SSH 白名单选项（202，返回一次性确认 token/expires_at/operation_id；token 不写审计/SSE；审计） |
+| `POST /api/v1/hosts/{host_id}/security/ssh/confirm` | `security:manage` | 校验一次性 token + 当前片段哈希并确认变更（取消自动回滚；失败返回 `confirmation_failed`） |
 | `GET /api/v1/hosts/{host_id}/security/fail2ban` | `security:read` | fail2ban 状态 |
-| `POST /api/v1/hosts/{host_id}/security/fail2ban/install` | `security:manage` | 安装 fail2ban（202 Job） |
+| `POST /api/v1/hosts/{host_id}/security/fail2ban/install` | `security:manage` | 通过 `components.install` Job 安装/启用 fail2ban（202 Job） |
 | `PATCH /api/v1/hosts/{host_id}/security/fail2ban/jails/{jail}` | `security:manage` | 启用/禁用/参数 |
 | `POST /api/v1/hosts/{host_id}/security/fail2ban/jails/{jail}/unban` | `security:manage` | 解封 IP |
 | `GET /api/v1/hosts/{host_id}/security/baseline` | `security:read` | 安全基线检查结果（可带缓存时间） |

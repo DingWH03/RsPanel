@@ -460,7 +460,9 @@ pub fn map_agent_error(err: AgentClientError, host_id: &str) -> ApiError {
                 "apply_failed_rolled_back" => {
                     (StatusCode::UNPROCESSABLE_ENTITY, "apply_failed_rolled_back")
                 }
-                "operation_conflict" | "file_changed" | "stale_operation" => {
+                "reload_failed" => (StatusCode::BAD_GATEWAY, "reload_failed"),
+                "confirmation_failed" => (StatusCode::CONFLICT, "confirmation_failed"),
+                "operation_conflict" | "file_changed" | "stale_operation" | "conflict" => {
                     (StatusCode::CONFLICT, "conflict")
                 }
                 "host_mismatch" => (StatusCode::FORBIDDEN, "host_mismatch"),

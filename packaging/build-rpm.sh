@@ -79,6 +79,9 @@ fi
 %dir %attr(0750,root,rspanel) /var/lib/rspanel
 %dir %attr(0750,rspanel,rspanel) /var/lib/rspanel/server
 %dir %attr(0750,rspanel,rspanel) /var/lib/rspanel/plugins
+%dir %attr(0700,root,root) /var/lib/rspanel/agent
+%dir %attr(0700,root,root) /var/lib/rspanel/agent/pending
+%dir %attr(0700,root,root) /var/lib/rspanel/agent/security
 %dir %attr(0750,root,rspanel) /var/log/rspanel
 %dir %attr(0750,rspanel,rspanel) /var/log/rspanel/server
 %dir %attr(0750,root,rspanel) /var/log/rspanel/agent

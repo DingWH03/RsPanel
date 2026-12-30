@@ -61,7 +61,14 @@
 
 ## 7. 安全与防火墙
 
-- [x] 防火墙/SSH/fail2ban 状态与安全基线检查（只读）API 与页面
+- [x] 防火墙后端探测（UFW/firewalld）与统一结构化规则模型（action/protocol/port 或范围/source CIDR/interface/comment、默认入站策略、版本哈希）
+- [x] 防火墙规则应用：参数白名单校验、未放行当前 SSH 端口时要求确认（`confirmation_required`）、快照写入 `/var/lib/rspanel/agent/security/backups/firewall/`、应用后读回验证，失败自动回滚并返回 `apply_failed_rolled_back`
+- [x] 防火墙启用/停用：二次确认（`confirm=true`）、快照与状态读回校验、失败恢复原状态；UFW 与 firewalld 命令参数数组调用
+- [x] SSH 加固白名单选项：`port`/`password_authentication`/`permit_root_login`/`pubkey_authentication`/`max_auth_tries`/`permit_empty_passwords`/`allow_tcp_forwarding`/`x11_forwarding`；受管片段 `/etc/ssh/sshd_config.d/99-rspanel.conf`，自动补 `Include`、`sshd -t` 校验、`systemctl reload ssh/sshd`
+- [x] SSH 延迟确认与自动回滚：待确认事务持久化 `/var/lib/rspanel/agent/pending/<operation_id>.json`（旧配置、新片段哈希、一次性 token 哈希、过期时间）；默认 60 秒窗口（10–600 秒可配）；确认需 token + 当前片段哈希校验；超时、reload 失败或 Agent 重启后由本地定时器自动恢复并记录结果；SSE `ssh.pending_confirm` 仅推送元数据不含 token
+- [x] fail2ban 管理：安装/服务/版本/jail/封禁 IP 状态；受管配置 `/etc/fail2ban/jail.d/99-rspanel.local`（`enabled`/`maxretry`/`bantime`/`findtime` 白名单、保留其他 section、reload 失败自动回滚）；IP 校验解封；`fail2ban` 组件 Job 安装（apt/dnf/pacman 映射）
+- [x] 安全基线检查 7 项：防火墙启用、SSH root 登录、密码认证、SSH 端口、MaxAuthTries、空密码、fail2ban，并给出修复建议
+- [x] 安全接口权限 `security:read`/`security:manage`、关键变更成功/失败审计、`resources` SSE 安全事件、安全中心页面（规则编辑/应用/启停、SSH 表单与倒计时确认、fail2ban jail/解封、基线表格）
 - [x] 登录与 SSH 连接监视事件（见第 10 节日志与监视）
 
 ## 8. 用户、认证与权限
@@ -139,7 +146,7 @@
 ## 14. 打包、安装与工程基础（工程交付）
 
 - [x] 19 个 Rust workspace crate 与依赖边界；三后端迁移 SQL（SQLite 已实测，PG/MySQL schema 就绪）
-- [x] OpenAPI 3.1 导出（`docs/api/openapi.json`，当前 88 条路径）与前端生成物漂移检查
+- [x] OpenAPI 3.1 导出（`docs/api/openapi.json`，当前 100 条路径）与前端生成物漂移检查
 - [x] React + TypeScript + Vite SPA，内嵌于 `rspanel-server`，SPA fallback 与静态缓存头
 - [x] systemd 单元、`rspanel` 系统用户/组（sysusers）、tmpfiles（含 `/var/log/rspanel`）、配置模板
 - [x] deb/rpm/pacman 打包脚本；本机 Debian arm64 `.deb` 安装/升级、systemd 启动、组件安装、日志中心与接口冒烟验证
@@ -148,4 +155,4 @@
 
 ## 说明
 
-- 未实现能力（如 SSE 实时日志流、安全变更、站点 PATCH/回滚、ACME 证书、数据库纳管、Compose/应用部署、WASM 插件、系统工具箱、多机 M7/M8 等）不在本文件宣称；请按 [roadmap.md](roadmap.md) 的成熟产品功能分解总览与 N1–N4 任务推进，验收通过后移入本文件。
+- 未实现能力（如 SSE 实时日志流、站点 PATCH/回滚、ACME 证书、数据库纳管、Compose/应用部署、WASM 插件、系统工具箱、多机 M7/M8 等）不在本文件宣称；请按 [roadmap.md](roadmap.md) 的成熟产品功能分解总览与 N1–N4 任务推进，验收通过后移入本文件。

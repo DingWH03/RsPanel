@@ -65,7 +65,7 @@ pub struct ComponentInstallResult {
     pub message: String,
 }
 
-pub const COMPONENTS: &[&str] = &["nginx", "docker"];
+pub const COMPONENTS: &[&str] = &["nginx", "docker", "fail2ban"];
 
 pub fn valid_component(component: &str) -> bool {
     COMPONENTS.contains(&component)
@@ -212,6 +212,7 @@ pub fn component_packages(component: &str, info: &PackageInfo) -> Result<Vec<Str
     }
     let names: &[&str] = match (component, info.manager.as_str()) {
         ("nginx", "apt" | "dnf" | "pacman") => &["nginx"],
+        ("fail2ban", "apt" | "dnf" | "pacman") => &["fail2ban"],
         ("docker", "apt") => &["docker.io"],
         ("docker", "pacman") => &["docker"],
         ("docker", "dnf") => {
@@ -344,6 +345,28 @@ pub fn component_status(component: &str) -> Result<ComponentStatus> {
                 },
             })
         }
+        "fail2ban" => {
+            let installed = command_exists("fail2ban-client");
+            let version = installed
+                .then(|| command_output("fail2ban-client", &["--version"]))
+                .flatten();
+            let running = installed && service_active("fail2ban");
+            Ok(ComponentStatus {
+                id: "fail2ban".into(),
+                name: "fail2ban".into(),
+                installed,
+                running,
+                version,
+                service: Some("fail2ban".into()),
+                message: if !installed {
+                    Some("fail2ban-client is not installed".into())
+                } else if !running {
+                    Some("fail2ban service is not active".into())
+                } else {
+                    None
+                },
+            })
+        }
         _ => unreachable!(),
     }
 }
@@ -383,6 +406,7 @@ pub fn ensure_component(component: &str) -> Result<ComponentInstallResult> {
     let already_installed = match component {
         "nginx" => nginx_binary().is_some(),
         "docker" => command_exists("docker"),
+        "fail2ban" => command_exists("fail2ban-client"),
         _ => false,
     };
     if !already_installed {
@@ -448,6 +472,27 @@ pub fn ensure_component(component: &str) -> Result<ComponentInstallResult> {
                 "docker installed and service enabled; existing daemon.json preserved".into()
             };
         }
+        "fail2ban" => {
+            name = "fail2ban".to_string();
+            if !command_exists("fail2ban-client") {
+                return Err(PkgError::NotAvailable(
+                    "fail2ban-client is still missing after installation".into(),
+                ));
+            }
+            service_enabled = ensure_service("fail2ban")?;
+            let out = Command::new("fail2ban-client").arg("--version").output()?;
+            healthy = out.status.success();
+            if !healthy {
+                return Err(PkgError::Command(
+                    "fail2ban installed but fail2ban-client check failed".into(),
+                ));
+            }
+            message = if already_installed {
+                "fail2ban was already installed; service verified".into()
+            } else {
+                "fail2ban installed and service enabled".into()
+            };
+        }
         _ => unreachable!(),
     }
     Ok(ComponentInstallResult {
@@ -493,6 +538,7 @@ mod tests {
     fn component_whitelist_and_package_mapping() {
         assert!(valid_component("nginx"));
         assert!(valid_component("docker"));
+        assert!(valid_component("fail2ban"));
         assert!(!valid_component("bash"));
         assert_eq!(
             component_packages("nginx", &info("apt", "debian")).unwrap(),
@@ -501,6 +547,10 @@ mod tests {
         assert_eq!(
             component_packages("docker", &info("apt", "debian")).unwrap(),
             vec!["docker.io"]
+        );
+        assert_eq!(
+            component_packages("fail2ban", &info("apt", "debian")).unwrap(),
+            vec!["fail2ban"]
         );
         assert_eq!(
             component_packages("docker", &info("pacman", "arch")).unwrap(),

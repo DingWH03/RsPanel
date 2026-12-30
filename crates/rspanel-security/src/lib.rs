@@ -1,14 +1,49 @@
-//! Firewall / SSH / fail2ban / baseline inspection (read-mostly baseline).
+//! Host security: firewall, SSH hardening, fail2ban, baseline checks and SSH events.
+pub mod context;
+pub mod fail2ban;
+pub mod firewall;
+pub mod ssh;
+
 use rspanel_proto::{BaselineCheck, SecurityOverview};
-use serde_json::{Value, json};
-use std::fs;
+use serde_json::Value;
 use std::process::Command;
 use thiserror::Error;
+
+pub use context::SecurityContext;
+pub use fail2ban::{fail2ban_jail_set_with, fail2ban_status_with, fail2ban_unban_with};
+pub use firewall::{
+    FirewallRule, FirewallStatus, firewall_apply_with, firewall_capabilities,
+    firewall_set_enabled_with, firewall_status_with,
+};
+pub use ssh::{
+    SshOptions, recover_pending_with, ssh_apply_with, ssh_confirm_with, ssh_pending_summaries_with,
+    ssh_status_with,
+};
 
 #[derive(Debug, Error)]
 pub enum SecurityError {
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
+    #[error("invalid argument: {0}")]
+    Invalid(String),
+    #[error("not supported: {0}")]
+    NotSupported(String),
+    #[error("dependency missing: {0}")]
+    DependencyMissing(String),
+    #[error("conflict: {0}")]
+    Conflict(String),
+    #[error("config validation failed: {0}")]
+    ConfigValidation(String),
+    #[error("command failed: {0}")]
+    Command(String),
+    #[error("apply failed and rolled back: {0}")]
+    ApplyFailedRolledBack(String),
+    #[error("reload failed: {0}")]
+    ReloadFailed(String),
+    #[error("confirmation failed: {0}")]
+    Confirmation(String),
+    #[error("not found: {0}")]
+    NotFound(String),
 }
 pub type Result<T> = std::result::Result<T, SecurityError>;
 
@@ -16,21 +51,6 @@ fn command_exists(name: &str) -> bool {
     std::env::var_os("PATH")
         .map(|paths| std::env::split_paths(&paths).any(|p| p.join(name).is_file()))
         .unwrap_or(false)
-}
-fn run_ok(bin: &str, args: &[&str]) -> Option<String> {
-    let out = Command::new(bin).args(args).output().ok()?;
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    )
-    .trim()
-    .to_string();
-    if out.status.success() {
-        Some(text)
-    } else {
-        None
-    }
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -202,71 +222,59 @@ pub fn ssh_events(since_ms: i64) -> Result<Vec<SshConnectionEvent>> {
     Ok(events)
 }
 
+fn default_ctx() -> SecurityContext {
+    SecurityContext::default()
+}
+
 pub fn firewall() -> Value {
-    if command_exists("ufw") {
-        let status = run_ok("ufw", &["status", "verbose"]).unwrap_or_default();
-        let active = status.to_ascii_lowercase().contains("status: active");
-        let rules: Vec<String> = status
-            .lines()
-            .filter(|l| l.contains("ALLOW") || l.contains("DENY") || l.contains("REJECT"))
-            .map(|l| l.trim().to_string())
-            .collect();
-        return json!({ "backend": "ufw", "available": true, "active": active, "rules": rules, "summary": status.lines().take(12).collect::<Vec<_>>().join("\n") });
-    }
-    if command_exists("firewall-cmd") {
-        let state = run_ok("firewall-cmd", &["--state"]).unwrap_or_else(|| "unknown".into());
-        let rules = run_ok("firewall-cmd", &["--list-all"]).unwrap_or_default();
-        return json!({ "backend": "firewalld", "available": true, "active": state.trim() == "running", "rules": rules.lines().map(|s| s.to_string()).collect::<Vec<_>>(), "summary": rules });
-    }
-    json!({ "backend": null, "available": false, "active": false, "rules": [], "summary": "no supported firewall backend (ufw/firewalld) detected" })
+    serde_json::to_value(firewall_status_with(&default_ctx())).unwrap_or(Value::Null)
 }
 
 pub fn ssh_status() -> Value {
-    let managed_path = "/etc/ssh/sshd_config.d/99-rspanel.conf";
-    let managed = fs::read_to_string(managed_path).ok();
-    let effective = run_ok("sshd", &["-T"]).or_else(|| {
-        run_ok(
-            "sshd",
-            &["-T", "-C", "user=root,host=localhost,addr=127.0.0.1"],
-        )
-    });
-    let mut port = 22u16;
-    let mut password_auth = "unknown".to_string();
-    let mut root_login = "unknown".to_string();
-    if let Some(text) = &effective {
-        for line in text.lines() {
-            let mut p = line.split_whitespace();
-            match (p.next(), p.next()) {
-                (Some("port"), Some(v)) => {
-                    if let Ok(n) = v.parse() {
-                        port = n;
-                    }
-                }
-                (Some("passwordauthentication"), Some(v)) => password_auth = v.to_string(),
-                (Some("permitrootlogin"), Some(v)) => root_login = v.to_string(),
-                _ => {}
-            }
-        }
-    }
-    json!({ "available": command_exists("sshd") || command_exists("ssh"), "port": port, "password_authentication": password_auth, "permit_root_login": root_login, "managed_fragment": managed, "managed_fragment_path": managed_path, "effective_available": effective.is_some() })
+    ssh_status_with(&default_ctx())
 }
 
 pub fn fail2ban_status() -> Value {
-    let installed = command_exists("fail2ban-client");
-    let active = run_ok("systemctl", &["is-active", "fail2ban"])
-        .map(|s| s.trim() == "active")
-        .unwrap_or(false);
-    let jails = if installed {
-        run_ok("fail2ban-client", &["status"]).unwrap_or_default()
-    } else {
-        String::new()
-    };
-    json!({ "available": installed, "active": active, "summary": jails })
+    fail2ban_status_with(&default_ctx())
+}
+
+pub fn firewall_apply(params: &Value) -> Result<Value> {
+    firewall_apply_with(&default_ctx(), params)
+}
+
+pub fn firewall_set_enabled(enabled: bool, confirm: bool) -> Result<Value> {
+    firewall_set_enabled_with(&default_ctx(), enabled, confirm)
+}
+
+pub fn ssh_apply(host_id: &str, params: &Value) -> Result<Value> {
+    ssh_apply_with(&default_ctx(), host_id, params)
+}
+
+pub fn ssh_confirm(host_id: &str, token: &str) -> Result<Value> {
+    ssh_confirm_with(&default_ctx(), host_id, token)
+}
+
+pub fn fail2ban_jail_set(params: &Value) -> Result<Value> {
+    fail2ban_jail_set_with(&default_ctx(), params)
+}
+
+pub fn fail2ban_unban(params: &Value) -> Result<Value> {
+    fail2ban_unban_with(&default_ctx(), params)
+}
+
+pub fn recover_pending() -> Vec<Value> {
+    recover_pending_with(&default_ctx(), context::now_ms())
 }
 
 pub fn baseline() -> Vec<BaselineCheck> {
     let fw = firewall();
     let fw_active = fw.get("active").and_then(Value::as_bool).unwrap_or(false);
+    let fw_backend = fw.get("backend").and_then(Value::as_str).unwrap_or("none");
+    let fw_rules = fw
+        .get("rules")
+        .and_then(Value::as_array)
+        .map(Vec::len)
+        .unwrap_or(0);
     let ssh = ssh_status();
     let f2b = fail2ban_status();
     let f2b_active = f2b.get("active").and_then(Value::as_bool).unwrap_or(false);
@@ -280,6 +288,16 @@ pub fn baseline() -> Vec<BaselineCheck> {
         .and_then(Value::as_str)
         .unwrap_or("unknown")
         .to_string();
+    let ssh_port = ssh.get("port").and_then(Value::as_u64).unwrap_or(22);
+    let max_auth = ssh
+        .get("max_auth_tries")
+        .and_then(Value::as_str)
+        .and_then(|s| s.parse::<u64>().ok());
+    let empty_pw = ssh
+        .get("permit_empty_passwords")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown")
+        .to_string();
     vec![
         BaselineCheck {
             id: "firewall_enabled".into(),
@@ -289,11 +307,11 @@ pub fn baseline() -> Vec<BaselineCheck> {
             } else {
                 "warn".into()
             },
-            detail: fw
-                .get("summary")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string(),
+            detail: if fw_active {
+                format!("backend={fw_backend}, rules={fw_rules}")
+            } else {
+                format!("backend={fw_backend}, inactive")
+            },
             remediation: if fw_active {
                 None
             } else {
@@ -327,6 +345,46 @@ pub fn baseline() -> Vec<BaselineCheck> {
             remediation: Some("建议使用公钥认证并关闭密码登录".into()),
         },
         BaselineCheck {
+            id: "ssh_port".into(),
+            title: "SSH 端口".into(),
+            status: if ssh_port == 22 {
+                "warn".into()
+            } else {
+                "pass".into()
+            },
+            detail: format!("Port={ssh_port}"),
+            remediation: Some("建议改用非默认端口并在防火墙放行新端口后再变更".into()),
+        },
+        BaselineCheck {
+            id: "ssh_max_auth_tries".into(),
+            title: "SSH MaxAuthTries".into(),
+            status: match max_auth {
+                Some(n) if n <= 4 => "pass".into(),
+                Some(_) => "warn".into(),
+                None => "unknown".into(),
+            },
+            detail: format!(
+                "MaxAuthTries={}",
+                max_auth
+                    .map(|n| n.to_string())
+                    .unwrap_or_else(|| "unknown".into())
+            ),
+            remediation: Some("建议设置 MaxAuthTries 3 或 4".into()),
+        },
+        BaselineCheck {
+            id: "ssh_empty_passwords".into(),
+            title: "SSH 禁止空密码".into(),
+            status: if empty_pw == "no" {
+                "pass".into()
+            } else if empty_pw == "yes" {
+                "warn".into()
+            } else {
+                "unknown".into()
+            },
+            detail: format!("PermitEmptyPasswords={empty_pw}"),
+            remediation: Some("设置 PermitEmptyPasswords no".into()),
+        },
+        BaselineCheck {
             id: "fail2ban".into(),
             title: "fail2ban 运行中".into(),
             status: if f2b_active {
@@ -335,7 +393,13 @@ pub fn baseline() -> Vec<BaselineCheck> {
                 "warn".into()
             },
             detail: if f2b_active {
-                "active".into()
+                format!(
+                    "active, jails={}",
+                    f2b.get("jails")
+                        .and_then(Value::as_array)
+                        .map(Vec::len)
+                        .unwrap_or(0)
+                )
             } else {
                 "not active or not installed".into()
             },
@@ -405,7 +469,7 @@ mod tests {
     fn overview_has_baseline() {
         let o = overview("local");
         assert_eq!(o.host_id, "local");
-        assert_eq!(o.baseline.len(), 4);
+        assert_eq!(o.baseline.len(), 7);
         assert!(o.firewall.is_object());
     }
 }

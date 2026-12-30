@@ -1740,10 +1740,14 @@ name = "rspanel-security"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "hex",
+ "rand 0.8.8",
  "rspanel-proto",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror 2.0.27",
+ "uuid",
 ]
 
 [[package]]

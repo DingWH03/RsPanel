@@ -296,20 +296,44 @@ pub async fn components_install(
     let required_perm = match component.as_str() {
         "nginx" => "sites:manage",
         "docker" => "containers:manage",
-        _ => return Err(ApiError::bad_request("component must be nginx or docker")),
+        "fail2ban" => "security:manage",
+        _ => {
+            return Err(ApiError::bad_request(
+                "component must be nginx, docker or fail2ban",
+            ));
+        }
     };
     require_perm(&auth, required_perm)?;
     check_csrf(&auth, &headers)?;
+    create_component_install_job(
+        &state,
+        &auth,
+        &headers,
+        &host_id,
+        &component,
+        "components.install",
+    )
+    .await
+}
+
+pub(crate) async fn create_component_install_job(
+    state: &Arc<AppState>,
+    auth: &AuthUser,
+    headers: &HeaderMap,
+    host_id: &str,
+    component: &str,
+    audit_action: &str,
+) -> Result<Response, ApiError> {
     let job_id = new_id();
     let op_id = new_id();
     let fencing = uuid::Uuid::now_v7().to_string();
     let now = now_ms();
     let row = JobRow {
         id: job_id.clone(),
-        host_id: host_id.clone(),
+        host_id: host_id.to_string(),
         kind: "components.install".into(),
         target_type: Some("component".into()),
-        target_id: Some(component.clone()),
+        target_id: Some(component.to_string()),
         status: "queued".into(),
         progress: Some(0),
         message: Some(format!("install component {component}")),
@@ -341,16 +365,16 @@ pub async fn components_install(
         }),
     });
     audit(
-        &state,
-        Some(&auth),
-        "components.install",
-        Some(&host_id),
+        state,
+        Some(auth),
+        audit_action,
+        Some(host_id),
         Some("component"),
-        Some(&component),
+        Some(component),
         "success",
         None,
         Some(json!({"component": component, "job_id": job_id})),
-        Some(&headers),
+        Some(headers),
     )
     .await;
     let dto = job_row_to_dto(&row);

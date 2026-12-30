@@ -54,7 +54,14 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Managed stack list placeholder API and page empty state (Compose deployment is not in this baseline; see roadmap)
 
 ## 7. Security & Firewall
-- [x] Firewall/SSH/fail2ban status and security baseline checks (read-only) API and page
+- [x] Firewall backend detection (UFW/firewalld) and unified structured rule model (action/protocol/port or range/source CIDR/interface/comment, default inbound policy, version hash)
+- [x] Firewall rule apply: strict validation, confirmation required when current SSH port is not allowed (`confirmation_required`), snapshot under `/var/lib/rspanel/agent/security/backups/firewall/`, read-back verification, automatic rollback on failure with `apply_failed_rolled_back`
+- [x] Firewall enable/disable: explicit confirmation (`confirm=true`), snapshot and read-back verification, restore previous state on failure; UFW and firewalld commands invoked as argument arrays
+- [x] SSH hardening allowlist options: `port`/`password_authentication`/`permit_root_login`/`pubkey_authentication`/`max_auth_tries`/`permit_empty_passwords`/`allow_tcp_forwarding`/`x11_forwarding`; managed fragment `/etc/ssh/sshd_config.d/99-rspanel.conf`, automatic `Include`, `sshd -t` validation, `systemctl reload ssh/sshd`
+- [x] SSH delayed confirmation and auto rollback: pending transaction persisted at `/var/lib/rspanel/agent/pending/<operation_id>.json` (old config, new fragment hash, one-time token hash, expiry); default 60s window (10–600s configurable); confirm verifies token + current fragment hash; timeout, reload failure or Agent restart triggers local rollback and records result; SSE `ssh.pending_confirm` carries metadata only, never the token
+- [x] fail2ban management: install/service/version/jails/banned IP status; managed config `/etc/fail2ban/jail.d/99-rspanel.local` (`enabled`/`maxretry`/`bantime`/`findtime` allowlist, preserves other sections, rolls back if reload fails); validated IP unban; `fail2ban` component Job install (apt/dnf/pacman mapping)
+- [x] Security baseline with 7 checks: firewall enabled, SSH root login, password auth, SSH port, MaxAuthTries, empty passwords, fail2ban, with remediation hints
+- [x] Security API permissions `security:read`/`security:manage`, success/failure audit for key mutations, `resources` SSE security events, Security Center page (rule editor/apply/toggle, SSH form with countdown confirmation, fail2ban jail/unban, baseline table)
 - [x] Login and SSH connection monitoring events (see §10)
 
 ## 8. Users, Authentication & RBAC
@@ -125,7 +132,7 @@ This file records **implemented and locally verified** user-facing capabilities.
 
 ## 14. Packaging, Installation & Engineering Foundation
 - [x] 19-crate Rust workspace and dependency boundaries; three-backend migration SQL (SQLite verified, PG/MySQL schema ready)
-- [x] OpenAPI 3.1 export (`docs/api/openapi.json`, 88 paths) and frontend generation drift check
+- [x] OpenAPI 3.1 export (`docs/api/openapi.json`, 100 paths) and frontend generation drift check
 - [x] React + TypeScript + Vite SPA embedded in `rspanel-server`, SPA fallback and static cache headers
 - [x] systemd units, `rspanel` system user/group (sysusers), tmpfiles (including `/var/log/rspanel`), config templates
 - [x] deb/rpm/pacman packaging scripts; local Debian arm64 `.deb` install/upgrade, systemd startup, component install, log center and API smoke verification
@@ -133,4 +140,4 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Local quality gates: cargo fmt/clippy/test, frontend lint/typecheck/test/build, OpenAPI generation check, docs link check, version consistency check
 
 ## Notes
-Unimplemented capabilities ( SSE live log tail, security mutations, site PATCH/rollback, ACME certificates, database management, Compose/app deployment, WASM plugins, system toolbox, multi-host M7/M8, etc.) are tracked in [roadmap.md](roadmap.md) under the same feature domains and N1–N4 tasks, and move here only after acceptance.
+Unimplemented capabilities ( SSE live log tail, site PATCH/rollback, ACME certificates, database management, Compose/app deployment, WASM plugins, system toolbox, multi-host M7/M8, etc.) are tracked in [roadmap.md](roadmap.md) under the same feature domains and N1–N4 tasks, and move here only after acceptance.

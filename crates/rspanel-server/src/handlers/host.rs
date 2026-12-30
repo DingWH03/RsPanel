@@ -704,6 +704,7 @@ fn topic_allowed(topic: &str, auth: &AuthUser) -> bool {
                 || has("containers:read")
                 || has("databases:read")
                 || has("apps:read")
+                || has("security:read")
         }
         "alerts" => has("alerts:read"),
         "security" => has("logs:read") || has("alerts:read"),
