@@ -54,7 +54,7 @@ flowchart TB
 | 终端与文件 | agent | `rspanel-terminal`、`rspanel-fs` | [terminal-files.md](terminal-files.md) | PTY 会话与 WS、路径安全、文件读写/上传下载/归档 |
 | 网站与反向代理 | agent | `rspanel-sites`、`rspanel-pkg` | [sites-proxy.md](sites-proxy.md) | Nginx/OpenResty 管理、站点模型、配置渲染/校验/回滚、证书/ACME（按 host_id） |
 | 数据库管理 | agent | `rspanel-database`、`rspanel-pkg` | [databases.md](databases.md) | MySQL/MariaDB、PostgreSQL、Redis 安装/实例/数据库/账号授权 |
-| 容器与应用商店 | agent | `rspanel-container` | [containers-apps.md](containers-apps.md) | Docker 资源、Compose stack、应用模板渲染与生命周期 |
+| 容器与应用商店 | agent | `rspanel-container` | [containers-apps.md](containers-apps.md) | Docker 资源、Compose stack、独立应用商店仓库/多源同步与模板生命周期（仓库格式见 [app-store-repository.md](../app-store-repository.md)） |
 | 防火墙与安全 | agent | `rspanel-security`、`rspanel-pkg` | [security-firewall.md](security-firewall.md) | UFW/firewalld、SSH 加固与回滚确认、fail2ban、基线检查 |
 | 用户与 RBAC | server | `rspanel-server`、`rspanel-storage` | [users-rbac.md](users-rbac.md) | 用户/角色/权限、登录/TOTP、会话、API Token、初始化 |
 | 审计与告警 | server | `rspanel-storage`、`rspanel-alerts` | [audit-alerts.md](audit-alerts.md) | 审计查询/导出、告警规则评估、SMTP/Webhook 通道与投递 |

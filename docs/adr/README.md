@@ -19,6 +19,7 @@
 | [0011](0011-secrets-envelope-encryption.md) | 凭据信封加密与主密钥管理 | Accepted | XChaCha20-Poly1305、主密钥、脱敏、审计 |
 | [0012](0012-job-model-and-realtime-events.md) | 异步 Job 模型与事件总线 | Accepted | 202 Job、状态机、并发/取消/恢复、SSE/WS |
 | [0013](0013-multi-host-agent-gateway.md) | 多机扩展采用出站 mTLS Agent Gateway 与统一主机上下文 | Accepted | Agent Gateway、主机证书/注册、`host_id`、主机范围权限、围栏对账、滚动升级 |
+| [0014](0014-app-store-repositories.md) | 应用商店采用独立 Git 仓库作为官方与用户自定义应用源 | Accepted | 官方商店独立仓库、多源、签名/TOFU、快照缓存、受限 Git 同步 |
 
 ## 状态约定
 

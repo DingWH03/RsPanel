@@ -171,6 +171,18 @@ flowchart LR
 | 插件 | 默认无权限；未签名需显式确认（配置信任根后强制验签） |
 | 多机权限 | 单控制面信任根；主机范围 RBAC/Token/插件范围（M7/M8）；高危操作按主机确认 |
 
+### 3.9 应用商店仓库源与模板供应链
+
+| 威胁 | 控制 |
+|------|------|
+| 恶意仓库内脚本/hook/二进制 | 模板只承载声明式 manifest/Compose 模板/说明/图标；manifest 严格白名单拒绝脚本/hook；Git 拉取禁用系统/全局配置、hooks、submodule 与 `file://`/SSH/`git://`/`ext::` 协议 |
+| 仓库内容路径穿越/符号链接/超限/索引炸弹 | 仅 HTTPS Git 仓库 + 固定 commit 快照；相对路径白名单、拒绝 symlink/submodule/重复路径；文件数/单文件/模板版本/仓库快照大小上限与超时；同步失败清理临时目录并保留旧快照 |
+| 签名伪造/源替换/中间人 | 官方源固定 Ed25519 公钥指纹（支持轮换列表）验签 `index.json` 原始字节；自定义源 `pinned_key` 或 TOFU（首次同步后待管理员确认指纹才激活），`allow_unsigned` 仅显式开启且持续显示未签名警告；索引内所有文件 SHA-256 逐个校验 |
+| 模板/Compose 逃逸或注入 | 仅 `{{ var }}` 占位符，无表达式/循环/任意代码；YAML 安全转义后重新解析校验；拒绝 `build`/`privileged`/危险 capabilities/devices/host 网络与危险宿主挂载；仅允许受管数据目录或具名卷；安装时 Agent 再独立校验 |
+| Secret 泄露 | secret 变量不进入渲染后的 compose 明文，仅以 `.env`（0600）注入；Job params/日志/审计/SSE 不保存或回显明文；源私有凭据引用 `secrets` 表且 API 仅回 `has_auth` |
+| 同步请求 SSRF/私有网络探测 | 默认仅 HTTPS 公网、禁止重定向跨域/到内网/链路本地/元数据地址；私网 Git 需显式配置；DNS 解析结果检查与超时/大小限制；凭据不回显错误 |
+| 未授权变更应用源/安装 | `apps:read`/`apps:manage` 权限区分，源增删改/同步/信任/安装/升级均写审计；Viewer 只读；非特权 server 不直接连 Docker/宿主 |
+
 ## 4. 安全测试与验证
 
 - 单元/属性测试：路径规范化/逃逸、归档解压攻击、权限/主机范围匹配、Problem Details 不泄露内部细节、脱敏器、证书 SAN/吊销校验、enrollment token 生命周期、Gateway 帧边界。

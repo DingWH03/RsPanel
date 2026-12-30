@@ -1,6 +1,6 @@
 # ADR-0007: 应用商店采用声明式模板与受管 Compose 栈
 
-- 状态：Accepted
+- 状态：Accepted（应用源部分由 [ADR-0014](0014-app-store-repositories.md) 扩展：v0.1 起支持独立官方应用商店仓库与用户自定义 Git 仓库源）
 - 日期：2026-12-29
 - 相关文档/代码：[modules/containers-apps.md](../modules/containers-apps.md)、[modules/plugin-system.md](../modules/plugin-system.md)
 

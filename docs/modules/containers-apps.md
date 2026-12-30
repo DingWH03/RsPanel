@@ -1,11 +1,11 @@
 # 容器与应用商店模块（containers-apps）
 
-> 实现状态（v0.1.0 未发布）：已实现 Docker 探测与受控安装引导、容器列表/启停重启、镜像列表与应用模板预览接口/页面；Compose Stack 应用、网络/卷、日志/统计/exec 与完整应用部署待完成。
+> 实现状态（v0.1.0 未发布）：已实现 Docker 探测与受控安装引导、容器列表/启停重启、镜像列表与应用模板预览接口/页面；Compose Stack 应用、网络/卷、日志/统计/exec 与完整应用部署待完成。应用商店采用**独立官方仓库 + 用户自定义 Git 仓库源**设计（见 [app-store-repository.md](../app-store-repository.md) 与 ADR-0014），当前代码仍为内置预览占位，仓库格式/多源同步/签名与安装按 ISSUE-045 / ISSUE-013（N3-4）实现。
 
 ## 1. 职责与边界
 
 - **容器管理**：探测/引导安装 Docker 引擎；管理容器（列表/启停/重启/删除/日志/资源统计/exec 终端）、镜像（列表/拉取/删除）、网络、卷；管理 Compose stack（部署、更新、启停、删除）。
-- **应用商店**：声明式应用模板（manifest + compose 模板 + 变量 schema + 图标/说明）的索引、校验、渲染、安装/升级/卸载/状态；受管 stack 目录与数据保留策略。**v0.1 仅支持随包内置的只读模板**；外部应用源同步/签名/`app_catalog_cache` 属 v0.2 规划（见 [roadmap.md](../roadmap.md) §3）。
+- **应用商店**：声明式应用模板（manifest + compose 模板 + 变量 schema + 图标/说明）的索引、校验、渲染、安装/升级/卸载/状态；受管 stack 目录与数据保留策略。应用模板不硬编码在主页，官方仓库独立维护（建议 `DingWH03/rspanel-appstore`），同时作为模板参考实现；管理员可添加自己的 Git 仓库 HTTPS 链接作为应用源。外部仓库内容只当数据校验，不执行脚本；完整仓库格式、信任模型、同步缓存与 API 见 [app-store-repository.md](../app-store-repository.md)。
 - **实现**：Agent 侧 `rspanel-container`（Docker API via `bollard`、`docker compose` CLI、模板渲染与校验、受管目录）；Server 侧登记（`app_stacks`、`app_stack_variables`）、Job 编排、审计与权限。
 - **主机作用域**：容器/stack/应用实例均属于目标 `host_id`（v0.1 仅 `local`）；唯一约束 `(host_id, name)`；stack 工作目录由 Agent 按自身配置解析并在 `observed_json` 回传，控制面不保存 `work_dir`；所有 API/RPC/审计/事件带 `host_id`。
 - **不负责**：Kubernetes、Podman（后续可做适配器）、任意 docker run 自由表单（v0.2 再评估）、远程容器主机（多机阶段 M7/M8 随主机上下文扩展）。
@@ -93,12 +93,14 @@ healthcheck:
 - 渲染：固定模板引擎（如 minijinja 受限环境或自研简单模板，只允许变量替换与 `{% if %}` 等安全子集，禁止访问文件/环境）；输出 compose.yaml 再次经结构校验；变量转义防 YAML 注入（secret 值作为 `.env`/环境注入而非直接内联到 YAML 结构字段；或使用 YAML 安全序列化）。
 - 数据目录：模板声明命名卷或受管绑定目录（如 `/opt/rspanel/stacks/<stack_id>/data/...`）；卸载保留数据目录/卷，删除需显式确认。
 
-### 5.2 应用源与签名
+### 5.2 应用源、签名与同步
 
-- **v0.1**：仅内置模板随包/镜像发布（`/usr/share/rspanel/apps/` 只读，编译时或打包时校验清单哈希）；不支持管理员添加外部应用源/在线同步。
-- **v0.2 规划**：外部应用源（HTTPS 索引、签名信任根、`app_catalog_cache`、`app-store.sync` Job、下载模板包 SHA-256/签名校验、失败保留旧缓存）；当前不提供该端点与表写入。
-- 安装（`apps.install` Job，kind 亦可复用 `containers.stacks.apply`）：读取模板 → 校验 manifest/version/min_rspanel_version → 校验变量（secret 加密存储）→ 预检端口/磁盘/镜像可达性 → 渲染 compose → 调 Agent stack apply（创建目录、写文件、compose config 校验、pull/up）→ 健康检查 → 写 `app_stacks`/变量登记；失败按策略回滚（down 并保留日志/数据目录供排查；不删除数据）。
-- 升级：仅允许同一 `app_id` 更高版本；检查变更说明/变量 schema 兼容（新增必填变量需用户填写）；备份 compose/数据（模板声明迁移说明），执行 apply；失败保留旧版本状态/日志，必要时回滚旧 compose 文件。
+- **独立官方仓库**：官方商店仓库（建议 `DingWH03/rspanel-appstore`）包含 `rspanel-store.yaml`、`index.json`、`rspanel-store.sig`、`templates/<app_id>/<version>/`、schema 与校验脚本；同时作为用户 fork 模板。仓库格式、manifest/index 字段、模板占位符语法与签名格式见 [app-store-repository.md](../app-store-repository.md)。
+- **多源与 URL**：server 维护 `app_sources`/`app_source_snapshots`/`app_catalog_cache`；默认种子 `official` 源指向官方 Git 仓库并可配置镜像 URL；管理员可添加自定义 Git HTTPS URL + 可选 ref（分支/标签/提交），仅允许 HTTPS，禁用 hooks/submodule/危险 Git 协议，私有仓库凭据只通过 `secrets` 表引用。
+- **信任模式**：官方源固定内置 Ed25519 指纹；自定义源 `pinned_key`、`tofu`（首次同步后待管理员确认指纹）或显式 `allow_unsigned`（持续警告）。签名覆盖 `index.json`，索引列出每个模板文件的 SHA-256；同步固定 commit SHA 与哈希，失败保留旧 `active` 快照。
+- **同步 Job**：`app-store.sync` 在临时目录拉取/校验/解析全部 manifest 与 Compose 模板安全约束后原子切换快照；套用大小/文件数/超时限制；同步/信任/凭据操作写审计与脱敏日志。
+- 安装（`apps.install` Job，kind 亦可复用 `containers.stacks.apply`）：锁定已信任的 `active` 快照（`source_id`/`app_id`/`version`/commit/hash）→ 校验 manifest/version/min_rspanel_version → 校验变量（secret 加密存储，生成/密码框）→ 预检端口/磁盘/镜像可达性 → 受限模板渲染 Compose（secret 仅 `.env` 0600）→ 调 Agent stack apply（创建目录、写文件、compose config 校验、pull/up）→ 健康检查 → 写 `app_stacks`/变量登记（含源/快照/哈希）；失败按策略回滚（down 并保留日志/数据目录供排查；不删除数据）。
+- 升级：仅允许同一 `source_id` + `app_id` 更高版本；检查变更说明/变量 schema 兼容（新增必填变量需用户填写）；备份 compose/数据（模板声明迁移说明），执行 apply；失败保留旧版本状态/日志，必要时回滚旧 compose 文件。
 - 卸载：默认 `stacks.down`（保留数据卷/目录）+ 标记未安装/移除登记；删除数据卷需二次确认应用名。
 - **动作扩展**：v0.1 模板仅支持内置安全动作 `restart`（start/stop/up/down 由 stack 生命周期操作覆盖），不支持模板内任意宿主脚本或自定义 lifecycle hook；v0.2+ 通过 WASM 插件/受控 hook 评估扩展。
 
@@ -125,11 +127,16 @@ healthcheck:
 | `POST /api/v1/app-stacks` | `apps:manage` | 自定义 compose 部署（必填 `host_id`；202 Job；先校验） |
 | `POST /api/v1/app-stacks/{id}/actions` | `apps:manage` | `up/down/restart/reapply`（202） |
 | `DELETE /api/v1/app-stacks/{id}` | `apps:manage` | 卸载/删除（`remove_volumes`/确认） |
-| `GET /api/v1/app-store/catalog` | `apps:read` | 随包内置模板列表（v0.1 仅内置；无外部源同步） |
-| `POST /api/v1/app-store/install` | `apps:manage` | 安装应用（必填 `host_id`、模板 id/version + 变量）（202 Job） |
-| `POST /api/v1/app-store/install/{stack_id}/upgrade` | `apps:manage` | 升级（202 Job） |
+| `GET /api/v1/app-store/sources` / `POST` | `apps:read` / `apps:manage` | 应用源列表/添加自定义 Git 仓库源（URL/ref/trust_mode/可选凭据引用） |
+| `PATCH/DELETE /api/v1/app-store/sources/{id}` | `apps:manage` | 修改/删除源（缓存清理；凭据不回显） |
+| `POST /api/v1/app-store/sources/{id}/sync` | `apps:manage` | 触发 `app-store.sync` Job（202）；固定 commit 快照、校验签名/哈希/模板 |
+| `POST /api/v1/app-store/sources/{id}/trust` | `apps:manage` | TOFU 模式确认待信任指纹并激活快照 |
+| `GET /api/v1/app-store/catalog` | `apps:read` | 查询已启用/已信任源的目录（支持 source_id/q/category；含来源、签名状态、版本） |
+| `GET /api/v1/app-store/catalog/{source_id}/{app_id}` | `apps:read` | 应用详情（版本/manifest 变量/README/哈希与快照信息） |
+| `POST /api/v1/app-store/install` | `apps:manage` | 安装应用（必填 `host_id`、`source_id`、`app_id`、`version` + 变量；202 Job） |
+| `POST /api/v1/app-store/install/{stack_id}/upgrade` | `apps:manage` | 升级到同一源/应用更高版本（202 Job） |
 
-> 权限边界固定：底层 Docker 资源使用 `containers:read/manage`；`app-stacks` 与应用商店统一使用 `apps:read/manage`（安装/升级/操作 stack 时由 server 以 `apps:manage` 校验并对 Agent 发起容器编排；不再做“或”组合/双重可选）。`POST /api/v1/app-store/sync` 不存在（v0.2 规划）。
+> 权限边界固定：底层 Docker 资源使用 `containers:read/manage`；`app-stacks` 与应用商店统一使用 `apps:read/manage`（安装/升级/操作 stack 时由 server 以 `apps:manage` 校验并对 Agent 发起容器编排；不再做“或”组合/双重可选）。应用源同步/信任/安装/升级均写审计；SSE `resources` 事件 `app_source.synced`/`app_stack.status`。
 
 - 事件：`resources: container.status`（低频状态变化/操作完成）；Job 事件用于拉取/部署进度与日志。
 - 审计：`containers.action/remove/exec/install_engine/images.pull/remove/networks.*/volumes.*/stacks.apply/down/remove`、`apps.install/upgrade/uninstall`（均记录 `host_id`）。
@@ -139,7 +146,7 @@ healthcheck:
 - 所有 Docker/Compose 操作在 Agent 内完成；server 不直接连接 Docker socket（非特权用户不应加入 docker 组）。
 - Compose 校验与受管目录：拒绝通过 stack 名称/路径穿越写任意宿主路径；工作目录由 Agent 固定在受管根；挂载路径仅允许受管数据目录或具名卷；v0.1 内置模板与用户导入 compose 均拒绝敏感宿主挂载（`docker.sock`、`/`、`/etc` 等）、privileged 与 cap_add（更高级特性列入 v0.2+ 评估）。
 - 镜像拉取与运行：不在错误/日志中暴露私有 registry 凭据；后续支持 registry 登录时凭据加密（v0.2）。
-- 外部模板/远程源（v0.2 规划）：强制 HTTPS + 哈希/签名校验；未签名源需管理员显式信任；下载大小/解压条目限制。v0.1 仅随包内置模板并校验模板清单哈希。
+- 外部模板/远程应用源（ADR-0014）：仅 HTTPS Git 仓库，禁用 hooks/系统配置/submodule/危险协议；固定 commit 快照与文件 SHA-256；官方固定 Ed25519 指纹、自定义源 pinned_key/TOFU 确认或显式未签名警告；仓库只读数据不执行脚本；仓库快照/单文件/模板大小/文件数/超时限制；失败保留旧缓存；secret 不进入 compose 明文或 Job 参数/日志。
 - exec/终端：需组合权限、审计、超时与空闲断开；容器日志尾部限长。
 - 删除操作确认与数据保留默认值（不自动删卷/数据目录）。
 
@@ -156,12 +163,12 @@ healthcheck:
 
 - Docker 安装引导（环境允许的发行版）、容器/镜像/网络/卷管理、日志/统计/exec 端到端验证。
 - Compose stack 部署、更新、停止、删除与失败回滚测试；模板变量校验与 YAML 注入测试。
-- 内置应用模板至少 2–3 个（如 Nginx 静态示例、Redis/PostgreSQL 等轻量应用）安装/卸载流程验证（模板遵循安全约束）。
+- 独立官方商店仓库提供至少 2–3 个示例模板（如 Nginx 静态示例、Redis/PostgreSQL）；官方源与至少一个用户自定义 Git 仓库源同步/签名信任/安装卸载流程验证；同步失败保留旧快照。
 - 权限/审计/确认字段/敏感挂载与 privileged 拒绝测试通过；持久化数据默认保留行为验证。
 
 ## 10. 后续规划
 
-- 外部应用仓库签名体系/在线同步（`app-store.sync`、`app_catalog_cache`）、模板升级迁移动作（受限/WASM/受控 hook）、自定义单容器创建、镜像仓库凭据管理、registry mirror 管理、Compose 项目日志流式/SSE、Podman 适配、应用备份集成（均列入 roadmap v0.2+）。
+- 应用仓库格式/多源同步/签名信任已纳入 ISSUE-045（N3-4）；模板升级迁移动作（受限/WASM/受控 hook）、自定义单容器创建、镜像仓库凭据管理、registry mirror 管理、Compose 项目日志流式/SSE、Podman 适配、应用备份集成列入后续 roadmap v0.2+。
 - 多机：容器/stack 操作按 `host_id` 路由到目标主机 Agent（M7+ 经 Gateway 流），单主机离线返回 `503 host_offline` 且不影响其他主机；见 [multi-host.md](../multi-host.md)。
 
 > 补充（N1 规划）：容器/Compose 原始日志继续由 Docker `json-file` 写入 `/var/lib/docker/containers/<id>/<id>-json.log`（默认 `max-size=10m`/`max-file=3`，已有 `daemon.json` 不覆盖），日志中心通过 `docker logs`/`docker compose logs` 按固定容器 ID/Stack 查询，不写入 SQL；详见 [logging.md](logging.md)。

@@ -39,7 +39,7 @@
 | 网站与反向代理/证书 | Nginx/OpenResty 探测/安装引导、站点静态/反代创建/列表/删除、`nginx -t`/reload、固定日志路径+logrotate、日志中心站点 Tab、证书入口 | 站点 PATCH/reapply、配置备份/版本/回滚/健康检查/漂移、扩展选项 → ISSUE-014（N3-2）；证书上传/解析/绑定、ACME HTTP-01 签发/续期/到期告警 → ISSUE-015（N3-2）；DNS-01/证书导出/WAF/重定向/缓存等 → v0.2+ |
 | 数据库 | 引擎能力探测、TCP 连通性测试、数据库页面 | 安装/纳管/启停/库/用户/授权/密码重置/凭据揭示审计/三发行版验证 → ISSUE-016（N3-3）；备份恢复/phpMyAdmin/pgAdmin/慢查询/远程纳管/Redis ACL → v0.2+ |
 | 容器与镜像 | Docker 探测/安装引导/默认日志轮转、容器列表/启停重启/Agent 动作/日志、镜像列表、容器页面 | 统计/exec/删除、镜像拉取/删除/清理、网络/卷、Docker 配置/镜像加速/registry 凭据 → ISSUE-012（N3-4）；Podman → v0.2+ |
-| 应用商店与 Compose | 内置模板预览目录、受管 Stack 占位列表、前端页面 | Compose Stack apply/up/down/logs、模板 manifest/变量 schema/渲染/部署/升级/卸载、内置 2–3 模板 → ISSUE-013（N3-4）；外部应用源/签名 → v0.2+ |
+| 应用商店与 Compose | 内置模板预览目录、受管 Stack 占位列表、前端页面；独立仓库格式/多源/签名设计（ADR-0014：官方仓库+用户 Git 仓库源） | Compose Stack apply/up/down/logs、模板 manifest/变量 schema/渲染/部署/升级/卸载、官方仓库 2–3 模板 → ISSUE-013；独立仓库格式/多源同步/签名/目录 API/前端 → ISSUE-045（N3-4） |
 | 安全与防火墙 | 防火墙/SSH/fail2ban 只读状态、安全基线检查、页面；登录/SSH 事件监视；UFW/firewalld 统一规则/快照/apply/启停回滚；SSH 白名单片段+确认窗口持久化自动回滚；fail2ban 受管 jail/解封/组件安装；7 项基线与修复建议；安全审计与 SSE | SSH 公钥/基线自动修复/系统更新/SELinux/nftables 独立后端 → v0.2+；ISSUE-017 进入 review |
 | 用户/认证/RBAC | setup token、登录/登出/会话/CSRF、Argon2id、内置/自定义角色、用户 CRUD/禁用/重置密码、`reset-admin`、日志权限、登录事件、API Token（默认只读/撤销/Bearer）、登录限速/账户锁定、密码修改/个人资料、会话列表/撤销/全部退出、TOTP+恢复码（加密存储/防重放/一次性） | OIDC/Passkey/细粒度 ACL/登录通知/密码过期策略 → v0.3+；ISSUE-005 进入 review |
 | 审计、日志中心与连接监视 | 审计查询/页面、审计 CSV/NDJSON 导出、SQL 保留清理、固定路径面板 JSON 日志、20MiB/每日轮转+gzip 归档、日志中心（面板/服务/站点/容器/登录与连接）、归档下载/清理、`access_events` 面板/SSH 登录/失败/断开事件、当前 SSH 活跃会话、ctl 日志与审计、SSE 实时跟随、站点日志清理联动、7 天失败统计图 | Compose Stack 日志 → N3-4（ISSUE-013）；审计哈希链/转发/Prometheus → v0.3+；ISSUE-036 进入 review |
@@ -97,7 +97,8 @@
 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
 |----|------|--------|------|------|----------|
 | ISSUE-012 | Docker 引擎探测与安装引导、容器/镜像/网络/卷管理 | P1 | in-progress | containers-apps | 能力探测与引导安装 Job（已实现 `components.install` 引导安装/启用/校验）；容器列表/操作/日志/统计/exec；镜像/网络/卷；确认与审计；测试 |
-| ISSUE-013 | Compose Stack 与声明式应用商店 | P1 | in-progress | containers-apps | 受管 stack 目录、compose 校验/apply/up/down/logs；模板 manifest/变量 schema/渲染安全/升级/卸载数据保留；内置模板 2–3 个；前端页面 |
+| ISSUE-013 | Compose Stack 与声明式应用商店 | P1 | in-progress | containers-apps | 受管 stack 目录、compose 校验/apply/up/down/logs；模板 manifest/变量 schema/渲染安全/升级/卸载数据保留；官方应用商店仓库模板 2–3 个；前端页面 |
+| ISSUE-045 | 应用商店独立仓库格式、多源同步与签名信任 | P1 | in-progress | appstore/containers-apps/server | 设计已确认（ADR-0014 Accepted）；官方公开仓库 `DingWH03/rspanel-appstore`、私有签名密钥仓库 `DingWH03/rspanel-appstore-keys`（key `official-2026`，指纹 `sha256:692a1a739107fd67e15a23de3a5d978fe64e00af27ddca58ee53288f418c2c8b`）、schema/校验脚本/索引签名/3 个示例模板与负向校验已落地；剩余 RsPanel 侧 `app-store.sync` Job、源管理、缓存/API/前端与测试 |
 
 ### M4 网站、数据库与安全
 
@@ -153,7 +154,7 @@
 | N3-1 | ISSUE-010 / ISSUE-011 | 终端与文件收尾 | P1 | review | terminal-files/frontend | 已实现并含 UT/IT/IT：终端 shell/cwd 白名单、并发上限、双端超时、Origin 校验、帧上限、stream_id 清理；流式上传会话、Range/ETag 下载、归档/解压 API 与 UI；剩余跨发行版 E2E 与 openat2/cap-std 强化 |
 | N3-2 | ISSUE-014 / ISSUE-015 | 站点配置生命周期与证书 ACME | P1 | in-progress / todo | sites-proxy/frontend | 站点 PATCH/重新应用、配置备份/版本/回滚/健康检查/漂移检测、扩展选项；证书上传/匹配/存储、ACME HTTP-01 签发/续期/自动绑定与到期告警；测试 |
 | N3-3 | ISSUE-016 | 数据库引擎管理完整化 | P1 | in-progress | databases/frontend | 安装/纳管/启停/状态、数据库与用户/授权/重置密码/凭据揭示审计、连通性测试；数据库备份恢复对接 v0.2；三发行版适配验证 |
-| N3-4 | ISSUE-012 / ISSUE-013 | 容器完整化与 Compose/应用商店 | P1 | in-progress | containers-apps/frontend | 容器统计/exec/删除、镜像拉取/删除/清理、网络/卷、Docker 配置/加速/凭据；Compose Stack apply/up/down/logs、模板 manifest/变量 schema/渲染/部署升级卸载、内置 2–3 个模板与页面；确认/审计/测试 |
+| N3-4 | ISSUE-012 / ISSUE-013 / ISSUE-045 | 容器完整化与 Compose/应用商店 | P1 | in-progress | containers-apps/appstore/frontend | 容器统计/exec/删除、镜像拉取/删除/清理、网络/卷、Docker 配置/加速/凭据；Compose Stack apply/up/down/logs、模板 manifest/变量 schema/渲染/部署升级卸载；独立官方应用商店仓库 + 用户 Git 仓库源、签名/TOFU、固定快照缓存与源 API/页面（设计已确认，官方仓库/密钥仓库/示例模板已落地，待 RsPanel 实现） |
 
 ### N4 插件、发布与硬化
 

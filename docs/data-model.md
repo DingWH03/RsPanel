@@ -227,11 +227,15 @@ erDiagram
 
 ### 3.8 容器、应用与栈
 
-**`app_stacks`**：`id`、`host_id`（NOT NULL）、`name`、`compose_project`（`rp_<id>`）、`app_template_id` NULL、`app_template_version` NULL、`source`（`template`/`custom`）、`status`、`compose_hash`、`health_status` NULL、`last_error` NULL、`observed_json` NULL（受管工作目录/状态只读摘要，工作目录由 Agent 解析，不存 `work_dir`）、`created_by`、`created_at`、`updated_at`、`version`。唯一 `uq_app_stacks_host_name(host_id, name)`；索引 `idx_app_stacks_host(host_id)`。
+**`app_stacks`**：`id`、`host_id`（NOT NULL）、`name`、`compose_project`（`rp_<id>`）、`source`（`template`/`custom`）、`source_id` NULL、`source_snapshot_id` NULL、`app_template_id` NULL、`app_template_version` NULL、`template_manifest_sha256` NULL、`template_compose_sha256` NULL、`source_commit` NULL、`status`、`compose_hash`、`health_status` NULL、`last_error` NULL、`observed_json` NULL（受管工作目录/状态只读摘要，工作目录由 Agent 解析，不存 `work_dir`）、`created_by`、`created_at`、`updated_at`、`version`。唯一 `uq_app_stacks_host_name(host_id, name)`；索引 `idx_app_stacks_host(host_id)`。安装必须固定引用 `source_snapshot_id` 与模板哈希，不从移动分支直接读取。
 
 **`app_stack_variables`**：`stack_id`（FK CASCADE）、`key`、`value`（非敏感）或 `secret_id`（敏感引用）；主键 `(stack_id, key)`。
 
-**`app_catalog_cache`**（v0.2 外部应用源预留）：`source_id`、`app_id`、`version`、`manifest_json`、`signature_status`、`synced_at`；主键 `(source_id, app_id, version)`。v0.1 内置模板随包只读，不写此表。
+**`app_sources`**（ADR-0014 / ISSUE-045）：`id`、`name`、`kind`（`official`/`custom`）、`url`、`git_ref` NULL、`trust_mode`（`pinned_key`/`tofu`/`allow_unsigned`）、`pinned_fingerprint` NULL、`pending_fingerprint` NULL、`auth_secret_id` NULL（私有源 HTTPS 凭据引用）、`enabled`、`auto_sync`、`sync_interval_hours`、`last_sync_at` NULL、`last_commit` NULL、`last_index_sha256` NULL、`last_error` NULL、`created_by` NULL、`created_at`、`updated_at`、`version`。唯一 `uq_app_sources_kind_url_ref(kind, url, git_ref)`。
+
+**`app_source_snapshots`**（ADR-0014 / ISSUE-045）：`id`、`source_id`（FK CASCADE）、`commit_sha`、`index_sha256`、`store_meta_json`、`signature_status`（`verified`/`awaiting_trust`/`unsigned`/`invalid`）、`trusted_fingerprint` NULL、`status`（`active`/`superseded`/`awaiting_trust`/`failed`）、`error` NULL、`fetched_at`、`activated_at` NULL。索引 `(source_id, status)`；同一源最多一个 `active` 快照，事务内切换并保留旧快照供回滚/已安装引用。
+
+**`app_catalog_cache`**（ADR-0014 / ISSUE-045）：`snapshot_id`（PK 之一）、`source_id`、`app_id`、`version`、`name`、`summary` NULL、`categories_json`、`icon_path` NULL、`manifest_json`、`manifest_sha256`、`compose_sha256`、`min_rspanel_version`、`deprecated`、`signature_status`、`synced_at`；主键 `(snapshot_id, app_id, version)`；索引 `(source_id, app_id)`。模板文件缓存位于 server 自有目录 `/var/lib/rspanel/server/appstore/snapshots/<snapshot_id>/`（0700），不写宿主受管目录。
 
 ### 3.9 插件
 

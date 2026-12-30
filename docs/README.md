@@ -13,6 +13,7 @@
 | 理解系统分层、进程拓扑、模块边界与数据流 | [architecture.md](architecture.md) |
 | 理解关键流程、状态机、并发与失败处理 | [detailed-design.md](detailed-design.md) |
 | 理解多机/远程 Agent 扩展设计（身份、mTLS Gateway、host_id、权限、滚动升级） | [multi-host.md](multi-host.md) |
+| 设计应用商店仓库格式、官方源与用户自定义仓库源 | [app-store-repository.md](app-store-repository.md) |
 | 按模块查阅职责、接口、数据与验收要点 | [modules/README.md](modules/README.md) |
 | 查看浏览器 API 约定与错误模型 | [api/README.md](api/README.md) |
 | 查看 Agent RPC、Gateway 多路复用、事件、终端协议与插件边界 | [protocols.md](protocols.md) |
@@ -54,6 +55,7 @@
 - [use-cases.md](use-cases.md)：参与者、用例清单、核心业务场景、多机纳管场景与异常场景。
 - [architecture.md](architecture.md)：总体分层、进程与权限拓扑、多机拓扑、Cargo workspace 边界、前后端架构、数据流与演进约束。
 - [detailed-design.md](detailed-design.md)：启动初始化、认证会话、请求链路、Agent RPC/Gateway、Job 状态机与围栏对账、配置变更安全模式、终端/文件、监控、插件、告警等关键流程与状态机。
+- [app-store-repository.md](app-store-repository.md)：应用商店仓库格式（manifest/index/签名/受限 Compose 模板）、官方仓库与用户自定义 Git 仓库源、同步缓存、信任模型与安装流程。
 - [multi-host.md](multi-host.md)：多机扩展完整设计：阶段、Agent Gateway 出站 mTLS 与多路复用、主机身份/注册/证书生命周期、`host_id` 数据/API、主机范围授权、Job 围栏对账、SSH 事务持久化、指标/告警、插件范围、版本兼容/滚动升级、部署、安全、容量与验收。
 - [protocols.md](protocols.md)：Server↔Agent 协议（UDS 与 Gateway）、浏览器实时协议（WS/SSE）、错误与版本协商、能力目录、插件 host ABI 与 UI 桥边界。
 - [data-model.md](data-model.md)：逻辑数据模型、实体关系、主机字段与复合唯一约束、字段约定、索引、迁移与 SQLite/PostgreSQL/MySQL 映射。

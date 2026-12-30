@@ -256,7 +256,7 @@ sequenceDiagram
 - **应用模板**：
   - 模板版本目录包含 `manifest.yaml`（id、name、version、description、categories、min_rspanel_version、variables schema、ports、volumes、healthcheck、permissions/notes、changelog）与 `compose.yaml.tmpl`；可选 `README.md`、图标；v0.1 仅支持内置声明式动作 `restart`（不执行任意宿主脚本）。
   - 渲染使用严格模板引擎（不允许任意代码执行），变量按 schema 校验（类型/范围/正则/枚举/必填/默认值/脱敏），端口冲突与路径冲突在安装前检测。
-  - 应用源：**v0.1 仅支持随包内置的只读模板**；管理员添加外部 HTTPS 应用源、同步 Job、签名/哈希校验与 `app_catalog_cache` 属于 **v0.2** 规划（见 [roadmap.md](roadmap.md) §3），当前不实现、不提供 `POST /app-store/sync`。
+  - 应用源：采用独立 Git 仓库作为应用商店（官方仓库 + 管理员添加的自定义 Git HTTPS 仓库链接），同步 Job `app-store.sync` 固定 commit 快照、校验索引/文件 SHA-256 与 Ed25519 签名/TOFU 信任后写入 `app_catalog_cache`；失败保留旧快照。完整仓库格式、信任与 API 见 [app-store-repository.md](app-store-repository.md) 与 ADR-0014（ISSUE-045 / N3-4）。
   - 升级：保留数据卷，按模板版本说明执行 compose 变更；失败保留旧容器/日志并提示人工处理；卸载默认 `docker compose down`（保留卷），删除数据需显式确认与二次校验名称。
 - **镜像拉取**：超时与取消走 Job；默认不配置第三方镜像加速，管理员在设置中配置 registry mirrors 属于高风险变更（写入 Docker daemon 配置需确认与校验）。
 
