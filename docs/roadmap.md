@@ -215,3 +215,27 @@
 | 文档与实现同步 | 文档驱动容易漂移 | 契约测试 + PR 清单 + ISSUE-023/026 收口检查 |
 | 单控制面信任根 | 多机下 server/CA 失陷影响已注册主机；远程 Agent 认证/CA 保护是关键 | 非特权 server 沙箱、CA 私钥最小权限/隔离、主机范围 RBAC/Token/插件、操作围栏/回滚/本地日志、M7 安全评审（[multi-host.md](multi-host.md) §6、[security-model.md](security-model.md) §3.3/§5） |
 | 用户手册实现前为规划稿 | 安装/界面在实现后可能调整 | 实现阶段同步更新中英用户手册 |
+
+## 5. 已记录的架构/工程问题（持续迭代，不遗漏）
+
+> 来源：2026-12-30 应用商店/站点迭代后的架构与 GUI 评审；后续按优先级逐项收敛，解决后更新本表。
+
+| # | 问题 | 影响 | 计划处理 |
+|---|------|------|----------|
+| A1 | 数据库迁移无版本记录，启动时重复执行全部 SQL（当前仅兼容 `CREATE IF NOT EXISTS`） | 后续 ALTER/索引变更风险高，PG/MySQL 迁移难以演进 | 增加 `schema_migrations` 版本表与增量迁移执行器；新迁移按版本只执行一次 |
+| A2 | 应用仓库校验逻辑在 `scripts/storelib.py` 与 server `appstore.rs` 重复实现 | 规则易漂移，安全边界不一致 | 落地共享 crate `rspanel-appstore` + 共享测试夹具，脚本/CLI 与 server 共用规范 |
+| A3 | 应用源同步依赖 `git`/`openssl`/`timeout` 外部命令；HTTPS 远程仅校验 scheme，缺 DNS 后私网/链路本地/元数据 IP 拦截与重定向限制 | 运行环境依赖与 SSRF/供应链风险 | 明确打包依赖检查；补齐 URL/解析结果/重定向 SSRF 防护与超时/大小基准；评估纯 Rust 实现 |
+| A4 | 应用源 `auto_sync` 已入库但无定时调度；旧快照/缓存目录无保留清理 | 目录不会自动更新，长期占用磁盘 | 接入后台调度器按间隔触发 `app-store.sync`，实现快照保留与清理 |
+| A5 | 私有应用源凭据（`auth_secret_id`）预留但未实现，同步会返回未实现错误 | 私有 Git 仓库无法作为应用源 | 使用 `secrets` 表 + 临时 askpass 注入 HTTPS 凭据，日志/参数脱敏测试 |
+| A6 | 服务端 `handlers/modules.rs` 过大（sites/certs、alerts、audit 等混杂） | 维护/评审成本高 | 拆分独立 handler 文件并保持路由兼容 |
+| A7 | 站点健康检查探测细化、ACME HTTP-01 签发/续期/到期告警尚未完成 | 站点证书自动化未闭环 | ISSUE-015 剩余项；ACME staging 测试与 challenge 清理 |
+| A8 | 迁移/旧数据未做升级兼容验证（新增表以外） | 老版本升级需确认 | 发布前升级/回滚 smoke 与矩阵验证（ISSUE-024） |
+| G1 | GUI 偏工程后台风格，应用商店卡片缺图标/截图/风险高亮，窄屏侧栏未抽屉化 | 视觉层次与移动端体验待提升 | 统一按钮/徽标/间距体系、来源/签名风险高亮、移动端 drawer、可访问性检查 |
+| G2 | 前端 bundle 主 chunk >500 KiB 警告 | 首屏性能与缓存粒度一般 | 路由级 lazy load + manualChunks 分包 |
+
+### 执行环境事件记录（2026-12-30，已恢复）
+
+- 曾出现所有 `shell` 工具启动 `/bin/bash` 失败：
+  `/bin/bash: symbol lookup error: /bin/bash: undefined symbol: fchmod, version GLIBC_2.17`（exit 127）；`env -u LD_LIBRARY_PATH -u LD_PRELOAD` 无法绕过，文件工具正常。
+- 处理：宿主/OpenCode 会话环境重启后已恢复，`shell` 可正常执行 cargo/git/打包命令。
+- 后续防复发：若再次出现，优先重启宿主会话/检查系统 libc 与 ld.so.cache；期间可通过文件工具记录进度，恢复后从打包验收继续。
