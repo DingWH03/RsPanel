@@ -106,8 +106,10 @@
 - [x] SQL 保留清理后台任务（每 6 小时）：`audit_logs`（180 天）、`job_logs`（14 天）、`jobs` 终态（30 天）、`access_events`（90 天）
 - [x] 面板日志固定磁盘路径：`/var/log/rspanel/{server,agent,ctl}/<name>.log`（JSON Lines）
 - [x] 面板日志大小/日期轮转（20 MiB / 每日 UTC）→ gzip 归档 `archive/*.log.gz`，保留 30 天 + 归档总量上限
-- [x] 日志中心 `/logs`：面板（server/agent/ctl + 级别/关键字过滤 + 归档下载）、服务（journalctl）、站点（access/error）、容器（docker logs）；支持当前日志下载与 3 秒跟随刷新
-- [x] 日志中心“登录与连接”Tab：`access_events` 按类型/用户名查询；展示当前活跃 SSH 会话（`who -u` 解析：用户/tty/来源 IP/登录时间/空闲/PID）
+- [x] 日志中心 `/logs`：面板（server/agent/ctl + 级别/关键字过滤 + 归档下载）、服务（journalctl）、站点（access/error）、容器（docker logs）；支持当前日志下载与 SSE 实时跟随
+- [x] 日志实时流 `GET /api/v1/hosts/{host_id}/logs/stream`（SSE）：面板日志基于 inode+offset 游标增量读取（轮转自动 reset），服务/站点/容器 SSE 轮询去重增量推送；前端 Tab 内按过滤条件实时追加；慢连接断开清理
+- [x] 日志清理联动：`logs.cleanup` 支持 `panel_archive`、`sql_retention`、`site_logs`（清理 Nginx/OpenResty 已轮转 `rspanel-*.log.*` 旧文件，保留活动 `.log`）；前端日志中心提供清理按钮
+- [x] 日志中心“登录与连接”Tab：`access_events` 按类型/用户名查询；最近 7 天事件总数/失败次数/按类型计数与每日柱状图统计 API/页面；展示当前活跃 SSH 会话（`who -u` 解析：用户/tty/来源 IP/登录时间/空闲/PID）
 - [x] `access_events` SQL 表：面板登录/失败/登出/初始化 + SSH 认证成功/失败/断开（`ssh_logout`，Agent 解析 journald，Server 10 秒批量拉取 + 内容哈希去重）
 - [x] `rspanel-ctl setup-token`/`reset-admin` 写 ctl 固定日志与 SQL 审计（不含明文凭据）
 - [x] 日志权限 `logs:read`/`logs:manage`；日志归档下载与清理写审计；路径/输出上限/脱敏校验
@@ -146,7 +148,7 @@
 ## 14. 打包、安装与工程基础（工程交付）
 
 - [x] 19 个 Rust workspace crate 与依赖边界；三后端迁移 SQL（SQLite 已实测，PG/MySQL schema 就绪）
-- [x] OpenAPI 3.1 导出（`docs/api/openapi.json`，当前 100 条路径）与前端生成物漂移检查
+- [x] OpenAPI 3.1 导出（`docs/api/openapi.json`，当前 102 条路径）与前端生成物漂移检查
 - [x] React + TypeScript + Vite SPA，内嵌于 `rspanel-server`，SPA fallback 与静态缓存头
 - [x] systemd 单元、`rspanel` 系统用户/组（sysusers）、tmpfiles（含 `/var/log/rspanel`）、配置模板
 - [x] deb/rpm/pacman 打包脚本；本机 Debian arm64 `.deb` 安装/升级、systemd 启动、组件安装、日志中心与接口冒烟验证

@@ -96,8 +96,10 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Background SQL retention cleanup (every 6h): `audit_logs` (180d), `job_logs` (14d), terminal `jobs` (30d), `access_events` (90d)
 - [x] Fixed-path panel logs: `/var/log/rspanel/{server,agent,ctl}/<name>.log` (JSON Lines)
 - [x] Panel log size/date rotation (20 MiB / daily UTC) → gzip archive `archive/*.log.gz`, 30d + archive size cap
-- [x] Log Center `/logs`: panel (server/agent/ctl + level/keyword filter + archive download), service (journalctl), site (access/error), container (docker logs); current-log download and 3s follow refresh
-- [x] Log Center "Logins & Connections" tab: `access_events` filter by kind/username; active SSH sessions (`who -u` parsed: user/tty/source IP/login time/idle/PID)
+- [x] Log Center `/logs`: panel (server/agent/ctl + level/keyword filter + archive download), service (journalctl), site (access/error), container (docker logs); current-log download and SSE live follow
+- [x] Live log stream `GET /api/v1/hosts/{host_id}/logs/stream` (SSE): panel logs read incrementally via inode+offset cursor (auto reset on rotation), service/site/container streams poll and dedupe deltas; frontend appends lines live per filter; slow clients disconnect cleanly
+- [x] Cleanup linkage: `logs.cleanup` supports `panel_archive`, `sql_retention`, `site_logs` (prunes rotated `rspanel-*.log.*` files in Nginx/OpenResty dirs, keeping active `.log`); buttons in Log Center
+- [x] Log Center "Logins & Connections" tab: `access_events` filter by kind/username; 7-day total/failures/by-kind and daily bar chart stats API/page; active SSH sessions (`who -u` parsed: user/tty/source IP/login time/idle/PID)
 - [x] `access_events` SQL table: panel login/failure/logout/setup + SSH auth success/failure/disconnect (`ssh_logout`, Agent parses journald, Server polls every 10s with content-hash dedup)
 - [x] `rspanel-ctl setup-token`/`reset-admin` write ctl file log + SQL audit (no plaintext credentials)
 - [x] Log permissions `logs:read`/`logs:manage`; archive download/cleanup audited; path/size/redaction guards
@@ -132,7 +134,7 @@ This file records **implemented and locally verified** user-facing capabilities.
 
 ## 14. Packaging, Installation & Engineering Foundation
 - [x] 19-crate Rust workspace and dependency boundaries; three-backend migration SQL (SQLite verified, PG/MySQL schema ready)
-- [x] OpenAPI 3.1 export (`docs/api/openapi.json`, 100 paths) and frontend generation drift check
+- [x] OpenAPI 3.1 export (`docs/api/openapi.json`, 102 paths) and frontend generation drift check
 - [x] React + TypeScript + Vite SPA embedded in `rspanel-server`, SPA fallback and static cache headers
 - [x] systemd units, `rspanel` system user/group (sysusers), tmpfiles (including `/var/log/rspanel`), config templates
 - [x] deb/rpm/pacman packaging scripts; local Debian arm64 `.deb` install/upgrade, systemd startup, component install, log center and API smoke verification

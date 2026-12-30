@@ -132,3 +132,9 @@ tr:last-child td { border-bottom: none; }
 .sparkline-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px; background: var(--surface-2); }
 .sparkline-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; margin-bottom: 6px; }
 .sparkline { width: 100%; height: 56px; display: block; }
+
+.bar-chart { display: flex; align-items: flex-end; gap: 8px; height: 130px; margin: 12px 0; }
+.bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; }
+.bar-stack { width: 100%; height: 96px; display: flex; align-items: flex-end; position: relative; border-bottom: 1px solid var(--border); }
+.bar-fill { width: 100%; background: var(--primary); opacity: .6; }
+.bar-fail { position: absolute; bottom: 0; left: 0; width: 100%; background: #dc2626; opacity: .85; }

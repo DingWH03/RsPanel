@@ -1279,6 +1279,40 @@ impl Store {
             .await?;
         Ok(res.rows_affected())
     }
+    pub async fn list_access_events_range(
+        &self,
+        host_id: &str,
+        from_ts: i64,
+        limit: i64,
+    ) -> Result<Vec<AccessEventRow>> {
+        let rows = sqlx::query(
+            "SELECT * FROM access_events WHERE host_id = ? AND ts >= ? ORDER BY ts DESC LIMIT ?",
+        )
+        .bind(host_id)
+        .bind(from_ts)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|r| {
+                Ok(AccessEventRow {
+                    id: r.try_get("id")?,
+                    ts: r.try_get("ts")?,
+                    host_id: r.try_get("host_id")?,
+                    kind: r.try_get("kind")?,
+                    username: r.try_get("username")?,
+                    source_ip: r.try_get("source_ip")?,
+                    source_port: r.try_get("source_port")?,
+                    target: r.try_get("target")?,
+                    result: r.try_get("result")?,
+                    session_ref: r.try_get("session_ref")?,
+                    request_id: r.try_get("request_id")?,
+                    detail: json_opt(r.try_get("detail_json")?),
+                })
+            })
+            .collect()
+    }
+
     pub async fn prune_access_events_before(&self, before_ts: i64) -> Result<u64> {
         let res = sqlx::query("DELETE FROM access_events WHERE ts < ?")
             .bind(before_ts)
@@ -2213,6 +2247,21 @@ mod tests {
                 .unwrap()
                 .len(),
             1
+        );
+        assert_eq!(
+            store
+                .list_access_events_range("local", now - 60_000, 100)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(
+            store
+                .list_access_events_range("local", now + 1, 100)
+                .await
+                .unwrap()
+                .is_empty()
         );
         assert_eq!(store.prune_access_events_before(now).await.unwrap(), 1);
         assert_eq!(

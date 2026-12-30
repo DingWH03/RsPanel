@@ -106,6 +106,156 @@ fn query_panel(state: &AppState, params: &Value) -> RpcResult {
     Ok(json!({ "source": source, "lines": filtered, "truncated": truncated }))
 }
 
+fn encode_cursor(meta: &std::fs::Metadata, offset: u64) -> String {
+    use std::os::unix::fs::MetadataExt;
+    format!("{}:{}", meta.ino(), offset)
+}
+
+fn follow_panel_file(
+    file: &Path,
+    cursor: Option<&str>,
+    initial_lines: usize,
+    max_bytes: usize,
+) -> Result<Value, std::io::Error> {
+    use std::io::{Read, Seek, SeekFrom};
+    if !file.exists() {
+        return Ok(json!({
+            "lines": [],
+            "cursor": null,
+            "reset": false,
+            "message": "log file not found"
+        }));
+    }
+    let meta = std::fs::metadata(file)?;
+    let Some(cursor) = cursor.filter(|c| !c.trim().is_empty()) else {
+        let max_lines = initial_lines.clamp(1, 2000);
+        let (lines, truncated) = read_tail(file, max_lines, 2 * 1024 * 1024)?;
+        let cursor = encode_cursor(&meta, meta.len());
+        return Ok(json!({
+            "lines": lines,
+            "cursor": cursor,
+            "reset": false,
+            "truncated": truncated
+        }));
+    };
+    let (cur_ino, cur_off) = cursor
+        .split_once(':')
+        .and_then(|(i, o)| Some((i.parse::<u64>().ok()?, o.parse::<u64>().ok()?)))
+        .unwrap_or((0, 0));
+    use std::os::unix::fs::MetadataExt;
+    let rotated = cur_ino != 0 && (meta.ino() != cur_ino || meta.len() < cur_off);
+    let start = if rotated || cur_ino == 0 { 0 } else { cur_off };
+    let mut file_handle = std::fs::File::open(file)?;
+    file_handle.seek(SeekFrom::Start(start))?;
+    let mut buf = vec![0u8; max_bytes];
+    let n = file_handle.read(&mut buf)?;
+    buf.truncate(n);
+    if n == 0 {
+        return Ok(json!({
+            "lines": [],
+            "cursor": encode_cursor(&meta, start),
+            "reset": rotated
+        }));
+    }
+    if let Some(pos) = buf.iter().rposition(|&b| b == b'\n') {
+        let lines: Vec<String> = String::from_utf8_lossy(&buf[..pos])
+            .lines()
+            .map(str::to_string)
+            .collect();
+        let new_offset = start + pos as u64 + 1;
+        Ok(json!({
+            "lines": lines,
+            "cursor": encode_cursor(&meta, new_offset),
+            "reset": rotated
+        }))
+    } else if n >= max_bytes {
+        let lines = vec![String::from_utf8_lossy(&buf).to_string()];
+        Ok(json!({
+            "lines": lines,
+            "cursor": encode_cursor(&meta, start + n as u64),
+            "reset": rotated
+        }))
+    } else {
+        // Partial line; keep cursor so the full line is returned next poll.
+        Ok(json!({
+            "lines": [],
+            "cursor": encode_cursor(&meta, start),
+            "reset": rotated
+        }))
+    }
+}
+
+fn follow_panel(state: &AppState, params: &Value) -> RpcResult {
+    let source = param_str(params, "source").unwrap_or("server");
+    let (file, _archive) = panel_paths(state, source)?;
+    let cursor = param_str(params, "cursor");
+    let lines = param_u64(params, "lines", 200, 1, 2000) as usize;
+    let mut value = follow_panel_file(&file, cursor, lines, 256 * 1024)
+        .map_err(|e| failed(format!("follow log failed: {e}")))?;
+    if let Some(obj) = value.as_object_mut() {
+        obj.insert("source".into(), json!(source));
+    }
+    Ok(value)
+}
+
+fn prune_site_logs_in(dirs: &[PathBuf], older_than_days: u64, now_ms: u64) -> (u64, u64) {
+    let cutoff = if older_than_days == 0 {
+        now_ms
+    } else {
+        now_ms.saturating_sub(older_than_days.saturating_mul(86_400_000))
+    };
+    let mut removed = 0u64;
+    let mut bytes = 0u64;
+    for dir in dirs {
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in rd.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !name.starts_with("rspanel-") || !name.contains(".log") || name.ends_with(".log") {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            if !meta.is_file() {
+                continue;
+            }
+            let mtime_ms = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            if mtime_ms <= cutoff && std::fs::remove_file(&path).is_ok() {
+                removed += 1;
+                bytes += meta.len();
+            }
+        }
+    }
+    (removed, bytes)
+}
+
+fn prune_site_logs(_state: &AppState, params: &Value) -> RpcResult {
+    let days = param_u64(params, "older_than_days", 14, 0, 3650);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let dirs = [
+        PathBuf::from("/var/log/nginx"),
+        PathBuf::from("/usr/local/openresty/nginx/logs"),
+    ];
+    let (removed, bytes) = prune_site_logs_in(&dirs, days, now);
+    Ok(json!({
+        "ok": true,
+        "removed": removed,
+        "bytes": bytes,
+        "older_than_days": days
+    }))
+}
+
 fn archives_panel(state: &AppState, params: &Value) -> RpcResult {
     let source = param_str(params, "source").unwrap_or("server");
     let (_file, archive_dir) = panel_paths(state, source)?;
@@ -339,6 +489,8 @@ fn container_query(_state: &AppState, params: &Value) -> RpcResult {
 pub fn handle(state: &AppState, method: &str, params: &Value) -> Option<RpcResult> {
     let res = match method {
         "logs.panel.query" => query_panel(state, params),
+        "logs.panel.follow" => follow_panel(state, params),
+        "logs.site.prune" => prune_site_logs(state, params),
         "logs.panel.archives" => archives_panel(state, params),
         "logs.panel.archive_download" => archive_download(state, params),
         "logs.panel.prune" => prune_panel(state, params),
@@ -348,4 +500,86 @@ pub fn handle(state: &AppState, method: &str, params: &Value) -> Option<RpcResul
         _ => return None,
     };
     Some(res)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn panel_follow_reads_incrementally_and_detects_rotation() {
+        let dir =
+            std::env::temp_dir().join(format!("rspanel-agent-log-follow-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("server.log");
+        {
+            let mut f = std::fs::File::create(&file).unwrap();
+            writeln!(f, "line1").unwrap();
+            writeln!(f, "line2").unwrap();
+        }
+        let first = follow_panel_file(&file, None, 10, 1024).unwrap();
+        assert_eq!(first["lines"].as_array().unwrap().len(), 2);
+        let cursor = first["cursor"].as_str().unwrap().to_string();
+        {
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&file)
+                .unwrap();
+            write!(f, "line3\npart").unwrap();
+        }
+        let second = follow_panel_file(&file, Some(&cursor), 10, 1024).unwrap();
+        let lines: Vec<&str> = second["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        assert_eq!(lines, vec!["line3"]);
+        let cursor2 = second["cursor"].as_str().unwrap().to_string();
+        {
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&file)
+                .unwrap();
+            writeln!(f, "ial").unwrap();
+        }
+        let third = follow_panel_file(&file, Some(&cursor2), 10, 1024).unwrap();
+        assert_eq!(third["lines"][0], "partial");
+        let cursor3 = third["cursor"].as_str().unwrap().to_string();
+        // Rotation: unlink + recreate produces a new inode and reset flag.
+        std::fs::remove_file(&file).unwrap();
+        {
+            let mut f = std::fs::File::create(&file).unwrap();
+            writeln!(f, "rotated").unwrap();
+        }
+        let fourth = follow_panel_file(&file, Some(&cursor3), 10, 1024).unwrap();
+        assert_eq!(fourth["reset"], true);
+        assert_eq!(fourth["lines"][0], "rotated");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn prune_site_logs_only_removes_rotated_files() {
+        let dir =
+            std::env::temp_dir().join(format!("rspanel-agent-log-prune-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("rspanel-site-access.log"), "active").unwrap();
+        std::fs::write(dir.join("rspanel-site-access.log.1"), "old").unwrap();
+        std::fs::write(dir.join("rspanel-site-access.log.2.gz"), "oldgz").unwrap();
+        std::fs::write(dir.join("other.log.1"), "keep").unwrap();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64;
+        let (removed, _) = prune_site_logs_in(std::slice::from_ref(&dir), 1, now);
+        assert_eq!(removed, 0);
+        let (removed, bytes) = prune_site_logs_in(std::slice::from_ref(&dir), 0, now);
+        assert_eq!(removed, 2);
+        assert!(bytes > 0);
+        assert!(dir.join("rspanel-site-access.log").exists());
+        assert!(dir.join("other.log.1").exists());
+        assert!(!dir.join("rspanel-site-access.log.1").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

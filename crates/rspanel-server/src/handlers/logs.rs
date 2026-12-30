@@ -1,12 +1,18 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::Response;
+use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
+use chrono::{DateTime, Utc};
+use futures_util::stream;
 use rspanel_core::ids::now_ms;
 use rspanel_storage::AccessEventRow;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::convert::Infallible;
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::http_util::*;
 use crate::state::AppState;
@@ -384,9 +390,17 @@ pub async fn logs_cleanup(
             let stats = run_sql_retention(&state).await?;
             serde_json::to_value(stats).map_err(|e| ApiError::internal(e.to_string()))?
         }
+        "site_logs" => {
+            agent_call(
+                &state,
+                "logs.site.prune",
+                json!({ "older_than_days": req.older_than_days.unwrap_or(14) }),
+            )
+            .await?
+        }
         _ => {
             return Err(ApiError::bad_request(
-                "target must be panel_archive or sql_retention",
+                "target must be panel_archive, sql_retention or site_logs",
             ));
         }
     };
@@ -535,4 +549,332 @@ pub async fn ssh_sessions(
     ensure_local(&host_id)?;
     let value = agent_call(&state, "security.ssh.sessions", json!({})).await?;
     Ok(Json(value))
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct AccessStatsQuery {
+    pub days: Option<u32>,
+}
+
+pub async fn access_events_stats(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(host_id): Path<String>,
+    Query(q): Query<AccessStatsQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "logs:read")?;
+    ensure_local(&host_id)?;
+    let days = q.days.unwrap_or(7).clamp(1, 30);
+    let to = now_ms();
+    let from = to - days as i64 * 86_400_000;
+    let rows = state
+        .store
+        .list_access_events_range(&host_id, from, 20_000)
+        .await
+        .map_err(db_err)?;
+    let mut by_kind: BTreeMap<String, u64> = BTreeMap::new();
+    let mut daily: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+    for i in (0..days).rev() {
+        let ts = to - i as i64 * 86_400_000;
+        daily.insert(day_key(ts), (0, 0));
+    }
+    let mut failures = 0u64;
+    for row in &rows {
+        *by_kind.entry(row.kind.clone()).or_default() += 1;
+        let entry = daily.entry(day_key(row.ts)).or_default();
+        entry.0 += 1;
+        if row.result == "failure" {
+            failures += 1;
+            entry.1 += 1;
+        }
+    }
+    let mut by_kind_vec: Vec<Value> = by_kind
+        .into_iter()
+        .map(|(kind, count)| json!({"kind": kind, "count": count}))
+        .collect();
+    by_kind_vec.sort_by(|a, b| {
+        b["count"]
+            .as_u64()
+            .unwrap_or(0)
+            .cmp(&a["count"].as_u64().unwrap_or(0))
+    });
+    let daily_vec: Vec<Value> = daily
+        .into_iter()
+        .map(|(day, (total, fail))| json!({"day": day, "total": total, "failures": fail}))
+        .collect();
+    Ok(Json(json!({
+        "host_id": host_id,
+        "days": days,
+        "from": from,
+        "to": to,
+        "total": rows.len(),
+        "failures": failures,
+        "truncated": rows.len() >= 20_000,
+        "by_kind": by_kind_vec,
+        "daily": daily_vec
+    })))
+}
+
+fn day_key(ts_ms: i64) -> String {
+    DateTime::<Utc>::from_timestamp_millis(ts_ms)
+        .map(|d| d.format("%Y-%m-%d").to_string())
+        .unwrap_or_else(|| "unknown".into())
+}
+
+#[derive(Debug, Deserialize, Default, Clone)]
+pub struct LogStreamQuery {
+    pub target: Option<String>,
+    pub source: Option<String>,
+    pub level: Option<String>,
+    pub q: Option<String>,
+    pub lines: Option<u32>,
+    pub unit: Option<String>,
+    pub site_id: Option<String>,
+    pub kind: Option<String>,
+    pub id: Option<String>,
+    pub timestamps: Option<bool>,
+}
+
+struct LogStreamState {
+    state: Arc<AppState>,
+    host_id: String,
+    query: LogStreamQuery,
+    site_name: Option<String>,
+    cursor: Option<String>,
+    last: Vec<String>,
+    interval: tokio::time::Interval,
+}
+
+fn extract_lines(value: &Value) -> Vec<String> {
+    value
+        .get("lines")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn diff_tail(old: &[String], new: &[String]) -> Vec<String> {
+    if old.is_empty() {
+        return new.to_vec();
+    }
+    if new.len() >= old.len() && new[..old.len()] == *old {
+        return new[old.len()..].to_vec();
+    }
+    let max_k = old.len().min(new.len());
+    for k in (1..=max_k).rev() {
+        if old[old.len() - k..] == new[..k] {
+            return new[k..].to_vec();
+        }
+    }
+    new.to_vec()
+}
+
+fn panel_line_matches(line: &str, q: &Option<String>, level: &Option<String>) -> bool {
+    let lower = line.to_ascii_lowercase();
+    if let Some(needle) = q
+        && !needle.is_empty()
+        && !lower.contains(&needle.to_ascii_lowercase())
+    {
+        return false;
+    }
+    if let Some(lvl) = level
+        && !lvl.is_empty()
+        && !lower.contains(&format!("\"level\":\"{}\"", lvl.to_ascii_lowercase()))
+    {
+        return false;
+    }
+    true
+}
+
+async fn poll_log_stream(st: &mut LogStreamState) -> Result<Vec<String>, ApiError> {
+    let target = st.query.target.as_deref().unwrap_or("panel");
+    match target {
+        "panel" => {
+            let source = st.query.source.clone().unwrap_or_else(|| "server".into());
+            let lines = st.query.lines.unwrap_or(200).clamp(1, 2000);
+            let value = agent_call(
+                &st.state,
+                "logs.panel.follow",
+                json!({"source": source, "cursor": st.cursor, "lines": lines}),
+            )
+            .await?;
+            st.cursor = value
+                .get("cursor")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let raw = extract_lines(&value);
+            Ok(raw
+                .into_iter()
+                .filter(|l| panel_line_matches(l, &st.query.q, &st.query.level))
+                .collect())
+        }
+        "services" => {
+            let unit = st
+                .query
+                .unit
+                .clone()
+                .filter(|u| !u.is_empty())
+                .ok_or_else(|| ApiError::bad_request("unit is required"))?;
+            let lines = st.query.lines.unwrap_or(200).clamp(50, 1000);
+            let value = agent_call(
+                &st.state,
+                "logs.unit.query",
+                json!({"unit": unit, "lines": lines, "q": st.query.q}),
+            )
+            .await?;
+            let new_lines = extract_lines(&value);
+            let delta = diff_tail(&st.last, &new_lines);
+            st.last = new_lines;
+            Ok(delta)
+        }
+        "sites" => {
+            let site_name = st
+                .site_name
+                .clone()
+                .ok_or_else(|| ApiError::not_found("site not found"))?;
+            let lines = st.query.lines.unwrap_or(200).clamp(50, 1000);
+            let kind = st.query.kind.clone().unwrap_or_else(|| "access".into());
+            let value = agent_call(
+                &st.state,
+                "logs.site.query",
+                json!({"site_name": site_name, "kind": kind, "lines": lines, "q": st.query.q}),
+            )
+            .await?;
+            let new_lines = extract_lines(&value);
+            let delta = diff_tail(&st.last, &new_lines);
+            st.last = new_lines;
+            Ok(delta)
+        }
+        "containers" => {
+            let id = st
+                .query
+                .id
+                .clone()
+                .filter(|i| !i.is_empty())
+                .ok_or_else(|| ApiError::bad_request("id is required"))?;
+            let tail = st.query.lines.unwrap_or(200).clamp(50, 1000);
+            let value = agent_call(
+                &st.state,
+                "logs.container.query",
+                json!({
+                    "id": id,
+                    "tail": tail,
+                    "q": st.query.q,
+                    "timestamps": st.query.timestamps.unwrap_or(false)
+                }),
+            )
+            .await?;
+            let new_lines = extract_lines(&value);
+            let delta = diff_tail(&st.last, &new_lines);
+            st.last = new_lines;
+            Ok(delta)
+        }
+        other => Err(ApiError::bad_request(format!(
+            "unsupported log stream target: {other}"
+        ))),
+    }
+}
+
+pub async fn logs_stream(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(host_id): Path<String>,
+    Query(q): Query<LogStreamQuery>,
+) -> Result<Response, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "logs:read")?;
+    ensure_local(&host_id)?;
+    let target = q.target.clone().unwrap_or_else(|| "panel".into());
+    let mut site_name = None;
+    match target.as_str() {
+        "panel" => {
+            let source = q.source.as_deref().unwrap_or("server");
+            if !matches!(source, "server" | "agent" | "ctl") {
+                return Err(ApiError::bad_request("source must be server, agent or ctl"));
+            }
+        }
+        "services" => {
+            if q.unit.as_deref().unwrap_or("").is_empty() {
+                return Err(ApiError::bad_request("unit is required"));
+            }
+        }
+        "sites" => {
+            let site_id = q
+                .site_id
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| ApiError::bad_request("site_id is required"))?;
+            let site = state
+                .store
+                .list_sites(None)
+                .await
+                .map_err(db_err)?
+                .into_iter()
+                .find(|s| s.id == site_id)
+                .ok_or_else(|| ApiError::not_found("site not found"))?;
+            let kind = q.kind.as_deref().unwrap_or("access");
+            if !matches!(kind, "access" | "error") {
+                return Err(ApiError::bad_request("kind must be access or error"));
+            }
+            site_name = Some(site.name);
+        }
+        "containers" => {
+            if q.id.as_deref().unwrap_or("").is_empty() {
+                return Err(ApiError::bad_request("id is required"));
+            }
+        }
+        other => {
+            return Err(ApiError::bad_request(format!(
+                "unsupported log stream target: {other}"
+            )));
+        }
+    }
+    let mut interval = tokio::time::interval(Duration::from_secs(1));
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let st = LogStreamState {
+        state: state.clone(),
+        host_id: host_id.clone(),
+        query: q,
+        site_name,
+        cursor: None,
+        last: Vec::new(),
+        interval,
+    };
+    let stream = stream::unfold(st, |mut st| async move {
+        st.interval.tick().await;
+        let event = match poll_log_stream(&mut st).await {
+            Ok(lines) if lines.is_empty() => SseEvent::default().comment("keepalive"),
+            Ok(lines) => {
+                let target = st.query.target.clone().unwrap_or_else(|| "panel".into());
+                let payload = json!({
+                    "host_id": st.host_id,
+                    "target": target,
+                    "lines": lines
+                });
+                SseEvent::default()
+                    .json_data(&payload)
+                    .unwrap_or_else(|_| SseEvent::default().comment("encode-error"))
+            }
+            Err(e) => {
+                let payload = json!({
+                    "host_id": st.host_id,
+                    "lines": [],
+                    "error": {"code": e.code, "detail": e.detail}
+                });
+                SseEvent::default()
+                    .json_data(&payload)
+                    .unwrap_or_else(|_| SseEvent::default().comment("stream-error"))
+            }
+        };
+        Some((Ok::<_, Infallible>(event), st))
+    });
+    Ok(Sse::new(stream)
+        .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
+        .into_response())
 }

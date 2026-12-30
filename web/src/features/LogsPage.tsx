@@ -31,6 +31,15 @@ interface AccessEvent {
   detail?: unknown;
 }
 
+interface AccessStats {
+  days: number;
+  total: number;
+  failures: number;
+  truncated?: boolean;
+  by_kind: Array<{ kind: string; count: number }>;
+  daily: Array<{ day: string; total: number; failures: number }>;
+}
+
 interface ServiceItem { unit: string; description: string; active_state: string }
 interface SiteItem { id: string; name: string }
 interface ContainerItem { id: string; name: string; image: string }
@@ -113,6 +122,7 @@ export function LogsPage() {
   const [accessKind, setAccessKind] = useState('');
   const [accessUser, setAccessUser] = useState('');
   const [accessEvents, setAccessEvents] = useState<AccessEvent[]>([]);
+  const [accessStats, setAccessStats] = useState<AccessStats | null>(null);
 
   const loadPanel = useCallback(async () => {
     setError(null);
@@ -183,10 +193,14 @@ export function LogsPage() {
   const loadAccess = useCallback(async () => {
     setError(null);
     try {
-      const data = await api<{ items: AccessEvent[] }>(
-        `/hosts/local/access-events${qs({ kind: accessKind, username: accessUser, limit: 200 })}`,
-      );
+      const [data, stats] = await Promise.all([
+        api<{ items: AccessEvent[] }>(
+          `/hosts/local/access-events${qs({ kind: accessKind, username: accessUser, limit: 200 })}`,
+        ),
+        api<AccessStats>('/hosts/local/access-events/stats?days=7'),
+      ]);
       setAccessEvents(data.items);
+      setAccessStats(stats);
       try {
         const sessions = await api<{ items: SshSession[] }>('/hosts/local/ssh-sessions');
         setSshSessions(sessions.items || []);
@@ -200,10 +214,10 @@ export function LogsPage() {
 
   useEffect(() => {
     if (tab === 'panel') {
-      void loadPanel();
+      if (!follow) void loadPanel();
       void loadArchives();
     }
-  }, [tab, loadPanel, loadArchives]);
+  }, [tab, follow, loadPanel, loadArchives]);
 
   useEffect(() => {
     if (tab !== 'services' || services.length > 0) return;
@@ -244,16 +258,70 @@ export function LogsPage() {
   }, [tab, loadAccess]);
 
   useEffect(() => {
-    if (!follow) return;
-    const timer = window.setInterval(() => {
-      if (tab === 'panel') { void loadPanel(); void loadArchives(); }
-      else if (tab === 'services') void loadUnit();
-      else if (tab === 'sites') void loadSite();
-      else if (tab === 'containers') void loadContainer();
-      else void loadAccess();
-    }, 3000);
+    if (!follow || tab !== 'access') return;
+    const timer = window.setInterval(() => void loadAccess(), 3000);
     return () => window.clearInterval(timer);
-  }, [follow, tab, loadPanel, loadArchives, loadUnit, loadSite, loadContainer, loadAccess]);
+  }, [follow, tab, loadAccess]);
+
+  useEffect(() => {
+    if (!follow || tab === 'access') return;
+    let params: Record<string, string | number | boolean | undefined> = { target: tab };
+    if (tab === 'panel') {
+      params = { ...params, source, lines: panelLines, level: panelLevel, q: panelQ };
+      setPanelResult({ lines: [] });
+    } else if (tab === 'services') {
+      if (!unit) return;
+      params = { ...params, unit, lines: unitLines, q: unitQ };
+      setUnitResult({ lines: [] });
+    } else if (tab === 'sites') {
+      if (!siteId) return;
+      params = { ...params, site_id: siteId, kind: siteKind, lines: siteLines, q: siteQ };
+      setSiteResult({ lines: [] });
+    } else if (tab === 'containers') {
+      if (!containerId) return;
+      params = { ...params, id: containerId, lines: containerTail, q: containerQ, timestamps };
+      setContainerResult({ lines: [] });
+    }
+    const es = new EventSource(apiUrl(`/hosts/local/logs/stream${qs(params)}`));
+    es.onmessage = (ev) => {
+      try {
+        const data = JSON.parse(ev.data) as { lines?: string[]; error?: { code?: string; detail?: string } };
+        if (data.error) {
+          setError(new Error(data.error.detail || data.error.code || 'stream error'));
+          return;
+        }
+        const incoming = data.lines || [];
+        if (incoming.length === 0) return;
+        const append = (prev: LogResult | null): LogResult => ({
+          ...(prev || {}),
+          lines: [...(prev?.lines || []), ...incoming].slice(-2000),
+        });
+        if (tab === 'panel') setPanelResult(append);
+        else if (tab === 'services') setUnitResult(append);
+        else if (tab === 'sites') setSiteResult(append);
+        else if (tab === 'containers') setContainerResult(append);
+      } catch {
+        // ignore malformed SSE payload
+      }
+    };
+    return () => es.close();
+  }, [
+    follow, tab, source, panelLines, panelLevel, panelQ,
+    unit, unitLines, unitQ, siteId, siteKind, siteLines, siteQ,
+    containerId, containerTail, containerQ, timestamps,
+  ]);
+
+  async function cleanupLogs(target: 'panel_archive' | 'site_logs') {
+    if (!window.confirm(t('logs.cleanupConfirm'))) return;
+    setError(null);
+    try {
+      await api('/hosts/local/logs/cleanup', {
+        method: 'POST',
+        body: JSON.stringify({ target, confirm: true, source, older_than_days: 14 }),
+      });
+      if (target === 'panel_archive') void loadArchives();
+    } catch (err) { setError(err); }
+  }
 
   const tabs: Array<{ key: TabKey; label: string }> = [
     { key: 'panel', label: t('logs.tabPanel') },
@@ -317,6 +385,12 @@ export function LogsPage() {
               </button>
               <button className="btn" onClick={() => void loadArchives()}>
                 {t('logs.archives')}
+              </button>
+              <button className="btn" onClick={() => void cleanupLogs('panel_archive')}>
+                {t('logs.cleanupPanel')}
+              </button>
+              <button className="btn" onClick={() => void cleanupLogs('site_logs')}>
+                {t('logs.cleanupSites')}
               </button>
             </div>
           </Card>
@@ -446,6 +520,35 @@ export function LogsPage() {
                 {t('common.refresh')}
               </button>
             </div>
+          </Card>
+          <Card title={t('logs.failureStats')}>
+            {!accessStats ? <Empty /> : (
+              <>
+                <div className="stat-grid">
+                  <div className="stat"><div className="stat-label">{t('logs.statsTotal')}</div><div className="stat-value small">{accessStats.total}</div></div>
+                  <div className="stat"><div className="stat-label">{t('logs.statsFailures')}</div><div className="stat-value small">{accessStats.failures}</div></div>
+                </div>
+                <div className="bar-chart">
+                  {accessStats.daily.map((d) => {
+                    const max = Math.max(1, ...accessStats.daily.map((x) => x.total));
+                    return (
+                      <div key={d.day} className="bar-col" title={`${d.day}: total ${d.total}, failures ${d.failures}`}>
+                        <div className="bar-stack">
+                          <div className="bar-fill" style={{ height: `${Math.max(2, (d.total / max) * 100)}%` }} />
+                          {d.failures > 0 && <div className="bar-fail" style={{ height: `${(d.failures / max) * 100}%` }} />}
+                        </div>
+                        <div className="muted small">{d.day.slice(5)}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="inline-form">
+                  {accessStats.by_kind.map((k) => (
+                    <span key={k.kind} className="badge">{k.kind}: {k.count}</span>
+                  ))}
+                </div>
+              </>
+            )}
           </Card>
           <Card title={t('logs.sshSessions')}>
             <Table head={[t('logs.username'), 'TTY', 'From', t('logs.loginTime'), t('logs.idle'), 'PID']}>

@@ -18,7 +18,7 @@
 | M4 网站/数据库/安全 | Nginx/OpenResty 站点与 ACME、数据库引擎管理、防火墙/SSH 加固/fail2ban/基线、前端页面 | in-progress（站点 apply、引擎探测/连通性测试、防火墙/SSH/fail2ban/基线安全变更已实现；ACME、数据库纳管待完成） |
 | M5 告警/插件/打包 | 告警规则与 SMTP/Webhook、审计导出/保留、WASM 插件宿主 MVP、deb/rpm/pacman 与 systemd 打包、release 草稿流程 | in-progress（告警评估/通知与前端、审计导出/API/清理、插件清单/权限/UI ticket、三格式打包脚本与 systemd 已实现；WASM 运行时与 rpm/pacman 运行时实测待完成） |
 | N1 当前迭代（v0.1 功能补齐一） | Job 调度器收尾、审计导出、面板设置与运维、系统工具箱 | in-progress（ISSUE-033 日志/归档/access_events 已完成；ISSUE-019 导出/清理已实现；ISSUE-007 核心完成；ISSUE-034 安全入口/备份/升级已实现待验收；ISSUE-035 待完成） |
-| N2 安全与可观测性增强 | 认证安全收尾、日志/连接监视增强、指标历史、告警评估通知、防火墙/SSH/fail2ban | in-progress（N2-1 认证安全、N2-3 指标历史、N2-4 告警评估通知、N2-5 防火墙/SSH/fail2ban 已实现待验收；N2-2 日志增强进行中） |
+| N2 安全与可观测性增强 | 认证安全收尾、日志/连接监视增强、指标历史、告警评估通知、防火墙/SSH/fail2ban | review（N2-1 认证安全、N2-2 日志/连接监视增强、N2-3 指标历史、N2-4 告警评估通知、N2-5 防火墙/SSH/fail2ban 均已实现待验收；Compose Stack 日志随 N3-4 补齐） |
 | N3 业务模块完整化 | 终端/文件收尾、站点与 ACME 证书、数据库纳管、容器资源与 Compose/应用商店 | todo |
 | N4 插件、发布与硬化 | WASM 插件宿主、跨发行版/架构打包矩阵、发布工具链、安全审查/E2E/性能/发布 | todo |
 | M6 v0.1 硬化与发布 | 安全审查、跨发行版/架构矩阵验证、性能基准、文档收口、CHANGELOG/发布 | todo |
@@ -42,7 +42,7 @@
 | 应用商店与 Compose | 内置模板预览目录、受管 Stack 占位列表、前端页面 | Compose Stack apply/up/down/logs、模板 manifest/变量 schema/渲染/部署/升级/卸载、内置 2–3 模板 → ISSUE-013（N3-4）；外部应用源/签名 → v0.2+ |
 | 安全与防火墙 | 防火墙/SSH/fail2ban 只读状态、安全基线检查、页面；登录/SSH 事件监视；UFW/firewalld 统一规则/快照/apply/启停回滚；SSH 白名单片段+确认窗口持久化自动回滚；fail2ban 受管 jail/解封/组件安装；7 项基线与修复建议；安全审计与 SSE | SSH 公钥/基线自动修复/系统更新/SELinux/nftables 独立后端 → v0.2+；ISSUE-017 进入 review |
 | 用户/认证/RBAC | setup token、登录/登出/会话/CSRF、Argon2id、内置/自定义角色、用户 CRUD/禁用/重置密码、`reset-admin`、日志权限、登录事件、API Token（默认只读/撤销/Bearer）、登录限速/账户锁定、密码修改/个人资料、会话列表/撤销/全部退出、TOTP+恢复码（加密存储/防重放/一次性） | OIDC/Passkey/细粒度 ACL/登录通知/密码过期策略 → v0.3+；ISSUE-005 进入 review |
-| 审计、日志中心与连接监视 | 审计查询/页面、审计 CSV/NDJSON 导出、SQL 保留清理、固定路径面板 JSON 日志、20MiB/每日轮转+gzip 归档、日志中心（面板/服务/站点/容器/登录与连接）、归档下载/清理、`access_events` 面板/SSH 登录/失败/断开事件、当前 SSH 活跃会话、ctl 日志与审计、跟随刷新/当前日志下载 | SSE/WS 真流式跟随、Compose Stack 日志、站点/面板日志清理联动、失败统计图 → ISSUE-036 剩余（N2-2）；审计哈希链/转发/Prometheus → v0.3+ |
+| 审计、日志中心与连接监视 | 审计查询/页面、审计 CSV/NDJSON 导出、SQL 保留清理、固定路径面板 JSON 日志、20MiB/每日轮转+gzip 归档、日志中心（面板/服务/站点/容器/登录与连接）、归档下载/清理、`access_events` 面板/SSH 登录/失败/断开事件、当前 SSH 活跃会话、ctl 日志与审计、SSE 实时跟随、站点日志清理联动、7 天失败统计图 | Compose Stack 日志 → N3-4（ISSUE-013）；审计哈希链/转发/Prometheus → v0.3+；ISSUE-036 进入 review |
 | 告警与通知 | 规则/通道 CRUD+校验、加密通道凭据与测试发送、后台四类规则评估（持续窗口/冷却/恢复/确认静默/手动关闭抑制）、去重指纹含主机、Webhook HMAC/SSRF/DNS 固定/重试、SMTP、投递记录、SSE alerts/security 主题、告警页面（筛选/详情/投递/确认/关闭/SSE 刷新） | 更多通道/静默/维护窗口/分组 → v0.2+；ISSUE-018 进入 review |
 | 插件系统 | manifest/权限/签名策略库、UI ticket HMAC、插件列表/UI ticket API 与页面 | wasmtime WASM 宿主、安装/启停/升级/卸载、权限授权、KV/http/notify/capability 代理、UI iframe 桥、示例插件、插件页面 → ISSUE-020（N4-1）；插件 SDK/仓库/签名信任根 → v0.2+ |
 | 任务中心与实时事件 | 持久化 Job 调度器、队列领取/并发限制、取消 API、启动恢复 reconciling+对账、Job 日志/页面、job SSE 事件、SSE 主题/主机过滤+Last-Event-ID 重放+overflow | 每类任务并发策略配置、Idempotency-Key、Agent fencing 强校验/恢复边界测试、Job SSE 前端实时 Hook（当前列表轮询） → ISSUE-007 收尾（N1） |
@@ -122,7 +122,7 @@
 
 **执行顺序**：收尾 `ISSUE-007`（Job 调度器/日志流/SSE）→ 收尾 `ISSUE-019`（审计导出与 API）→ `ISSUE-034`（面板设置与运维）→ `ISSUE-035`（系统工具箱与清理，P2 可选）。
 
-`ISSUE-033`（统一日志/归档/日志中心/`access_events`）已完成并移入 [features.md](features.md)；剩余日志增强（实时跟随、Compose Stack 日志、当前 SSH 会话等）转入 N2 的 `ISSUE-036`。
+`ISSUE-033`（统一日志/归档/日志中心/`access_events`）已完成并移入 [features.md](features.md)；日志增强（SSE 实时跟随、当前 SSH 会话、统计图、站点日志清理）已由 N2 的 `ISSUE-036` 收口，Compose Stack 日志随 N3-4 补齐。
 
 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
 |----|------|--------|------|------|----------|
@@ -139,7 +139,7 @@
 | 顺序 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
 |------|----|------|--------|------|------|----------|
 | N2-1 | ISSUE-005 | 认证与账户安全收尾 | P1 | review | users-rbac/frontend | 已实现并含 UT/IT：API Token、登录限速/锁定、密码修改、个人资料、会话管理、TOTP+恢复码（加密存储、启用/关闭、登录校验/防重放/恢复码一次性）、审计；前端个人资料页 TOTP/Token/会话/密码/资料管理 |
-| N2-2 | ISSUE-036 | 日志中心与连接监视增强 | P1 | in-progress | logging/security/frontend | 已实现并含 UT/IT：当前 SSH 活跃会话（who -u）、SSH 断开事件（ssh_logout）、日志中心 3 秒跟随刷新/当前日志下载、access_events 筛选与 SQL 清理 API；剩余：SSE/WS 真流式跟随、Compose Stack 日志、站点/面板日志清理联动、失败统计图 |
+| N2-2 | ISSUE-036 | 日志中心与连接监视增强 | P1 | review | logging/security/frontend | 已实现并含 UT/IT：SSE 实时日志流（面板增量游标/轮转 reset，服务/站点/容器增量去重）、当前 SSH 活跃会话与 ssh_logout、access_events 筛选/7 天统计图、`site_logs` 清理联动、当前日志下载与页面跟随；剩余 Compose Stack 日志转 N3-4 |
 | N2-3 | ISSUE-008 | 主机指标持久化与实时推送 | P1 | review | host-monitoring/storage/frontend | 已实现并含 UT/IT：5s 采集写入 1m/5m rollup（CPU/内存/负载/磁盘按挂载点）、保留清理、from/to/metric/step 降采样查询、SSE `host.metrics` 广播、仪表盘 SVG 历史曲线、Agent 短时历史回退 |
 | N2-4 | ISSUE-018 | 告警规则评估与通知通道 | P1 | review | audit-alerts/frontend | 已实现并含 UT/IT：metric/event/cert_expiry/agent_offline 规则后台评估、持续窗口、冷却/恢复/去重、确认/手动关闭抑制、告警事件 SSE、SMTP/Webhook（HMAC/重试/SSRF/DNS 固定）、加密通道凭据、测试发送、事件详情/投递/筛选页面 |
 | N2-5 | ISSUE-017 | 防火墙、SSH 加固确认窗口、fail2ban 与基线 | P1 | review | security-firewall/frontend | 已实现并含 UT/IT：UFW/firewalld 规则校验/快照/apply/启停回滚、SSH 白名单片段+`sshd -t`+持久化确认窗口/Agent 本地定时回滚、fail2ban 受管 jail/解封/安装 Job、7 项基线+修复建议、权限/审计/SSE/安全中心页面 |

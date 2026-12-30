@@ -1,6 +1,6 @@
 # 日志中心与日志归档模块（logging）
 
-> 实现状态：**N1 / ISSUE-033 核心已实现并通过本地 Debian arm64 验收**。已落地：`rspanel-server`/`rspanel-agent`/`rspanel-ctl` 固定路径 JSON 行日志、大小/日期轮转与 gzip 归档、保留/总量清理；日志中心 API 与 `/logs` 页面；`logs:read`/`logs:manage`；面板登录/登出/失败与 SSH 认证连接事件批量写入 SQL `access_events`；SQL 保留清理任务。未包含：实时跟随流、Compose Stack 日志（待后续迭代，见 roadmap）。
+> 实现状态：**N1 / ISSUE-033 核心与 N2 / ISSUE-036 增强已实现并通过本地 Debian arm64 验收**。已落地：固定路径 JSON 行日志/轮转/gzip/清理、日志中心 API 与 `/logs` 页面、`logs:read`/`logs:manage`、`access_events` 面板/SSH 事件采集、SSH 活跃会话、SSE 实时日志流（面板增量游标/服务站点容器增量去重）、`site_logs` 清理联动与 7 天失败统计图；Compose Stack 日志随 N3-4 补齐。
 
 ## 1. 职责与边界
 
@@ -74,13 +74,15 @@
 | `logs.panel.archives` | `{ source }` | 归档文件列表（名称、大小、mtime）；只返回固定目录内 `.log.gz` |
 | `logs.panel.archive_download` | `{ source, name }` | 返回解压后限长内容（上限 10 MiB；名称必须是白名单 basename） |
 | `logs.panel.prune` | `{ source, older_than_days?, max_bytes? }` | 按保留天数/总量清理固定归档目录（受控清理） |
+| `logs.panel.follow` | `{ source, cursor?, lines? }` | 面板日志增量跟随：首次返回尾部并返回 `inode:offset` 游标；后续仅返回新增完整行，轮转/截断返回 `reset=true` 并从头读取 |
+| `logs.site.prune` | `{ older_than_days? }` | 清理 Nginx/OpenResty 日志目录中已轮转的 `rspanel-*.log.*`（保留活动 `.log`，限制旧文件天数） |
 | `logs.unit.query` | `{ unit, lines?, q? }` | journalctl 参数化查询（`-u <unit> -n <lines> --no-pager -o short-iso`；unit 白名单；输出上限） |
 | `logs.site.query` | `{ site_name, kind: "access"\|"error", lines?, q? }` | 读 `/var/log/nginx/rspanel-<site>-*.log`（OpenResty 对应目录）固定路径尾部；路径由 Agent 解析，不接受任意路径 |
 | `logs.container.query` | `{ id, tail?, timestamps?, q? }` | `docker logs` 参数化调用（容器 ID/名称白名单，输出上限） |
 | `security.ssh.events` | `{ since_ms? }` | 解析 journald `sshd` 认证成功/失败/断开（`ssh_logout`）事件，供 Server 批量写入 `access_events`；仅 root Agent 可调用 |
 | `security.ssh.sessions` | `{}` | 解析 `who -u` 返回当前活跃 SSH 会话（用户/tty/来源 IP/登录时间/空闲/PID） |
 
-- 后续增量（未在 N1 实现）：`logs.stack.query`（Compose logs）、`logs.stream.open` 实时跟随；N1 采用一次性尾部查询 + 手动刷新。
+- 后续增量：`logs.stack.query`（Compose logs，随 N3-4 补齐）；实时跟随由 Server SSE 流复用上述查询与 `logs.panel.follow` 实现。
 
 - 所有 RPC 必须：严格校验参数、设置超时与输出字节/行数上限、流式读取避免把大文件读入内存、错误信息不包含敏感内容。
 - 新增 `logs` 能力标记进入 `/health/v1` 能力清单与 `CapabilityCatalog`。
@@ -96,8 +98,10 @@
 | `GET /api/v1/sites/{id}/logs?kind=access\|error&lines=&q=` | `logs:read` | 站点固定日志尾部 |
 | `GET /api/v1/containers/{id}/logs?tail=&timestamps=&q=` | `logs:read` | 容器日志尾部（按容器所属 `host_id` 路由） |
 | `GET /api/v1/hosts/{host_id}/access-events?limit=&kind=&username=` | `logs:read` | 查询 SQL `access_events`（面板登录/登出/初始化/失败、SSH 登录/失败，按时间倒序） |
-| `POST /api/v1/hosts/{host_id}/logs/cleanup` | `logs:manage` | 受控清理（`{target: "panel_archive"\|"sql_retention", source?, older_than_days?, confirm: true}`）；同步返回清理摘要并写审计，清理对象仅限固定归档目录或按保留策略的 SQL 表 |
-| 后续增量 | `logs:read` | 站点/容器/服务日志实时跟随流与 Compose `app-stacks/{id}/logs` 在后续迭代补齐 |
+| `GET /api/v1/hosts/{host_id}/access-events/stats?days=7` | `logs:read` | 最近 N 天（1–30）事件总量、失败次数、按类型计数与每日柱状统计 |
+| `GET /api/v1/hosts/{host_id}/logs/stream?target=panel\|services\|sites\|containers&...` | `logs:read` | SSE 实时日志流：1 秒轮询增量，事件 payload `{host_id,target,lines}`；面板按游标增量，其余按尾部去重；慢连接/断开自然清理 |
+| `POST /api/v1/hosts/{host_id}/logs/cleanup` | `logs:manage` | 受控清理（`{target: "panel_archive"\|"sql_retention"\|"site_logs", source?, older_than_days?, confirm: true}`）；同步返回清理摘要并写审计，清理对象仅限固定归档目录、SQL 表或已轮转站点日志 |
+| 后续增量 | `logs:read` | Compose `app-stacks/{id}/logs` 随 N3-4 补齐 |
 
 - 现有 `GET /api/v1/hosts/{host_id}/services/{unit}/logs` 保留兼容，内部复用日志模块 unit 查询；后续可文档标记为同义入口。
 - 主机离线返回 `503 host_offline` + `host_id`；非本地主机经 M7+ Agent Gateway 转发。

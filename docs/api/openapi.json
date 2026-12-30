@@ -1181,6 +1181,28 @@
         "x-required-permission": "logs:read"
       }
     },
+    "/api/v1/hosts/{host_id}/access-events/stats": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Access event totals, failures by day and kind counts",
+        "x-required-permission": "logs:read"
+      }
+    },
     "/api/v1/hosts/{host_id}/components": {
       "get": {
         "responses": {
@@ -1338,6 +1360,28 @@
           }
         ],
         "summary": "Download compressed panel log archive",
+        "x-required-permission": "logs:read"
+      }
+    },
+    "/api/v1/hosts/{host_id}/logs/stream": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "SSE streaming log follow (panel/services/sites/containers)",
         "x-required-permission": "logs:read"
       }
     },

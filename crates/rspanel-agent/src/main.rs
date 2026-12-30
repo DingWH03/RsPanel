@@ -410,6 +410,7 @@ fn mutating_method(m: &str) -> bool {
             | "containers.pull"
             | "components.install"
             | "logs.panel.prune"
+            | "logs.site.prune"
             | "security.firewall.apply"
             | "security.firewall.set_enabled"
             | "security.ssh.apply"
