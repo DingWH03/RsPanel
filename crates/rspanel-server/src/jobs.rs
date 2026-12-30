@@ -158,6 +158,8 @@ async fn execute(state: &AppState, job: JobRow) {
             .await
             .map_err(|e| json!({"code": e.code(), "message": e.to_string()})),
         "app-store.sync" => crate::appstore::execute_sync_job(state, &job).await,
+        "app-stack.apply" => crate::appstacks::execute_apply_job(state, &job).await,
+        "app-stack.action" => crate::appstacks::execute_action_job(state, &job).await,
         "components.install" => state
             .agent
             .with_timeout(Duration::from_secs(900))

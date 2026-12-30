@@ -354,7 +354,7 @@ async fn health_handler(
         "container": rspanel_container::status(&state.host_id),
         "firewall": rspanel_security::firewall(),
         "methods": {
-            "host": 1, "files": 1, "terminal": 1, "pkg": 1, "components": 1, "sites": 1, "databases": 1, "containers": 1, "security": 1, "logs": 1
+            "host": 1, "files": 1, "terminal": 1, "pkg": 1, "components": 1, "sites": 1, "databases": 1, "containers": 1, "stacks": 1, "security": 1, "logs": 1
         }
     });
     Json(AgentHealth {
@@ -416,6 +416,11 @@ fn mutating_method(m: &str) -> bool {
             | "sites.cert_delete"
             | "containers.action"
             | "containers.pull"
+            | "containers.stacks.apply"
+            | "containers.stacks.up"
+            | "containers.stacks.down"
+            | "containers.stacks.restart"
+            | "containers.stacks.remove"
             | "components.install"
             | "logs.panel.prune"
             | "logs.site.prune"
@@ -539,6 +544,19 @@ fn sec_err(e: rspanel_security::SecurityError) -> (i32, String, String) {
         E::NotFound(m) => (-32004, "not_found".into(), m),
         E::ApplyFailedRolledBack(m) => (-32000, "apply_failed_rolled_back".into(), m),
         E::ReloadFailed(m) => (-32000, "reload_failed".into(), m),
+        E::Command(m) => (-32000, "operation_failed".into(), m),
+        E::Io(e) => (-32000, "operation_failed".into(), e.to_string()),
+    }
+}
+
+fn stack_err(e: rspanel_container::ContainerError) -> (i32, String, String) {
+    use rspanel_container::ContainerError as E;
+    match e {
+        E::DependencyMissing(m) => (-32012, "dependency_missing".into(), m),
+        E::Invalid(m) => (-32602, "invalid_argument".into(), m),
+        E::Validation(m) => (-32010, "config_validation_failed".into(), m),
+        E::NotFound(m) => (-32004, "not_found".into(), m),
+        E::ApplyFailedRolledBack(m) => (-32000, "apply_failed_rolled_back".into(), m),
         E::Command(m) => (-32000, "operation_failed".into(), m),
         E::Io(e) => (-32000, "operation_failed".into(), e.to_string()),
     }
@@ -1056,6 +1074,126 @@ async fn dispatch_inner(state: &SharedState, method: &str, params: Value) -> Rpc
             let out = rspanel_container::pull_image(image)
                 .map_err(|e| (-32000, "operation_failed".into(), e.to_string()))?;
             Ok(json!({ "image": image, "output": out }))
+        }
+        "containers.stacks.status" => {
+            let stack_id = str_param(&params, "stack_id")?.to_string();
+            let root = state.config.stacks.root.clone();
+            tokio::task::spawn_blocking(move || rspanel_container::stack::status(&root, &stack_id))
+                .await
+                .map_err(|e| internal(format!("stack status task failed: {e}")))?
+                .map_err(stack_err)
+        }
+        "containers.stacks.list" => {
+            let root = state.config.stacks.root.clone();
+            tokio::task::spawn_blocking(move || rspanel_container::stack::list(&root))
+                .await
+                .map_err(|e| internal(format!("stack list task failed: {e}")))?
+                .map_err(stack_err)
+        }
+        "containers.stacks.apply" => {
+            let stack_id = str_param(&params, "stack_id")?.to_string();
+            let compose_yaml = str_param(&params, "compose_yaml")?.to_string();
+            let primary_service = params
+                .get("primary_service")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let template_meta = params.get("template_meta").cloned();
+            let mut env = std::collections::BTreeMap::new();
+            match params.get("env") {
+                Some(Value::Object(map)) => {
+                    for (k, v) in map {
+                        let s = v
+                            .as_str()
+                            .ok_or_else(|| invalid("env values must be strings"))?;
+                        env.insert(k.clone(), s.to_string());
+                    }
+                }
+                None | Some(Value::Null) => {}
+                _ => return Err(invalid("env must be an object")),
+            }
+            let root = state.config.stacks.root.clone();
+            tokio::task::spawn_blocking(move || {
+                rspanel_container::stack::apply(
+                    &root,
+                    &stack_id,
+                    &compose_yaml,
+                    &env,
+                    primary_service.as_deref(),
+                    template_meta,
+                )
+            })
+            .await
+            .map_err(|e| internal(format!("stack apply task failed: {e}")))?
+            .map_err(stack_err)
+        }
+        "containers.stacks.up" => {
+            let stack_id = str_param(&params, "stack_id")?.to_string();
+            let root = state.config.stacks.root.clone();
+            tokio::task::spawn_blocking(move || rspanel_container::stack::up(&root, &stack_id))
+                .await
+                .map_err(|e| internal(format!("stack up task failed: {e}")))?
+                .map_err(stack_err)
+        }
+        "containers.stacks.down" => {
+            let stack_id = str_param(&params, "stack_id")?.to_string();
+            let root = state.config.stacks.root.clone();
+            tokio::task::spawn_blocking(move || rspanel_container::stack::down(&root, &stack_id))
+                .await
+                .map_err(|e| internal(format!("stack down task failed: {e}")))?
+                .map_err(stack_err)
+        }
+        "containers.stacks.restart" => {
+            let stack_id = str_param(&params, "stack_id")?.to_string();
+            let root = state.config.stacks.root.clone();
+            tokio::task::spawn_blocking(move || rspanel_container::stack::restart(&root, &stack_id))
+                .await
+                .map_err(|e| internal(format!("stack restart task failed: {e}")))?
+                .map_err(stack_err)
+        }
+        "containers.stacks.remove" => {
+            let stack_id = str_param(&params, "stack_id")?.to_string();
+            let remove_volumes = params
+                .get("remove_volumes")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let root = state.config.stacks.root.clone();
+            tokio::task::spawn_blocking(move || {
+                rspanel_container::stack::remove(&root, &stack_id, remove_volumes)
+            })
+            .await
+            .map_err(|e| internal(format!("stack remove task failed: {e}")))?
+            .map_err(stack_err)
+        }
+        "containers.stacks.logs" => {
+            let stack_id = str_param(&params, "stack_id")?.to_string();
+            let service = params
+                .get("service")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let tail = params
+                .get("tail")
+                .and_then(Value::as_u64)
+                .unwrap_or(200)
+                .clamp(1, 2000) as usize;
+            let q = params
+                .get("q")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let root = state.config.stacks.root.clone();
+            tokio::task::spawn_blocking(move || {
+                rspanel_container::stack::logs(
+                    &root,
+                    &stack_id,
+                    service.as_deref(),
+                    tail,
+                    q.as_deref(),
+                )
+            })
+            .await
+            .map_err(|e| internal(format!("stack logs task failed: {e}")))?
+            .map_err(stack_err)
         }
         "security.ssh.sessions" => {
             let items = tokio::task::spawn_blocking(rspanel_security::ssh_active_sessions)

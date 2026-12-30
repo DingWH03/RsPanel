@@ -1,6 +1,6 @@
 # 配置参考
 
-> 状态：v0.1.0 实现基线（未发布）。M1–M5 核心垂直切片已实现并在 Debian 12 arm64 本地验证；文中标注为规划或后续的能力（TOTP、API Token、ACME、数据库纳管、Compose Stack、告警发送、WASM 插件、多机）当前尚未启用，详见 [roadmap.md](../../roadmap.md)。
+> 状态：v0.1.0 实现基线（未发布）。M1–M5 核心垂直切片已实现并在 Debian 12 arm64 本地验证；文中标注为规划或后续的能力（ACME、完整数据库纳管、WASM 插件、多机）当前尚未启用，详见 [roadmap.md](../../roadmap.md)。
 
 ## 1. 配置文件
 
@@ -68,6 +68,9 @@ max_session_hours = 8
 [files]
 max_edit_bytes = 2097152
 max_upload_bytes = 2147483648
+
+[stacks]
+root = "/opt/rspanel/stacks"  # 受管 Compose Stack 根目录（.env 0600、compose.yaml、meta.json）
 
 [security]
 ssh_confirm_window_secs = 60

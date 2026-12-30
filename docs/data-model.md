@@ -231,9 +231,11 @@ erDiagram
 
 ### 3.8 容器、应用与栈
 
-**`app_stacks`**：`id`、`host_id`（NOT NULL）、`name`、`compose_project`（`rp_<id>`）、`source`（`template`/`custom`）、`source_id` NULL、`source_snapshot_id` NULL、`app_template_id` NULL、`app_template_version` NULL、`template_manifest_sha256` NULL、`template_compose_sha256` NULL、`source_commit` NULL、`status`、`compose_hash`、`health_status` NULL、`last_error` NULL、`observed_json` NULL（受管工作目录/状态只读摘要，工作目录由 Agent 解析，不存 `work_dir`）、`created_by`、`created_at`、`updated_at`、`version`。唯一 `uq_app_stacks_host_name(host_id, name)`；索引 `idx_app_stacks_host(host_id)`。安装必须固定引用 `source_snapshot_id` 与模板哈希，不从移动分支直接读取。
+**`app_stacks`**：`id`、`host_id`（NOT NULL）、`name`、`compose_project`（`rp_<id>`）、`source`（`template`/`custom`）、`source_id` NULL、`source_snapshot_id` NULL、`app_template_id` NULL、`app_template_version` NULL、`template_manifest_sha256` NULL、`template_compose_sha256` NULL、`source_commit` NULL、`compose_yaml` NULL（仅 `custom` 自定义栈保存原始 Compose 文档，受校验约束，不含 secret）、`status`（`installing`/`running`/`degraded`/`stopped`/`upgrading`/`applying`/`stopping`/`failed`/`error`）、`compose_hash` NULL、`health_status` NULL、`last_error` NULL、`observed_json` NULL（受管状态只读摘要；工作目录由 Agent 解析，入库前剥离 `work_dir`/`backup_path`）、`created_by`、`created_at`、`updated_at`、`version`。唯一 `uq_app_stacks_host_name(host_id, name)`；索引 `idx_app_stacks_host(host_id)`。安装必须固定引用 `source_snapshot_id` 与模板哈希，不从移动分支直接读取（迁移 `0005_app_stacks.sql` 扩展列）。
 
-**`app_stack_variables`**：`stack_id`（FK CASCADE）、`key`、`value`（非敏感）或 `secret_id`（敏感引用）；主键 `(stack_id, key)`。
+**`app_stack_variables`**（迁移 `0005_app_stacks.sql`）：`stack_id`、`var_key`（逻辑代码中为变量 key）、`value_json` NULL（非敏感归一化值）或 `secret_id` NULL（`secrets` 引用，AAD=`app_stack:<stack_id>:<var_key>`）、`updated_at`；主键 `(stack_id, var_key)`；索引 `idx_app_stack_variables_stack(stack_id)`。删除 stack 时由服务端级联清理变量行与 secret 密文行。
+
+**`schema_migrations`**：`version`（主键）、`applied_at`；每个迁移只执行一次。旧库首次升级时若检测到 `users` 表已存在则自动标记 0001–0004 已应用，再依次执行 0005+；新库按版本执行全部迁移（详见迁移入口 `Store::migrate`）。
 
 **`app_sources`**（ADR-0014 / ISSUE-045）：`id`、`name`、`kind`（`official`/`custom`）、`url`、`git_ref` NULL、`trust_mode`（`pinned_key`/`tofu`/`allow_unsigned`）、`pinned_fingerprint` NULL、`pending_fingerprint` NULL、`auth_secret_id` NULL（私有源 HTTPS 凭据引用）、`enabled`、`auto_sync`、`sync_interval_hours`、`last_sync_at` NULL、`last_commit` NULL、`last_index_sha256` NULL、`last_error` NULL、`created_by` NULL、`created_at`、`updated_at`、`version`。唯一 `uq_app_sources_kind_url_ref(kind, url, git_ref)`。
 

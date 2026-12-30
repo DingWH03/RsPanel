@@ -1,3 +1,4 @@
+mod appstacks;
 mod appstore;
 mod auth;
 mod files;
@@ -6,6 +7,7 @@ mod logs;
 mod modules;
 mod security;
 mod system;
+pub use appstacks::*;
 pub use appstore::*;
 pub use auth::*;
 pub use files::*;

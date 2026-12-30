@@ -1,6 +1,6 @@
 # Configuration Reference
 
-> **Document status: v0.1.0 implementation baseline (unreleased).** The core M1–M5 vertical slice is implemented and verified locally on Debian 12 arm64. Items marked as planned or future (TOTP, API tokens, ACME, managed databases, Compose stacks, alert delivery, WASM plugins, multi-host) are not active yet; see [roadmap.md](../roadmap.md).
+> **Document status: v0.1.0 implementation baseline (unreleased).** The core M1–M5 vertical slice is implemented and verified locally on Debian 12 arm64. Items marked as planned or future (ACME, full database management, WASM plugins, multi-host) are not active yet; see [roadmap.md](../roadmap.md).
 
 ## 1. Configuration files
 
@@ -68,6 +68,9 @@ max_session_hours = 8
 [files]
 max_edit_bytes = 2097152
 max_upload_bytes = 2147483648
+
+[stacks]
+root = "/opt/rspanel/stacks"  # managed Compose stack root (0600 .env, compose.yaml, meta.json)
 
 [security]
 ssh_confirm_window_secs = 60

@@ -55,15 +55,17 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Docker first-install default log rotation (`json-file`, `max-size=10m`, `max-file=3`)
 - [x] Container list and start/stop/restart/pause/unpause/kill/remove Agent capability; frontend start/stop/restart
 - [x] Image list API and page
-- [x] Container logs query (`docker logs`, tail/timestamps/keyword) and Log Center tab
+- [x] Container logs query (`docker logs`, tail/timestamps/keyword) and Log Center tab; Compose stack logs query (`docker compose logs` by stack/service/keyword/tail) in Log Center
 - [x] Containers page one-click install prompt when Docker is missing
 
 ## 6. App Store & Compose
-- [x] Built-in template preview catalog API and page (Nginx / Redis / PostgreSQL preview entries)
-- [x] Managed stack list placeholder API and page empty state (Compose deployment is not in this baseline; see roadmap)
+- [x] Shared declarative stack validation crate (`rspanel-stack`): manifest variable schema/type/range/length/pattern validation, restricted `{{ var }}` template rendering with YAML-context escaping, Compose security allowlist (no build/privileged/cap_add/devices/host network/host binds/docker.sock)
+- [x] Compose Stack lifecycle via Agent (`containers.stacks.list/status/apply/up/down/restart/remove/logs`): managed root `/opt/rspanel/stacks/<stack_id>/` (`[stacks] root` configurable), `compose.yaml`/`.env` 0600/`meta.json`, backups, `docker compose config` validation, pull + up, rollback of previous files on apply failure, compose-hash drift detection
+- [x] Stack API/page: `GET/POST /api/v1/app-stacks`, `GET/DELETE /api/v1/app-stacks/{id}`, `actions` (up/down/restart/reapply Jobs), `logs`; custom Compose deployment validation (unsafe configs rejected); frontend stack list/status/actions/logs/uninstall
+- [x] App install loop: pin trusted active snapshot and template hashes → validate variables/min_rspanel_version → encrypt secrets into `secrets` (AAD bound to stack/key; no plaintext in Job params/logs) → render Compose (secrets written only to Agent `.env` 0600; Compose uses `${RSPANEL_SECRET_<key>}`) → `app-stack.apply` Job → register `app_stacks`/`app_stack_variables`; supports install, upgrade (same source/app higher semver only, reuses existing variables/secrets, collects new required variables, rolls back old version/variables on failure) and uninstall (keeps data by default; volume deletion requires name confirmation)
 - [x] App store multi-source foundation: seeded official source (`DingWH03/rspanel-appstore` + pinned Ed25519 fingerprint); custom Git HTTPS source CRUD/enable; `app-store.sync` Job (restricted Git fetch, pinned commit snapshot, index/file SHA-256, Ed25519 or TOFU awaiting-trust, explicit allow_unsigned, old snapshot kept on failure); immutable cache snapshots
-- [x] App catalog API/page: cross-trusted source catalog with search/category, app detail (versions/manifest/README), source/signature badges; source management/sync/TOFU fingerprint confirmation UI
-- [x] App store schema: `app_sources`, `app_source_snapshots`, `app_catalog_cache` migrations for all backends; audit `app_sources.create/update/delete/sync/trust`
+- [x] App catalog API/page: cross-trusted source catalog with search/category, app detail (versions/manifest/README), source/signature badges; source management/sync/TOFU fingerprint confirmation/install/upgrade UI
+- [x] App store schema: `app_sources`, `app_source_snapshots`, `app_catalog_cache`, extended `app_stacks` and `app_stack_variables` migrations for all backends; versioned idempotent `schema_migrations`; audit `app_sources.*`, `apps.install/upgrade/uninstall`, `stacks.apply/down/restart/remove`
 
 ## 7. Security & Firewall
 - [x] Firewall backend detection (UFW/firewalld) and unified structured rule model (action/protocol/port or range/source CIDR/interface/comment, default inbound policy, version hash)
@@ -154,4 +156,4 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Local quality gates: cargo fmt/clippy/test, frontend lint/typecheck/test/build, OpenAPI generation check, docs link check, version consistency check
 
 ## Notes
-Unimplemented capabilities ( ACME HTTP-01 issuance/renewal, database management, Compose/app deployment, WASM plugins, system toolbox, multi-host M7/M8, etc.) are tracked in [roadmap.md](roadmap.md) under the same feature domains and N1–N4 tasks, and move here only after acceptance.
+Unimplemented capabilities (ACME HTTP-01 issuance/renewal, database management, WASM plugins, system toolbox, multi-host M7/M8, etc.) are tracked in [roadmap.md](roadmap.md) under the same feature domains and N1–N4 tasks, and move here only after acceptance.

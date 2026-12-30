@@ -1,5 +1,6 @@
 #![allow(clippy::result_large_err)]
 mod alerts;
+mod appstacks;
 mod appstore;
 mod handlers;
 mod http_util;
@@ -441,7 +442,19 @@ async fn main() {
             get(handlers::container_logs),
         )
         .route("/api/v1/images", get(handlers::images_list))
-        .route("/api/v1/app-stacks", get(handlers::app_stacks_list))
+        .route(
+            "/api/v1/app-stacks",
+            get(handlers::stacks_list).post(handlers::stacks_create),
+        )
+        .route(
+            "/api/v1/app-stacks/{id}",
+            get(handlers::stacks_get).delete(handlers::stacks_delete),
+        )
+        .route(
+            "/api/v1/app-stacks/{id}/actions",
+            post(handlers::stacks_action),
+        )
+        .route("/api/v1/app-stacks/{id}/logs", get(handlers::stacks_logs))
         .route("/api/v1/audit-logs", get(handlers::audit_list))
         .route("/api/v1/audit-logs/export", post(handlers::audit_export))
         .route(
@@ -501,6 +514,14 @@ async fn main() {
         .route(
             "/api/v1/app-store/sources/{id}/trust",
             post(handlers::sources_trust),
+        )
+        .route(
+            "/api/v1/app-store/install",
+            post(handlers::appstore_install),
+        )
+        .route(
+            "/api/v1/app-store/install/{stack_id}/upgrade",
+            post(handlers::appstore_upgrade),
         )
         .route("/api/v1/plugins", get(handlers::plugins_list))
         .route(

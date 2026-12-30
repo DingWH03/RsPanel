@@ -1,4 +1,5 @@
 //! Docker engine adapter (containers / images / compose status).
+pub mod stack;
 use rspanel_proto::{ContainerStatusDto, ContainerSummary, ImageSummary};
 use serde_json::Value;
 use std::process::Command;
@@ -10,6 +11,12 @@ pub enum ContainerError {
     DependencyMissing(String),
     #[error("invalid argument: {0}")]
     Invalid(String),
+    #[error("validation failed: {0}")]
+    Validation(String),
+    #[error("not found: {0}")]
+    NotFound(String),
+    #[error("apply failed and rolled back: {0}")]
+    ApplyFailedRolledBack(String),
     #[error("docker command failed: {0}")]
     Command(String),
     #[error("io error: {0}")]
@@ -17,7 +24,7 @@ pub enum ContainerError {
 }
 pub type Result<T> = std::result::Result<T, ContainerError>;
 
-fn command_exists(name: &str) -> bool {
+pub(crate) fn command_exists(name: &str) -> bool {
     std::env::var_os("PATH")
         .map(|paths| std::env::split_paths(&paths).any(|p| p.join(name).is_file()))
         .unwrap_or(false)

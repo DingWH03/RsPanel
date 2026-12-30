@@ -279,21 +279,22 @@ volumes:
 | `POST /api/v1/app-store/sources/{id}/trust` | `apps:manage` | TOFU 确认待信任指纹并激活快照；审计 `app_sources.trust` |
 | `GET /api/v1/app-store/catalog` | `apps:read` | 查询已信任/已启用源的应用目录，支持 `source_id`、`q`、`category`；返回来源、版本、下载/信任状态、弃用标记 |
 | `GET /api/v1/app-store/catalog/{source_id}/{app_id}` | `apps:read` | 应用详情：版本列表、manifest 变量 schema、README、链接、哈希/来源快照 |
-| `POST /api/v1/app-store/install` | `apps:manage` | 安装：必填 `host_id`、`source_id`、`app_id`、`version`、变量；202 Job（兼容旧请求无 `source_id` 时仅当官方源唯一匹配才允许并返回字段错误提示） |
-| `POST /api/v1/app-store/install/{stack_id}/upgrade` | `apps:manage` | 升级到同一源/应用更高版本；202 Job |
-| `POST /api/v1/app-stacks/{id}/actions` / `DELETE /api/v1/app-stacks/{id}` | `apps:manage` | 既有 Stack 生命周期（up/down/restart/reapply/remove）与数据保留确认 |
+| `POST /api/v1/app-store/install` | `apps:manage` | 安装：`host_id`、`source_id`、`app_id`、可选 `version`/`name`/`variables`；202 Job `app-stack.apply` |
+| `POST /api/v1/app-store/install/{stack_id}/upgrade` | `apps:manage` | 升级到同一源/应用更高版本（可选 `version`/`variables`）；失败回滚旧版本/变量；202 Job |
+| `GET /api/v1/app-stacks` / `{id}` / `{id}/logs` | `apps:read` / `logs:read` | Stack 列表/详情/日志；`POST /app-stacks` 自定义 Compose 部署 |
+| `POST /api/v1/app-stacks/{id}/actions` / `DELETE /api/v1/app-stacks/{id}` | `apps:manage` | Stack 生命周期（up/down/restart/reapply/remove）与数据保留确认 |
 
-- 现有 `GET /api/v1/app-store/catalog` 保持路径兼容，响应扩展来源字段；Job 类型新增 `app-store.sync`，SSE `resources` 事件 `app_source.synced`；Job 日志走既有 `job` 主题。
-- 安装/升级/卸载 Job 的敏感变量不以明文写入 Job params/日志：Job 只保存 `app_stack_variables.secret_id` 引用，执行时按最小权限读取 `secrets` 并在调用 Agent 前临时解析；Agent 写 `.env` 0600 并立即用 `docker compose --env-file` 加载，日志中脱敏。
-- 前端应用商店页：源切换/搜索/分类、来源与签名徽标、同步按钮与 Job 日志、添加/编辑/删除源对话框、TOFU 指纹确认卡片（显示完整指纹/提交/签名状态）、模板详情与版本、变量表单（secret 密码框/生成按钮）、安装进度。默认展示官方源缓存目录。
+- `GET /api/v1/app-store/catalog` 响应包含来源字段；`app-store.sync` 与 `app-stack.apply`/`app-stack.action` Job 使用既有 `job` 主题，SSE `resources` 事件 `app_source.synced`/`app_stack.status`。
+- 安装/升级/卸载的敏感变量不以明文写入 Job params/日志：API 阶段即加密写入 `secrets`（AAD=`app_stack:<stack_id>:<key>`），`app_stack_variables` 只保存 `secret_id`；Job 只携带 `stack_id`/动作/回滚元数据（旧变量与 secret ID），执行时临时解密并在调用 Agent 时传内存 `env`；Agent 写 `.env` 0600 并使用 `docker compose --env-file`，Job/审计/页面不回显明文。
+- 前端应用商店页：源列表与添加/启停/删除、同步 Job 进度提示、TOFU 指纹确认、源签名徽标、目录搜索、应用详情版本/README/manifest、变量表单（按 manifest schema 渲染类型/默认值/select/boolean/secret）、安装/升级表单；受管 Stack 列表/状态/操作/日志/卸载与日志中心 Compose 栈 Tab。
 
 ## 6. 安装与生命周期
 
-1. 解析并锁定 `active` 快照（必须 `verified`、或管理员信任后的 TOFU；`allow_unsigned` 源显示显著警告并审计）。
-2. 校验 manifest、`min_rspanel_version`、变量值（类型/范围/正则/必填；secret 生成/加密）、端口冲突与 Compose 安全策略。
-3. 服务器构建 Agent RPC 参数：仅发送选定快照内的 manifest + compose 模板 + 变量（secret 仅运行时内存传递）；Agent 在受管 stack 目录内重新校验/渲染 compose，写 `compose.yaml`、`.env`（0600）、`meta.json`（含 source/snapshot/commit/hashes），执行 `docker compose config`、`pull`、`up -d --remove-orphans`、健康检查；失败回滚/保留旧版本并清理临时文件。
-4. 成功后写入/更新 `app_stacks`、`app_stack_variables`，记录来源快照与哈希；审计 `apps.install`，SSE `resources: app_stack.status`。
-5. 升级：要求目标版本同一 `app_id`/`source_id` 且 SemVer 更高、变量 schema 兼容（新增必填变量需用户输入）；备份旧 compose；失败保留旧版本与日志，不删除数据卷；卸载默认保留卷/数据，删除数据需二次确认。
+1. 解析并锁定 `active` 快照（必须 `verified`、或管理员信任后的 TOFU；`allow_unsigned` 源在目录/详情显示 `unsigned` 徽标并审计）。
+2. API 预校验 manifest、`min_rspanel_version`、变量值（类型/范围/长度/受限正则/必填/select options）、Compose 安全策略（共享 `rspanel-stack`）；`generate=true` 的 secret 自动生成，secret 加密写入 `secrets`，先登记 `app_stacks`(status=installing)/`app_stack_variables`，Job 参数仅含 `stack_id`/`action`。
+3. Job 执行：读取固定快照 `app_catalog_cache` 条目并校验缓存模板文件 SHA-256 与 manifest/compose 哈希；解密该 stack 变量后由 Server 用 `rspanel-stack` 渲染 Compose（secret 渲染为 `${RSPANEL_SECRET_<key>}`，值仅在内存 `env` 中），调用 Agent `containers.stacks.apply`；Agent 二次校验 Compose、备份旧文件、原子写 `compose.yaml`/`.env` 0600/`meta.json`，执行 `docker compose config --quiet`、`pull`、`up -d --remove-orphans`、状态查询；失败 Agent 恢复旧文件并标识 `apply_failed_rolled_back`，首次失败清理写入文件。
+4. 成功后更新 `app_stacks` 状态/`compose_hash`/`health_status`/`observed_json`（剥离 `work_dir`），审计 `apps.install`，SSE `resources: app_stack.status`。
+5. 升级：要求目标版本同一 `app_id`/`source_id` 且 SemVer 更高（默认当前 active 源最新版本，可显式指定）、已有变量/secret 复用、新增必填变量需用户输入；更新期望版本/变量/快照哈希并把旧栈元数据/旧变量/新建 secret ID 放入 Job 回滚元数据；Agent apply 失败自动恢复旧 Compose 并 DB 回滚旧版本/变量、删除新建 secret，成功清理被替换旧 secret，不删除数据卷。卸载默认 `down` + 保留卷/数据 + 删除登记，删除卷需 `confirm=<stack name>`。
 
 ## 7. 安全威胁与控制摘要
 
@@ -316,15 +317,15 @@ volumes:
 
 ## 9. 实现拆分（ISSUE-045 / ISSUE-013）
 
-1. **仓库与格式先行（独立 `rspanel-appstore` 仓库）**：schema、`scripts/validate.py`、`scripts/build-index.py`、示例模板（nginx-static/redis/postgres）、CI、README/LICENSE、`rspanel-store.yaml`/`index.json`；官方签名密钥流程设计/占位。
-2. **共享核心 crate `rspanel-appstore`**：manifest/index/store 解析、限制校验、哈希、Ed25519 验签、模板受限渲染与 Compose 安全校验、变量校验；UT 覆盖注入/超限/签名字节/路径穿越。
-3. **Server 侧**：迁移 `app_sources`/`app_source_snapshots`/`app_catalog_cache`、官方源种子与配置、Git 同步 Job、缓存目录、源/目录 API 与审计/SSE、前端应用商店源管理与目录页。
-4. **Agent/Compose 安装闭环**（ISSUE-013）：Compose Stack apply/down/logs、模板渲染/校验、敏感变量 `.env` 注入、安装/升级/卸载 Job、Compose 日志接入日志中心。
-5. **官方商店发布与文档**：签名索引、版本兼容策略、用户手册中英文说明（添加自定义源与信任指纹流程）。
+1. **仓库与格式先行（独立 `rspanel-appstore` 仓库）**：schema、`scripts/validate.py`、`scripts/build-index.py`、示例模板（nginx-static/redis/postgres）、CI、README/LICENSE、`rspanel-store.yaml`/`index.json`；官方签名密钥独立私有仓库 `DingWH03/keys/rspanel-appstore`。✅ 已落地。
+2. **共享核心 crate**：已新增 `rspanel-stack`（manifest 变量 schema/校验、受限模板渲染、Compose 安全校验，供 Server 预校验与 Agent 复用）；剩余将同步侧 `appstore.rs` 与 `scripts/storelib.py` 进一步收敛到共享规范/夹具（A2）。
+3. **Server 侧**：迁移 `app_sources`/`app_source_snapshots`/`app_catalog_cache`、官方源种子与配置、Git 同步 Job、缓存目录、源/目录 API 与审计/SSE、前端应用商店源管理与目录页。✅ 已落地；私有源凭据/auto_sync 调度/快照清理仍待 A4/A5。
+4. **Agent/Compose 安装闭环**（ISSUE-013）：Compose Stack apply/up/restart/down/remove/logs、模板渲染/校验、敏感变量加密与 `.env` 注入、安装/升级/回滚/卸载 Job、前端安装/升级/栈管理页面、Compose 日志接入日志中心。✅ 已落地并有 UT/IT；真实 Docker 宿主端到端验收归入 ISSUE-024。
+5. **官方商店发布与文档**：签名索引、版本兼容策略、中英文文档说明（添加自定义源与信任指纹流程）。
 
 ## 10. 验收要点
 
-- 仓库格式校验：非法 YAML/未知字段/路径穿越/符号链接/submodule/超限文件/签名失效/文件哈希不符均拒绝且不激活快照；索引/模板确定性重建。
-- 同步：官方源与自定义 HTTPS Git 源同步成功；TOFU 首次等待信任、指纹确认后可见；固定指纹变更/无签名源策略生效；同步失败保留旧快照；Job 日志不泄露 token。
-- 安装：从官方源与自定义源安装、变量（含 secret 生成）校验、Compose 安全拒绝、升级/回滚/卸载数据保留；硬编码来源/快照/哈希可追溯。
-- 安全：SSRF/重定向/恶意 Git config/hook、模板注入、YAML 注入、secret 日志泄露与越权（viewer/operator）测试通过；前端来源/签名/警告展示。
+- [x] 仓库格式校验：非法 YAML/未知字段/路径穿越/符号链接/submodule/超限文件/签名失效/文件哈希不符均拒绝且不激活快照；索引/模板确定性重建（外部仓库 `validate.py` 与同步集成测试）。
+- [x] 同步：官方源 HTTPS 同步成功（本机安装包冒烟）、自定义本地 Git 源同步成功；TOFU 无签名失败记录错误且不丢失源、allow_unsigned 目录可见、签名源 verified；失败保留旧快照；Job 日志不泄露凭据。待补：真实 HTTPS 自定义源/TOFU 确认成功/固定指纹变更失败与 SSRF/重定向测试（A3）。
+- [x] 安装：从自定义源安装（含 secret 自动生成）、变量校验失败 422、Compose 安全拒绝、升级（新必填变量校验/失败回滚旧版本并保留旧 secret/成功升级）、动作/重放/日志/卸载保留数据与审计；来源/快照/哈希可追溯。
+- [x] 安全：模板注入/YAML 注入/secret 不进入 Compose 明文或 Job 参数/日志/API 断言通过；权限复用 `apps:manage`/`apps:read`。待补：真实远程仓库 SSRF/重定向对抗测试（A3）。

@@ -11,6 +11,7 @@ path = "src/main.rs"
 [dependencies]
 rspanel-core.workspace = true
 rspanel-proto.workspace = true
+rspanel-stack.workspace = true
 rspanel-storage.workspace = true
 rspanel-agent-client.workspace = true
 rspanel-alerts.workspace = true

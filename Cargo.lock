@@ -1605,9 +1605,13 @@ dependencies = [
 name = "rspanel-container"
 version = "0.1.0"
 dependencies = [
+ "hex",
  "rspanel-proto",
+ "rspanel-stack",
  "serde",
  "serde_json",
+ "serde_yaml",
+ "sha2 0.10.9",
  "thiserror 2.0.27",
 ]
 
@@ -1773,6 +1777,7 @@ dependencies = [
  "rspanel-core",
  "rspanel-plugin",
  "rspanel-proto",
+ "rspanel-stack",
  "rspanel-storage",
  "rust-embed",
  "serde",
@@ -1800,6 +1805,18 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror 2.0.27",
  "uuid",
+]
+
+[[package]]
+name = "rspanel-stack"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sha2 0.10.9",
+ "thiserror 2.0.27",
 ]
 
 [[package]]

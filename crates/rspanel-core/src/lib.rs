@@ -401,6 +401,7 @@ pub mod config {
         pub terminal: AgentTerminalConfig,
         pub files: AgentFilesConfig,
         pub sites: AgentSitesConfig,
+        pub stacks: AgentStacksConfig,
         pub security: AgentSecurityConfig,
         pub log: AgentLogConfig,
     }
@@ -500,6 +501,19 @@ pub mod config {
                 managed_include_dir: String::new(),
                 cert_dir: "/etc/rspanel/certs".into(),
                 backup_dir: "/var/lib/rspanel/agent/sites/backups".into(),
+            }
+        }
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    #[serde(default, deny_unknown_fields)]
+    pub struct AgentStacksConfig {
+        pub root: String,
+    }
+    impl Default for AgentStacksConfig {
+        fn default() -> Self {
+            Self {
+                root: "/opt/rspanel/stacks".into(),
             }
         }
     }

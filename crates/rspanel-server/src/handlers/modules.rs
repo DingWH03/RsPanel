@@ -1407,15 +1407,6 @@ pub async fn containers_action(
     Ok(Json(value))
 }
 
-pub async fn app_stacks_list(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, ApiError> {
-    let auth = authenticate(&state, &headers).await?;
-    require_perm(&auth, "apps:read")?;
-    Ok(Json(json!({ "items": [] })))
-}
-
 pub async fn audit_list(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,

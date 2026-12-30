@@ -65,11 +65,13 @@
 
 ## 6. 应用商店与 Compose
 
-- [x] 内置模板预览目录 API 与页面（Nginx / Redis / PostgreSQL 预览条目）
-- [x] 受管 Stack 列表占位接口与页面空状态（Compose 部署能力不在本基线，见 roadmap）
+- [x] Shared declarative stack validation crate (`rspanel-stack`): manifest variable schema/type/range/length/pattern validation, restricted `{{ var }}` template rendering with YAML-context escaping, Compose security allowlist (no build/privileged/cap_add/devices/host network/host binds/docker.sock)
+- [x] Compose Stack lifecycle via Agent (`containers.stacks.list/status/apply/up/down/restart/remove/logs`): managed root `/opt/rspanel/stacks/<stack_id>/` (`[stacks] root` configurable), `compose.yaml`/`.env` 0600/`meta.json`, backups, `docker compose config` validation, pull + up, rollback of previous files on apply failure, compose-hash drift detection
+- [x] Stack API/页面：`GET/POST /api/v1/app-stacks`、`GET/DELETE /api/v1/app-stacks/{id}`、`actions`（up/down/restart/reapply Job）、`logs`；自定义 Compose 部署校验（拒绝危险配置）；前端 Stack 列表/状态/操作/日志/卸载
+- [x] 应用安装闭环：锁定已信任 active 快照与模板哈希 → 校验变量/min_rspanel_version → secret 加密存 `secrets`（AAD 绑定 stack/key，Job 参数/日志不含明文）→ 渲染 Compose（secret 仅写 Agent `.env` 0600，Compose 使用 `${RSPANEL_SECRET_<key>}`）→ `app-stack.apply` Job → 登记 `app_stacks`/`app_stack_variables`；支持安装、升级（仅同源同应用更高 semver，保留已有变量/secret，新必填变量补填，失败自动回滚旧版本/变量）与卸载（默认保留数据，删除卷需确认名称）
 - [x] 应用商店多源基础：官方源种子（`DingWH03/rspanel-appstore` + 固定 Ed25519 指纹）；自定义 Git HTTPS 源增删改/启停；`app-store.sync` Job（受限 Git 拉取、固定 commit 快照、索引/文件 SHA-256、Ed25519 签名或 TOFU 待信任、allow_unsigned 显式模式，失败保留旧快照）；源缓存目录与不可变快照
-- [x] 应用商店目录 API/页面：跨已信任源查询/搜索/分类、应用详情（版本/manifest/README）、来源/签名状态展示；源管理/同步/TOFU 指纹确认界面
-- [x] 应用商店数据库：`app_sources`、`app_source_snapshots`、`app_catalog_cache` 三后端迁移；审计 `app_sources.create/update/delete/sync/trust`
+- [x] 应用商店目录 API/页面：跨已信任源查询/搜索/分类、应用详情（版本/manifest/README）、来源/签名状态展示；源管理/同步/TOFU 指纹确认/安装/升级界面
+- [x] 应用商店数据库：`app_sources`、`app_source_snapshots`、`app_catalog_cache`、`app_stacks` 扩展与 `app_stack_variables` 三后端迁移；`schema_migrations` 版本化幂等迁移；审计 `app_sources.*`、`apps.install/upgrade/uninstall`、`stacks.apply/down/restart/remove`
 
 ## 7. 安全与防火墙
 
@@ -118,7 +120,7 @@
 - [x] SQL 保留清理后台任务（每 6 小时）：`audit_logs`（180 天）、`job_logs`（14 天）、`jobs` 终态（30 天）、`access_events`（90 天）
 - [x] 面板日志固定磁盘路径：`/var/log/rspanel/{server,agent,ctl}/<name>.log`（JSON Lines）
 - [x] 面板日志大小/日期轮转（20 MiB / 每日 UTC）→ gzip 归档 `archive/*.log.gz`，保留 30 天 + 归档总量上限
-- [x] 日志中心 `/logs`：面板（server/agent/ctl + 级别/关键字过滤 + 归档下载）、服务（journalctl）、站点（access/error）、容器（docker logs）；支持当前日志下载与 SSE 实时跟随
+- [x] 日志中心 `/logs`：面板（server/agent/ctl + 级别/关键字过滤 + 归档下载）、服务（journalctl）、站点（access/error）、容器（docker logs）、Compose 栈（`docker compose logs`，按栈/服务/关键字/tail 查询）；支持当前日志下载与面板/服务/站点/容器 SSE 实时跟随
 - [x] 日志实时流 `GET /api/v1/hosts/{host_id}/logs/stream`（SSE）：面板日志基于 inode+offset 游标增量读取（轮转自动 reset），服务/站点/容器 SSE 轮询去重增量推送；前端 Tab 内按过滤条件实时追加；慢连接断开清理
 - [x] 日志清理联动：`logs.cleanup` 支持 `panel_archive`、`sql_retention`、`site_logs`（清理 Nginx/OpenResty 已轮转 `rspanel-*.log.*` 旧文件，保留活动 `.log`）；前端日志中心提供清理按钮
 - [x] 日志中心“登录与连接”Tab：`access_events` 按类型/用户名查询；最近 7 天事件总数/失败次数/按类型计数与每日柱状图统计 API/页面；展示当前活跃 SSH 会话（`who -u` 解析：用户/tty/来源 IP/登录时间/空闲/PID）
@@ -169,4 +171,4 @@
 
 ## 说明
 
-- 未实现能力（如 ACME HTTP-01 签发续期、数据库纳管、Compose/应用部署、WASM 插件、系统工具箱、多机 M7/M8 等）不在本文件宣称；请按 [roadmap.md](roadmap.md) 的成熟产品功能分解总览与 N1–N4 任务推进，验收通过后移入本文件。
+- 未实现能力（如 ACME HTTP-01 签发续期、数据库纳管、WASM 插件、系统工具箱、多机 M7/M8 等）不在本文件宣称；请按 [roadmap.md](roadmap.md) 的成熟产品功能分解总览与 N1–N4 任务推进，验收通过后移入本文件。

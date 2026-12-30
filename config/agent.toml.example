@@ -41,6 +41,9 @@ managed_include_dir = "" # empty = derived from detected web server config
 cert_dir = "/etc/rspanel/certs"
 backup_dir = "/var/lib/rspanel/agent/sites/backups"
 
+[stacks]
+root = "/opt/rspanel/stacks"
+
 [security]
 ssh_confirm_window_secs = 60
 

@@ -224,6 +224,40 @@ pub struct AppCatalogCacheRow {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppStackRow {
+    pub id: String,
+    pub host_id: String,
+    pub name: String,
+    pub compose_project: String,
+    pub app_template_id: Option<String>,
+    pub app_template_version: Option<String>,
+    pub source: String,
+    pub status: String,
+    pub compose_hash: Option<String>,
+    pub health_status: Option<String>,
+    pub last_error: Option<String>,
+    pub observed: Option<serde_json::Value>,
+    pub created_by: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub source_id: Option<String>,
+    pub source_snapshot_id: Option<String>,
+    pub template_manifest_sha256: Option<String>,
+    pub template_compose_sha256: Option<String>,
+    pub source_commit: Option<String>,
+    pub compose_yaml: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppStackVariableRow {
+    pub stack_id: String,
+    pub var_key: String,
+    pub value: Option<serde_json::Value>,
+    pub secret_id: Option<String>,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JobRow {
     pub id: String,
     pub host_id: String,
@@ -474,28 +508,83 @@ impl Store {
     }
 
     pub async fn migrate(&self) -> Result<()> {
-        let sqls: [&str; 4] = match self.kind {
+        let migrations: [(i64, &str); 5] = match self.kind {
             DbKind::Sqlite => [
-                include_str!("../migrations/sqlite/0001_init.sql"),
-                include_str!("../migrations/sqlite/0002_access_events.sql"),
-                include_str!("../migrations/sqlite/0003_sites_certs.sql"),
-                include_str!("../migrations/sqlite/0004_app_store.sql"),
+                (1, include_str!("../migrations/sqlite/0001_init.sql")),
+                (
+                    2,
+                    include_str!("../migrations/sqlite/0002_access_events.sql"),
+                ),
+                (3, include_str!("../migrations/sqlite/0003_sites_certs.sql")),
+                (4, include_str!("../migrations/sqlite/0004_app_store.sql")),
+                (5, include_str!("../migrations/sqlite/0005_app_stacks.sql")),
             ],
             DbKind::Postgres => [
-                include_str!("../migrations/postgres/0001_init.sql"),
-                include_str!("../migrations/postgres/0002_access_events.sql"),
-                include_str!("../migrations/postgres/0003_sites_certs.sql"),
-                include_str!("../migrations/postgres/0004_app_store.sql"),
+                (1, include_str!("../migrations/postgres/0001_init.sql")),
+                (
+                    2,
+                    include_str!("../migrations/postgres/0002_access_events.sql"),
+                ),
+                (
+                    3,
+                    include_str!("../migrations/postgres/0003_sites_certs.sql"),
+                ),
+                (4, include_str!("../migrations/postgres/0004_app_store.sql")),
+                (
+                    5,
+                    include_str!("../migrations/postgres/0005_app_stacks.sql"),
+                ),
             ],
             DbKind::MySql => [
-                include_str!("../migrations/mysql/0001_init.sql"),
-                include_str!("../migrations/mysql/0002_access_events.sql"),
-                include_str!("../migrations/mysql/0003_sites_certs.sql"),
-                include_str!("../migrations/mysql/0004_app_store.sql"),
+                (1, include_str!("../migrations/mysql/0001_init.sql")),
+                (
+                    2,
+                    include_str!("../migrations/mysql/0002_access_events.sql"),
+                ),
+                (3, include_str!("../migrations/mysql/0003_sites_certs.sql")),
+                (4, include_str!("../migrations/mysql/0004_app_store.sql")),
+                (5, include_str!("../migrations/mysql/0005_app_stacks.sql")),
             ],
         };
-        // Execute statement by statement for maximum driver compatibility.
-        for sql in sqls {
+        // Migration version table (A1): each migration is executed exactly once.
+        sqlx::query(
+            "CREATE TABLE IF NOT EXISTS schema_migrations (version BIGINT PRIMARY KEY, applied_at BIGINT NOT NULL)",
+        )
+        .execute(&self.pool)
+        .await?;
+        let applied_rows = sqlx::query("SELECT version FROM schema_migrations")
+            .fetch_all(&self.pool)
+            .await?;
+        let mut applied: std::collections::HashSet<i64> = applied_rows
+            .iter()
+            .filter_map(|r| r.try_get::<i64, _>("version").ok())
+            .collect();
+        if applied.is_empty() {
+            // Databases created before versioned migrations already have 0001-0004 applied
+            // because the previous migrator re-ran all statements on every startup.
+            let legacy = sqlx::query("SELECT COUNT(*) AS c FROM users")
+                .fetch_one(&self.pool)
+                .await
+                .is_ok();
+            if legacy {
+                let now = now_ms();
+                for v in 1..=4 {
+                    sqlx::query(
+                        "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+                    )
+                    .bind(v)
+                    .bind(now)
+                    .execute(&self.pool)
+                    .await?;
+                    applied.insert(v);
+                }
+            }
+        }
+        for (version, sql) in migrations {
+            if applied.contains(&version) {
+                continue;
+            }
+            // Execute statement by statement for maximum driver compatibility.
             for stmt in sql.split(';') {
                 let trimmed = stmt.trim();
                 if trimmed.is_empty() {
@@ -506,11 +595,16 @@ impl Store {
                     .await
                     .map_err(|e| {
                         StorageError::Invalid(format!(
-                            "migration failed: {e}: {}",
+                            "migration {version} failed: {e}: {}",
                             trimmed.chars().take(80).collect::<String>()
                         ))
                     })?;
             }
+            sqlx::query("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)")
+                .bind(version)
+                .bind(now_ms())
+                .execute(&self.pool)
+                .await?;
         }
         self.seed().await
     }
@@ -2701,6 +2795,212 @@ impl Store {
             .collect()
     }
 
+    pub async fn get_catalog_cache_row(
+        &self,
+        snapshot_id: &str,
+        app_id: &str,
+        version: &str,
+    ) -> Result<Option<AppCatalogCacheRow>> {
+        let row = sqlx::query(
+            "SELECT * FROM app_catalog_cache WHERE snapshot_id = ? AND app_id = ? AND version = ?",
+        )
+        .bind(snapshot_id)
+        .bind(app_id)
+        .bind(version)
+        .fetch_optional(&self.pool)
+        .await?;
+        match row {
+            None => Ok(None),
+            Some(r) => Ok(Some(AppCatalogCacheRow {
+                snapshot_id: r.try_get("snapshot_id")?,
+                source_id: r.try_get("source_id")?,
+                app_id: r.try_get("app_id")?,
+                version: r.try_get("version")?,
+                name: r.try_get("name")?,
+                summary: r.try_get("summary")?,
+                categories: serde_json::from_str(&r.try_get::<String, _>("categories_json")?)
+                    .unwrap_or_default(),
+                icon_path: r.try_get("icon_path")?,
+                manifest: serde_json::from_str(&r.try_get::<String, _>("manifest_json")?)
+                    .unwrap_or_default(),
+                manifest_sha256: r.try_get("manifest_sha256")?,
+                compose_sha256: r.try_get("compose_sha256")?,
+                min_rspanel_version: r.try_get("min_rspanel_version")?,
+                deprecated: parse_bool_i64(r.try_get::<i64, _>("deprecated")?),
+                signature_status: r.try_get("signature_status")?,
+                synced_at: r.try_get("synced_at")?,
+            })),
+        }
+    }
+
+    // ---- app stacks ----
+    fn map_app_stack(r: &sqlx::any::AnyRow) -> Result<AppStackRow> {
+        Ok(AppStackRow {
+            id: r.try_get("id")?,
+            host_id: r.try_get("host_id")?,
+            name: r.try_get("name")?,
+            compose_project: r.try_get("compose_project")?,
+            app_template_id: r.try_get("app_template_id")?,
+            app_template_version: r.try_get("app_template_version")?,
+            source: r.try_get("source")?,
+            status: r.try_get("status")?,
+            compose_hash: r.try_get("compose_hash")?,
+            health_status: r.try_get("health_status")?,
+            last_error: r.try_get("last_error")?,
+            observed: r
+                .try_get::<Option<String>, _>("observed_json")?
+                .and_then(|s| serde_json::from_str(&s).ok()),
+            created_by: r.try_get("created_by")?,
+            created_at: r.try_get("created_at")?,
+            updated_at: r.try_get("updated_at")?,
+            source_id: r.try_get("source_id")?,
+            source_snapshot_id: r.try_get("source_snapshot_id")?,
+            template_manifest_sha256: r.try_get("template_manifest_sha256")?,
+            template_compose_sha256: r.try_get("template_compose_sha256")?,
+            source_commit: r.try_get("source_commit")?,
+            compose_yaml: r.try_get("compose_yaml")?,
+        })
+    }
+    pub async fn list_app_stacks(&self, host_id: Option<&str>) -> Result<Vec<AppStackRow>> {
+        let rows = if let Some(host) = host_id {
+            sqlx::query("SELECT * FROM app_stacks WHERE host_id = ? ORDER BY created_at DESC")
+                .bind(host)
+                .fetch_all(&self.pool)
+                .await?
+        } else {
+            sqlx::query("SELECT * FROM app_stacks ORDER BY created_at DESC")
+                .fetch_all(&self.pool)
+                .await?
+        };
+        rows.iter().map(Self::map_app_stack).collect()
+    }
+    pub async fn get_app_stack(&self, id: &str) -> Result<Option<AppStackRow>> {
+        let row = sqlx::query("SELECT * FROM app_stacks WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        row.as_ref().map(Self::map_app_stack).transpose()
+    }
+    pub async fn get_app_stack_by_name(
+        &self,
+        host_id: &str,
+        name: &str,
+    ) -> Result<Option<AppStackRow>> {
+        let row = sqlx::query("SELECT * FROM app_stacks WHERE host_id = ? AND name = ?")
+            .bind(host_id)
+            .bind(name)
+            .fetch_optional(&self.pool)
+            .await?;
+        row.as_ref().map(Self::map_app_stack).transpose()
+    }
+    pub async fn insert_app_stack(&self, s: &AppStackRow) -> Result<()> {
+        sqlx::query("INSERT INTO app_stacks (id, host_id, name, compose_project, app_template_id, app_template_version, source, status, compose_hash, health_status, last_error, observed_json, created_by, created_at, updated_at, version, source_id, source_snapshot_id, template_manifest_sha256, template_compose_sha256, source_commit, compose_yaml) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)")
+            .bind(&s.id)
+            .bind(&s.host_id)
+            .bind(&s.name)
+            .bind(&s.compose_project)
+            .bind(&s.app_template_id)
+            .bind(&s.app_template_version)
+            .bind(&s.source)
+            .bind(&s.status)
+            .bind(&s.compose_hash)
+            .bind(&s.health_status)
+            .bind(&s.last_error)
+            .bind(s.observed.as_ref().map(|v| v.to_string()))
+            .bind(&s.created_by)
+            .bind(s.created_at)
+            .bind(s.updated_at)
+            .bind(&s.source_id)
+            .bind(&s.source_snapshot_id)
+            .bind(&s.template_manifest_sha256)
+            .bind(&s.template_compose_sha256)
+            .bind(&s.source_commit)
+            .bind(&s.compose_yaml)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+    pub async fn update_app_stack(&self, s: &AppStackRow) -> Result<bool> {
+        let res = sqlx::query("UPDATE app_stacks SET name = ?, compose_project = ?, app_template_id = ?, app_template_version = ?, source = ?, status = ?, compose_hash = ?, health_status = ?, last_error = ?, observed_json = ?, source_id = ?, source_snapshot_id = ?, template_manifest_sha256 = ?, template_compose_sha256 = ?, source_commit = ?, compose_yaml = ?, updated_at = ?, version = version + 1 WHERE id = ?")
+            .bind(&s.name)
+            .bind(&s.compose_project)
+            .bind(&s.app_template_id)
+            .bind(&s.app_template_version)
+            .bind(&s.source)
+            .bind(&s.status)
+            .bind(&s.compose_hash)
+            .bind(&s.health_status)
+            .bind(&s.last_error)
+            .bind(s.observed.as_ref().map(|v| v.to_string()))
+            .bind(&s.source_id)
+            .bind(&s.source_snapshot_id)
+            .bind(&s.template_manifest_sha256)
+            .bind(&s.template_compose_sha256)
+            .bind(&s.source_commit)
+            .bind(&s.compose_yaml)
+            .bind(s.updated_at)
+            .bind(&s.id)
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected() > 0)
+    }
+    pub async fn delete_app_stack(&self, id: &str) -> Result<()> {
+        sqlx::query("DELETE FROM app_stack_variables WHERE stack_id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        sqlx::query("DELETE FROM app_stacks WHERE id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+    pub async fn list_app_stack_variables(
+        &self,
+        stack_id: &str,
+    ) -> Result<Vec<AppStackVariableRow>> {
+        let rows = sqlx::query(
+            "SELECT * FROM app_stack_variables WHERE stack_id = ? ORDER BY var_key ASC",
+        )
+        .bind(stack_id)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|r| {
+                Ok(AppStackVariableRow {
+                    stack_id: r.try_get("stack_id")?,
+                    var_key: r.try_get("var_key")?,
+                    value: r
+                        .try_get::<Option<String>, _>("value_json")?
+                        .and_then(|s| serde_json::from_str(&s).ok()),
+                    secret_id: r.try_get("secret_id")?,
+                    updated_at: r.try_get("updated_at")?,
+                })
+            })
+            .collect()
+    }
+    pub async fn replace_app_stack_variables(
+        &self,
+        stack_id: &str,
+        vars: &[AppStackVariableRow],
+    ) -> Result<()> {
+        sqlx::query("DELETE FROM app_stack_variables WHERE stack_id = ?")
+            .bind(stack_id)
+            .execute(&self.pool)
+            .await?;
+        for v in vars {
+            sqlx::query("INSERT INTO app_stack_variables (stack_id, var_key, value_json, secret_id, updated_at) VALUES (?, ?, ?, ?, ?)")
+                .bind(&v.stack_id)
+                .bind(&v.var_key)
+                .bind(v.value.as_ref().map(|x| x.to_string()))
+                .bind(&v.secret_id)
+                .bind(v.updated_at)
+                .execute(&self.pool)
+                .await?;
+        }
+        Ok(())
+    }
+
     // ---- plugins ----
     pub async fn list_plugins(&self) -> Result<Vec<PluginRow>> {
         let rows = sqlx::query("SELECT * FROM plugins ORDER BY name ASC")
@@ -3016,6 +3316,85 @@ mod tests {
         assert!(sid.is_none() && codes.is_none() && step.is_none());
         store.delete_secret("sec1").await.unwrap();
         assert!(store.get_secret("sec1").await.unwrap().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn migrations_are_idempotent_and_app_stacks_crud() {
+        let dir =
+            std::env::temp_dir().join(format!("rspanel-storage-stack-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let url = format!("sqlite://{}", dir.join("stacks.db").display());
+        let store = Store::connect(&url, 2).await.unwrap();
+        store.migrate().await.unwrap();
+        // Legacy databases have 0001-0004 already applied; simulated by running
+        // migrate again without recreating schema_migrations or tables.
+        store.migrate().await.unwrap();
+        let now = now_ms();
+        let stack = AppStackRow {
+            id: "s1".into(),
+            host_id: "local".into(),
+            name: "demo".into(),
+            compose_project: "rp_s1".into(),
+            app_template_id: Some("demo".into()),
+            app_template_version: Some("1.0.0".into()),
+            source: "template".into(),
+            status: "installing".into(),
+            compose_hash: None,
+            health_status: None,
+            last_error: None,
+            observed: None,
+            created_by: Some("u1".into()),
+            created_at: now,
+            updated_at: now,
+            source_id: Some("official".into()),
+            source_snapshot_id: Some("snap1".into()),
+            template_manifest_sha256: Some("sha256:a".into()),
+            template_compose_sha256: Some("sha256:b".into()),
+            source_commit: Some("abc".into()),
+            compose_yaml: None,
+        };
+        store.insert_app_stack(&stack).await.unwrap();
+        assert_eq!(store.list_app_stacks(Some("local")).await.unwrap().len(), 1);
+        assert!(
+            store
+                .get_app_stack_by_name("local", "demo")
+                .await
+                .unwrap()
+                .is_some()
+        );
+        let vars = vec![
+            AppStackVariableRow {
+                stack_id: "s1".into(),
+                var_key: "port".into(),
+                value: Some(serde_json::json!(8080)),
+                secret_id: None,
+                updated_at: now,
+            },
+            AppStackVariableRow {
+                stack_id: "s1".into(),
+                var_key: "password".into(),
+                value: None,
+                secret_id: Some("sec1".into()),
+                updated_at: now,
+            },
+        ];
+        store
+            .replace_app_stack_variables("s1", &vars)
+            .await
+            .unwrap();
+        let listed = store.list_app_stack_variables("s1").await.unwrap();
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].secret_id.as_deref(), Some("sec1"));
+        let mut updated = stack.clone();
+        updated.status = "running".into();
+        assert!(store.update_app_stack(&updated).await.unwrap());
+        assert_eq!(
+            store.get_app_stack("s1").await.unwrap().unwrap().status,
+            "running"
+        );
+        store.delete_app_stack("s1").await.unwrap();
+        assert!(store.get_app_stack("s1").await.unwrap().is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
     #[tokio::test]

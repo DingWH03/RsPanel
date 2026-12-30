@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/rspanel-core",
     "crates/rspanel-proto",
+    "crates/rspanel-stack",
     "crates/rspanel-storage",
     "crates/rspanel-agent-client",
     "crates/rspanel-gateway",
@@ -32,6 +33,7 @@ sha1 = "0.10"
 chacha20poly1305 = "0.10"
 rspanel-core = { path = "crates/rspanel-core" }
 rspanel-proto = { path = "crates/rspanel-proto" }
+rspanel-stack = { path = "crates/rspanel-stack" }
 rspanel-storage = { path = "crates/rspanel-storage" }
 rspanel-agent-client = { path = "crates/rspanel-agent-client" }
 rspanel-host = { path = "crates/rspanel-host" }

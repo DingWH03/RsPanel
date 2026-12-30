@@ -4,7 +4,7 @@ import { useApp } from '../app/context';
 import { Card, Empty, ErrorBox, PageHeader, Table } from '../components/ui';
 import { formatBytes, formatTs } from '../lib/format';
 
-type TabKey = 'panel' | 'services' | 'sites' | 'containers' | 'access';
+type TabKey = 'panel' | 'services' | 'sites' | 'containers' | 'stacks' | 'access';
 
 interface LogResult {
   lines: string[];
@@ -43,6 +43,7 @@ interface AccessStats {
 interface ServiceItem { unit: string; description: string; active_state: string }
 interface SiteItem { id: string; name: string }
 interface ContainerItem { id: string; name: string; image: string }
+interface StackItem { id: string; name: string; status: string }
 
 function LogView({ result, filename }: { result: LogResult | null; filename: string }) {
   const { t } = useApp();
@@ -118,6 +119,14 @@ export function LogsPage() {
   const [containerResult, setContainerResult] = useState<LogResult | null>(null);
   const [containerMessage, setContainerMessage] = useState('');
 
+  // compose stack logs
+  const [stacks, setStacks] = useState<StackItem[]>([]);
+  const [stackId, setStackId] = useState('');
+  const [stackService, setStackService] = useState('');
+  const [stackQ, setStackQ] = useState('');
+  const [stackLines, setStackLines] = useState(200);
+  const [stackResult, setStackResult] = useState<LogResult | null>(null);
+
   // access events
   const [accessKind, setAccessKind] = useState('');
   const [accessUser, setAccessUser] = useState('');
@@ -190,6 +199,24 @@ export function LogsPage() {
     }
   }, [containerId, containerTail, timestamps, containerQ]);
 
+  const loadStack = useCallback(async () => {
+    if (!stackId) return;
+    setError(null);
+    try {
+      setStackResult(
+        await api<LogResult>(
+          `/app-stacks/${encodeURIComponent(stackId)}/logs${qs({
+            tail: stackLines,
+            q: stackQ,
+            service: stackService || undefined,
+          })}`,
+        ),
+      );
+    } catch (err) {
+      setError(err);
+    }
+  }, [stackId, stackLines, stackQ, stackService]);
+
   const loadAccess = useCallback(async () => {
     setError(null);
     try {
@@ -254,6 +281,20 @@ export function LogsPage() {
   }, [tab, containerId, t]);
 
   useEffect(() => {
+    if (tab !== 'stacks' || stacks.length > 0) return;
+    api<{ items: StackItem[] }>('/app-stacks')
+      .then((data) => {
+        setStacks(data.items);
+        if (!stackId && data.items.length > 0) setStackId(data.items[0].id);
+      })
+      .catch((err) => setError(err));
+  }, [tab, stacks.length, stackId]);
+
+  useEffect(() => {
+    if (tab === 'stacks' && stackId) void loadStack();
+  }, [tab, stackId, loadStack]);
+
+  useEffect(() => {
     if (tab === 'access') void loadAccess();
   }, [tab, loadAccess]);
 
@@ -264,7 +305,7 @@ export function LogsPage() {
   }, [follow, tab, loadAccess]);
 
   useEffect(() => {
-    if (!follow || tab === 'access') return;
+    if (!follow || tab === 'access' || tab === 'stacks') return;
     let params: Record<string, string | number | boolean | undefined> = { target: tab };
     if (tab === 'panel') {
       params = { ...params, source, lines: panelLines, level: panelLevel, q: panelQ };
@@ -328,6 +369,7 @@ export function LogsPage() {
     { key: 'services', label: t('logs.tabServices') },
     { key: 'sites', label: t('logs.tabSites') },
     { key: 'containers', label: t('logs.tabContainers') },
+    { key: 'stacks', label: t('logs.tabStacks') },
     { key: 'access', label: t('logs.tabAccess') },
   ];
 
@@ -498,6 +540,31 @@ export function LogsPage() {
           </Card>
           <Card>
             <LogView result={containerResult} filename={`container.log`} />
+          </Card>
+        </>
+      )}
+
+      {tab === 'stacks' && (
+        <>
+          <Card>
+            {stacks.length === 0 ? (
+              <Empty />
+            ) : (
+              <div className="inline-form">
+                <select value={stackId} onChange={(e) => setStackId(e.target.value)}>
+                  {stacks.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.status})</option>)}
+                </select>
+                <input placeholder="service (optional)" value={stackService} onChange={(e) => setStackService(e.target.value)} />
+                <input placeholder={t('logs.keyword')} value={stackQ} onChange={(e) => setStackQ(e.target.value)} />
+                <input type="number" min={1} max={2000} value={stackLines} onChange={(e) => setStackLines(Number(e.target.value))} />
+                <button className="btn btn-primary" onClick={() => void loadStack()}>
+                  {t('common.refresh')}
+                </button>
+              </div>
+            )}
+          </Card>
+          <Card>
+            <LogView result={stackResult} filename="stack.log" />
           </Card>
         </>
       )}

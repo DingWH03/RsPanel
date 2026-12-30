@@ -1,6 +1,6 @@
 # 日志中心与日志归档模块（logging）
 
-> 实现状态：**N1 / ISSUE-033 核心与 N2 / ISSUE-036 增强已实现并通过本地 Debian arm64 验收**。已落地：固定路径 JSON 行日志/轮转/gzip/清理、日志中心 API 与 `/logs` 页面、`logs:read`/`logs:manage`、`access_events` 面板/SSH 事件采集、SSH 活跃会话、SSE 实时日志流（面板增量游标/服务站点容器增量去重）、`site_logs` 清理联动与 7 天失败统计图；Compose Stack 日志随 N3-4 补齐。
+> 实现状态：**N1 / ISSUE-033 核心、N2 / ISSUE-036 增强与 N3-4 Compose Stack 日志已实现并通过本地 Debian arm64 验收**。已落地：固定路径 JSON 行日志/轮转/gzip/清理、日志中心 API 与 `/logs` 页面、`logs:read`/`logs:manage`、`access_events` 面板/SSH 事件采集、SSH 活跃会话、SSE 实时日志流（面板增量游标/服务站点容器增量去重）、`site_logs` 清理联动、7 天失败统计图，以及 Compose 栈日志 Tab/`GET /api/v1/app-stacks/{id}/logs`（Agent `containers.stacks.logs`，按栈/服务/关键字/tail 查询，暂不支持 SSE 跟随）。
 
 ## 1. 职责与边界
 
@@ -79,6 +79,7 @@
 | `logs.unit.query` | `{ unit, lines?, q? }` | journalctl 参数化查询（`-u <unit> -n <lines> --no-pager -o short-iso`；unit 白名单；输出上限） |
 | `logs.site.query` | `{ site_name, kind: "access"\|"error", lines?, q? }` | 读 `/var/log/nginx/rspanel-<site>-*.log`（OpenResty 对应目录）固定路径尾部；路径由 Agent 解析，不接受任意路径 |
 | `logs.container.query` | `{ id, tail?, timestamps?, q? }` | `docker logs` 参数化调用（容器 ID/名称白名单，输出上限） |
+| `containers.stacks.logs` | `{ stack_id, service?, tail?, q? }` | `docker compose logs --no-color --tail N [service]`（栈 ID/服务名白名单，输出行数截断） |
 | `security.ssh.events` | `{ since_ms? }` | 解析 journald `sshd` 认证成功/失败/断开（`ssh_logout`）事件，供 Server 批量写入 `access_events`；仅 root Agent 可调用 |
 | `security.ssh.sessions` | `{}` | 解析 `who -u` 返回当前活跃 SSH 会话（用户/tty/来源 IP/登录时间/空闲/PID） |
 
@@ -97,6 +98,7 @@
 | `GET /api/v1/hosts/{host_id}/logs/units/{unit}?lines=&q=` | `logs:read` | systemd 服务日志查询 |
 | `GET /api/v1/sites/{id}/logs?kind=access\|error&lines=&q=` | `logs:read` | 站点固定日志尾部 |
 | `GET /api/v1/containers/{id}/logs?tail=&timestamps=&q=` | `logs:read` | 容器日志尾部（按容器所属 `host_id` 路由） |
+| `GET /api/v1/app-stacks/{id}/logs?service=&tail=&q=` | `logs:read` | Compose 栈日志尾部（按栈所属 `host_id` 路由） |
 | `GET /api/v1/hosts/{host_id}/access-events?limit=&kind=&username=` | `logs:read` | 查询 SQL `access_events`（面板登录/登出/初始化/失败、SSH 登录/失败，按时间倒序） |
 | `GET /api/v1/hosts/{host_id}/access-events/stats?days=7` | `logs:read` | 最近 N 天（1–30）事件总量、失败次数、按类型计数与每日柱状统计 |
 | `GET /api/v1/hosts/{host_id}/logs/stream?target=panel\|services\|sites\|containers&...` | `logs:read` | SSE 实时日志流：1 秒轮询增量，事件 payload `{host_id,target,lines}`；面板按游标增量，其余按尾部去重；慢连接/断开自然清理 |
@@ -113,6 +115,7 @@
   - 服务日志：主机 unit 选择/搜索、时间范围、优先级、跟随开关；
   - 站点日志：站点选择、access/error、跟随；
   - 容器日志：容器选择、tail、timestamps；Docker 不可用时引导安装组件（复用 `components.install`）；
+  - Compose 栈日志：栈选择、可选 service、关键字与 tail；应用页 Stack 行内也可直接查看日志；
   - 登录与连接（`access_events`）：面板登录/登出/初始化/失败与 SSH 登录成功/失败事件列表，可按类型/用户名过滤；数据来自 SQL 少量监视表，不保存密码/密钥；
   - 审计日志与任务日志：复用/链接已有审计与任务中心页面，不做重复实现。
 - 交互：等宽字体、自动换行开关、复制、下载、暂停/继续跟随、滚动到底部按钮；虚拟滚动或仅保留最近 N 行 DOM；过滤参数变化重新请求；错误展示 Problem Details 与 `request_id`。
@@ -140,7 +143,7 @@
 
 - 默认配置全新安装后：`/var/log/rspanel/server/server.log`、`/var/log/rspanel/agent/agent.log` 自动创建并持续写入，权限符合 §2；达到阈值/日期后生成 `.gz` 归档并按保留策略清理（可用缩短阈值测试）。
 - SQL 中不出现原始服务/站点/容器日志；`audit_logs`/`job_logs` 清理任务按天分批工作并写审计，保留配置生效。
-- 日志中心 `/logs` 可查看面板日志、服务日志、站点（Nginx 已安装）日志、容器日志（Docker 已安装），支持过滤/行数/跟随/复制/下载；等待/空/错误状态完整。
+- 日志中心 `/logs` 可查看面板日志、服务日志、站点（Nginx 已安装）日志、容器日志（Docker 已安装）、Compose 栈日志，支持过滤/行数/跟随/复制/下载；等待/空/错误状态完整。
 - 权限 `logs:read`/`logs:manage` 与内建角色生效；无权限用户被拒绝；下载/清理/敏感日志访问写审计；路径/unit/容器参数注入测试通过。
 - Agent RPC 与 Server API 契约测试、输出上限/大日志/压缩归档/磁盘满降级测试通过。
 - `components.install` 安装 Docker 的默认 `daemon.json` 保持日志轮转（已有配置不覆盖）；站点渲染写入的受管日志路径与 logrotate 配置经验证。

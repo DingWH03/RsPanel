@@ -429,6 +429,121 @@
         ],
         "summary": "List app stacks",
         "x-required-permission": "apps:read"
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Deploy a custom Compose stack (202 Job)",
+        "x-required-permission": "apps:manage"
+      }
+    },
+    "/api/v1/app-stacks/{id}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Uninstall/remove a stack (optional remove_volumes confirmation)",
+        "x-required-permission": "apps:manage"
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get stack detail",
+        "x-required-permission": "apps:read"
+      }
+    },
+    "/api/v1/app-stacks/{id}/actions": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Stack up/down/restart/reapply action (202 Job)",
+        "x-required-permission": "apps:manage"
+      }
+    },
+    "/api/v1/app-stacks/{id}/logs": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Query Compose stack logs",
+        "x-required-permission": "logs:read"
       }
     },
     "/api/v1/app-store/catalog": {
@@ -473,6 +588,56 @@
         ],
         "summary": "App detail with versions/readme",
         "x-required-permission": "apps:read"
+      }
+    },
+    "/api/v1/app-store/install": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Install an app from a trusted store snapshot (202 Job)",
+        "x-required-permission": "apps:manage"
+      }
+    },
+    "/api/v1/app-store/install/{stack_id}/upgrade": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Upgrade an installed app stack (202 Job)",
+        "x-required-permission": "apps:manage"
       }
     },
     "/api/v1/app-store/sources": {
