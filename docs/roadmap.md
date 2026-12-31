@@ -162,14 +162,14 @@
 |------|----|------|--------|------|------|----------|
 | N4-1 | ISSUE-020 | WASM 插件宿主 MVP 与示例插件 | P1 | review | plugin-system/frontend | 已实现并含 UT/IT：wasmtime Component 运行时/限额/最小 WASI、包校验与签名策略、安装/启停/升级/卸载、KV/http/notify/capability 代理、UI ticket/严格 CSP iframe 桥、示例插件/CLI/前端页面、Smoke；剩余插件仓库/SDK/on-event/独立进程（v0.2+）与真实发行版 E2E（ISSUE-024） |
 | N4-2 | ISSUE-021 / ISSUE-022 | 打包矩阵与发布工具链 | P1/P2 | in-progress | packaging/release/ctl | deb/rpm/pacman 在 x86_64/arm64 构建与安装/升级/卸载冒烟（含 rpm/pacman 实测）、Agent-only 包、产物校验和/发布草稿/诊断命令 |
-| N4-3 | ISSUE-023 / ISSUE-024 | 安全审查与跨发行版/架构 E2E | P0/P1 | todo | security/testing | 按安全模型执行认证/权限/路径/命令/归档/插件/SSRF/默认配置审查并修复；Debian/Ubuntu、Fedora 系、Arch（x86_64/arm64）systemd 黄金路径与升级矩阵 |
+| N4-3 | ISSUE-023 / ISSUE-024 | 安全审查与跨发行版/架构 E2E | P0/P1 | in-progress | security/testing | ISSUE-023 首轮安全审查已完成（evidence: [security-audit.md](security-audit.md)，待 CI 依赖检查与验收）；ISSUE-024 Debian/Ubuntu、Fedora 系、Arch（x86_64/arm64）systemd 黄金路径与升级矩阵待执行 |
 | N4-4 | ISSUE-025 / ISSUE-026 | 性能基准、文档收口与 v0.1 发布 | P1 | todo | performance/docs/release | 按性能预算验证并记录；features/roadmap/CHANGELOG/模块文档/中英用户手册收口；发布检查清单与 Release notes（需用户授权发布） |
 
 ### M6 硬化与发布
 
 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
 |----|------|--------|------|------|----------|
-| ISSUE-023 | 安全审查与攻击面测试 | P0 | todo | security | 按 security-model §4 执行认证/权限/路径/命令/归档/插件/SSRF/默认配置审查与修复闭环；记录证据 |
+| ISSUE-023 | 安全审查与攻击面测试 | P0 | review | security | 已完成一轮审查并记录于 [security-audit.md](security-audit.md)：修复 UI ticket 常量时间校验、插件包落盘 0700 权限、插件 HTTP header 严格校验、应用源 HTTPS SSRF/IP 固定/禁重定向/协议白名单/ref 校验；新增 WASI 沙箱探测单测、iframe 桥伪造前端单测、恶意 tar 单测；复核认证/RBAC/CSRF/路径/归档/Agent 边界/默认配置；剩余真实发行版系统 E2E → ISSUE-024 与依赖 CI `cargo deny` 结果确认 |
 | ISSUE-024 | 发行版/架构集成矩阵与 E2E | P1 | todo | testing | 在 Debian/Ubuntu、Fedora 系、Arch（x86_64/arm64）systemd 环境验证安装/升级与模块黄金路径；记录未覆盖项 |
 | ISSUE-025 | 性能基准与资源预算验证 | P1 | todo | performance | 按 performance §7 执行并记录结果；超出预算项优化或记录风险 |
 | ISSUE-026 | 文档收口、用户手册与 v0.1 发布 | P1 | todo | docs/release | features/roadmap/CHANGELOG/模块文档/用户手册中英同步；发布检查清单；产物与 Release notes（需用户授权发布） |
@@ -224,7 +224,7 @@
 |---|------|------|----------|
 | A1 | 数据库迁移无版本记录，启动时重复执行全部 SQL（当前仅兼容 `CREATE IF NOT EXISTS`） | 后续 ALTER/索引变更风险高，PG/MySQL 迁移难以演进 | ✅ 已处理（2026-12-30）：新增 `schema_migrations` 版本表与增量执行器（旧库自动基线 0001–0004，`migrate()` 幂等单测与 `0005_app_stacks.sql` 已使用 ALTER） |
 | A2 | 应用仓库/模板校验逻辑在 `scripts/storelib.py` 与 server `appstore.rs` 重复实现 | 规则易漂移，安全边界不一致 | 进行中：已新增共享 `rspanel-stack`（manifest 变量 schema、受限模板渲染、Compose 安全校验，供 server 预校验与 Agent apply 复用）；剩余将 `appstore.rs` 同步校验与 `storelib.py` 模板/Compose 规则收敛到共享 crate/共享夹具 |
-| A3 | 应用源同步依赖 `git`/`openssl`/`timeout` 外部命令；HTTPS 远程仅校验 scheme，缺 DNS 后私网/链路本地/元数据 IP 拦截与重定向限制 | 运行环境依赖与 SSRF/供应链风险 | 明确打包依赖检查；补齐 URL/解析结果/重定向 SSRF 防护与超时/大小基准；评估纯 Rust 实现 |
+| A3 | 应用源同步依赖 `git`/`openssl`/`timeout` 外部命令；HTTPS 远程仅校验 scheme，缺 DNS 后私网/链路本地/元数据 IP 拦截与重定向限制 | 运行环境依赖与 SSRF/供应链风险 | 已处理（2026-12-31）：HTTPS 源解析并拒绝私网/环回/链路本地/元数据地址，`http.curloptResolve` 固定解析地址防 rebinding、`http.followRedirects=false`、`GIT_ALLOW_PROTOCOL` 白名单、拒绝 userinfo、校验 git ref，并加单测；剩余外部 `git`/`openssl` 依赖与纯 Rust 实现评估保留后续 |
 | A4 | 应用源 `auto_sync` 已入库但无定时调度；旧快照/缓存目录无保留清理 | 目录不会自动更新，长期占用磁盘 | 接入后台调度器按间隔触发 `app-store.sync`，实现快照保留与清理 |
 | A5 | 私有应用源凭据（`auth_secret_id`）预留但未实现，同步会返回未实现错误 | 私有 Git 仓库无法作为应用源 | 使用 `secrets` 表 + 临时 askpass 注入 HTTPS 凭据，日志/参数脱敏测试 |
 | A6 | 服务端 `handlers/modules.rs` 过大（sites/certs、alerts、audit 等混杂） | 维护/评审成本高 | 拆分独立 handler 文件并保持路由兼容 |

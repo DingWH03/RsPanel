@@ -18,7 +18,7 @@
 | 查看浏览器 API 约定与错误模型 | [api/README.md](api/README.md) |
 | 查看 Agent RPC、Gateway 多路复用、事件、终端协议与插件边界 | [protocols.md](protocols.md) |
 | 查看逻辑数据模型、迁移与多后端策略 | [data-model.md](data-model.md) |
-| 查看威胁模型、信任边界与安全约束 | [security-model.md](security-model.md) |
+| 查看威胁模型、信任边界与安全约束 | [security-model.md](security-model.md) / [security-audit.md](security-audit.md) |
 | 查看关键架构决策及取舍 | [adr/README.md](adr/README.md) |
 | 查看当前已实现能力 | [features.md](features.md) |
 | 查看计划功能、里程碑与工程任务 | [roadmap.md](roadmap.md) |
@@ -60,6 +60,7 @@
 - [protocols.md](protocols.md)：Server↔Agent 协议（UDS 与 Gateway）、浏览器实时协议（WS/SSE）、错误与版本协商、能力目录、插件 host ABI 与 UI 桥边界。
 - [data-model.md](data-model.md)：逻辑数据模型、实体关系、主机字段与复合唯一约束、字段约定、索引、迁移与 SQLite/PostgreSQL/MySQL 映射。
 - [security-model.md](security-model.md)：资产、信任边界（含多机/CA/Gateway）、威胁分析、安全控制与已知边界。
+- [security-audit.md](security-audit.md)：ISSUE-023 安全审查记录、修复项与测试证据。
 - [performance.md](performance.md)：性能与容量目标（含多机容量初值）、采样与限流策略、基准方法。
 
 ### 模块设计

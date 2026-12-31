@@ -186,6 +186,8 @@ flowchart LR
 
 ## 4. 安全测试与验证
 
+> 审查执行记录与修复证据见 [security-audit.md](security-audit.md)（ISSUE-023）。
+
 - 单元/属性测试：路径规范化/逃逸、归档解压攻击、权限/主机范围匹配、Problem Details 不泄露内部细节、脱敏器、证书 SAN/吊销校验、enrollment token 生命周期、Gateway 帧边界。
 - 集成测试：未认证/越权/CSRF/CORS/会话过期/限流；UDS 非 `rspanel` UID 被拒；非法方法/参数；符号链接攻击；插件超时/超内存/未授权 host call/主机范围越权；iframe 桥伪造；SSH 回滚事务在 `kill -9` Agent 后恢复；`reconciling`/fencing 对账。
 - 系统/E2E（容器/VM）：sshd 回滚窗口、Nginx 配置失败回滚、防火墙应用失败恢复、setup token 防抢注；多机注册/审批/证书轮换/吊销/滚动升级/跨主机越权测试（M7+）。

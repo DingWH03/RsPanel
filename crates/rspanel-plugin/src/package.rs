@@ -540,6 +540,7 @@ pub fn write_package_files(
     }
     std::fs::create_dir_all(&tmp)
         .map_err(|e| PluginError::Package(format!("create plugin dir: {e}")))?;
+    let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o700));
     let result = (|| -> Result<(), PluginError> {
         for (path, data) in files {
             let rel = safe_relative_path(path)?;
@@ -564,6 +565,7 @@ pub fn write_package_files(
     let _ = std::fs::set_permissions(root.join(plugin_id), std::fs::Permissions::from_mode(0o700));
     std::fs::rename(&tmp, &target)
         .map_err(|e| PluginError::Package(format!("install plugin files: {e}")))?;
+    let _ = std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o700));
     Ok(target)
 }
 
@@ -696,6 +698,26 @@ mod tests {
         let small = pack_directory(&dir, None).unwrap();
         assert!(unpack_package(&small, &[], &tight).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn writes_private_plugin_directories_and_files() {
+        use std::os::unix::fs::PermissionsExt;
+        let src = minimal_dir();
+        let bytes = pack_directory(&src, None).unwrap();
+        let pkg = unpack_package(&bytes, &[], &PackageLimits::default()).unwrap();
+        let root = std::env::temp_dir().join(format!("rspanel-plugin-write-test-{}", uuid_like()));
+        let target = write_package_files(&root, "com.example.test", "1.0.0", &pkg.files).unwrap();
+        let dir_mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+        let file_mode = std::fs::metadata(target.join("plugin.wasm"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(dir_mode, 0o700);
+        assert_eq!(file_mode, 0o600);
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&src);
     }
 
     #[test]

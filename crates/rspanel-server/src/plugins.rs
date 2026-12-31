@@ -159,6 +159,39 @@ fn http_granted(granted: &[String], parsed: &crate::alerts::ParsedHttpUrl) -> bo
     })
 }
 
+fn valid_plugin_http_header(key: &str, value: &str) -> bool {
+    let key_ok = !key.is_empty()
+        && key.len() <= 128
+        && key.chars().all(|c| {
+            c.is_ascii_alphanumeric()
+                || matches!(
+                    c,
+                    '!' | '#'
+                        | '$'
+                        | '%'
+                        | '&'
+                        | '\''
+                        | '*'
+                        | '+'
+                        | '-'
+                        | '.'
+                        | '^'
+                        | '_'
+                        | '`'
+                        | '|'
+                        | '~'
+                )
+        });
+    let value_ok = value.len() <= 1024
+        && !value
+            .chars()
+            .any(|c| c.is_control() || c == '\r' || c == '\n');
+    key_ok
+        && value_ok
+        && !forbidden_header(&key.to_ascii_lowercase())
+        && !key.eq_ignore_ascii_case("authorization")
+}
+
 pub fn build_callbacks(
     state: &AppState,
     plugin_id: &str,
@@ -383,14 +416,7 @@ impl HostCallbacks for ServerHostCallbacks {
             &req.url,
         ]);
         for (key, value) in &req.headers {
-            if key.is_empty()
-                || key.len() > 128
-                || value.len() > 1024
-                || key.contains(['\r', '\n', ':'])
-                || value.contains(['\r', '\n'])
-                || forbidden_header(&key.to_ascii_lowercase())
-                || key.eq_ignore_ascii_case("authorization")
-            {
+            if !valid_plugin_http_header(key, value) {
                 return Err(format!("http header not allowed: {key}"));
             }
             cmd.arg("-H").arg(format!("{key}: {value}"));
@@ -669,6 +695,11 @@ mod tests {
         assert!(!http_granted(&grants, &denied));
         let wildcard = vec!["http:*".to_string()];
         assert!(http_granted(&wildcard, &denied));
+        assert!(valid_plugin_http_header("X-Trace-Id", "abc-123"));
+        assert!(!valid_plugin_http_header("Bad Header", "x"));
+        assert!(!valid_plugin_http_header("X-Test", "line1\r\nline2"));
+        assert!(!valid_plugin_http_header("Authorization", "Bearer x"));
+        assert!(!valid_plugin_http_header("Host", "evil"));
     }
 
     #[test]

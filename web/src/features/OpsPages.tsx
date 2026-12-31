@@ -3,6 +3,7 @@ import { api, apiUrl, basePath, qs, refreshCsrf } from '../api/client';
 import { useApp } from '../app/context';
 import { Card, Empty, ErrorBox, PageHeader, Table } from '../components/ui';
 import { formatTs } from '../lib/format';
+import { parsePluginBridgeMessage } from './pluginBridge';
 
 interface Job { id: string; host_id: string; kind: string; target_type?: string | null; target_id?: string | null; status: string; progress?: number | null; message?: string | null; error?: unknown; result?: unknown; created_at: number; finished_at?: number | null }
 interface JobLog { seq: number; ts: number; stream: string; line: string }
@@ -525,23 +526,15 @@ function PluginFrame({ plugin, onClose }: { plugin: Plugin; onClose: () => void 
   useEffect(() => {
     async function onMessage(event: MessageEvent) {
       const iframe = iframeRef.current;
-      if (!iframe || event.source !== iframe.contentWindow) return;
-      const data = event.data as Record<string, unknown> | null;
-      if (!data || typeof data !== 'object') return;
-      if (data.source !== 'rspanel-plugin' || data.pluginId !== plugin.id) return;
-      let rawSize = 0;
-      try { rawSize = JSON.stringify(data).length; } catch { return; }
-      if (rawSize > 64 * 1024) return;
-      if (data.kind === 'ready') return;
-      if (data.kind !== 'rpc') return;
-      const requestId = typeof data.requestId === 'string' ? data.requestId : '';
-      const method = typeof data.method === 'string' ? data.method.slice(0, 128) : '';
-      if (!requestId || requestId.length > 128 || !method) return;
-      if (seenRef.current.has(requestId)) return;
-      if (seenRef.current.size > 1000) seenRef.current.clear();
-      seenRef.current.add(requestId);
-      const hostId = typeof data.host_id === 'string' && data.host_id ? data.host_id : undefined;
-      const payload = data.payload ?? {};
+      if (!iframe) return;
+      const action = parsePluginBridgeMessage({
+        sourceMatches: event.source === iframe.contentWindow,
+        pluginId: plugin.id,
+        data: event.data,
+        seen: seenRef.current,
+      });
+      if (!action || action.kind === 'ready') return;
+      const { requestId, method, payload, hostId } = action;
       try {
         const result = await api<{ status: number; payload: unknown }>(`/plugins/${plugin.id}/rpc`, {
           method: 'POST',

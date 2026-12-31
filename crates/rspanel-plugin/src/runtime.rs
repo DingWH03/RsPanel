@@ -518,6 +518,21 @@ mod tests {
             .call_handle(host.clone(), "kv.get", r#"{"key":"k"}"#, None)
             .unwrap();
         assert!(resp.payload_json.contains("\"v\""));
+        let probe = loaded
+            .call_handle(host.clone(), "sandbox_probe", "{}", None)
+            .unwrap();
+        let probe_json: serde_json::Value = serde_json::from_str(&probe.payload_json).unwrap();
+        let data = &probe_json["data"];
+        assert_eq!(data["fs_read_ok"], false, "plugin must not read host files");
+        assert!(
+            data["env_home"].is_null(),
+            "plugin must not see host environment"
+        );
+        assert_eq!(data["env_args"], 0, "plugin must not see host args");
+        assert_eq!(
+            data["tcp_connect_ok"], false,
+            "plugin must not open host sockets"
+        );
         let resp = loaded
             .call_handle(
                 host.clone(),

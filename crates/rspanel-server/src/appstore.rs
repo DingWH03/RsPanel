@@ -7,9 +7,12 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
+use std::net::{IpAddr, ToSocketAddrs};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
+
+use crate::alerts::{ip_blocked, parse_http_url};
 
 const ALLOWED_TEMPLATE_FILES: &[&str] = &[
     "manifest.yaml",
@@ -39,17 +42,93 @@ fn allow_local_remotes() -> bool {
         == Some("1")
 }
 
-pub fn valid_source_url(url: &str) -> bool {
-    if url.starts_with("https://")
-        && url.len() <= 512
+fn https_url_has_userinfo(url: &str) -> bool {
+    url.split_once("://")
+        .map(|(_, rest)| {
+            rest.split(['/', '?', '#'])
+                .next()
+                .unwrap_or("")
+                .contains('@')
+        })
+        .unwrap_or(false)
+}
+
+fn valid_https_git_url(url: &str) -> bool {
+    url.len() <= 512
+        && url.starts_with("https://")
         && !url.chars().any(|c| c.is_whitespace() || c.is_control())
-    {
+        && !https_url_has_userinfo(url)
+        && parse_http_url(url)
+            .map(|p| p.scheme == "https" && !p.host.is_empty())
+            .unwrap_or(false)
+}
+
+pub fn valid_source_url(url: &str) -> bool {
+    if valid_https_git_url(url) {
         return true;
     }
     allow_local_remotes()
         && (url.starts_with("file://") || url.starts_with('/'))
         && url.len() <= 512
         && !url.chars().any(|c| c.is_control())
+}
+
+pub fn valid_git_ref(r: &str) -> bool {
+    !r.is_empty()
+        && r.len() <= 128
+        && !r.starts_with('-')
+        && !r.contains("..")
+        && !r.contains("//")
+        && r.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-'))
+}
+
+/// Resolve an HTTPS Git remote and reject private/loopback/link-local/metadata
+/// addresses. Returns a Git `http.curloptResolve` config value that pins the
+/// validated addresses for the actual clone request (anti DNS rebinding).
+pub fn https_git_resolve_config(url: &str) -> Result<Option<String>, String> {
+    if !valid_https_git_url(url) {
+        return Err("git source must be an https:// URL without userinfo".into());
+    }
+    let parsed = parse_http_url(url)?;
+    if let Ok(ip) = parsed.host.parse::<IpAddr>() {
+        if ip_blocked(ip, false) {
+            return Err(format!("git source resolves to blocked address: {ip}"));
+        }
+        return Ok(None);
+    }
+    let addrs: Vec<_> = (parsed.host.as_str(), parsed.port)
+        .to_socket_addrs()
+        .map_err(|e| format!("resolve git source host failed: {e}"))?
+        .collect();
+    if addrs.is_empty() {
+        return Err("git source host resolved to no addresses".into());
+    }
+    for addr in &addrs {
+        if ip_blocked(addr.ip(), false) {
+            return Err(format!(
+                "git source resolves to blocked address: {}",
+                addr.ip()
+            ));
+        }
+    }
+    let host = if parsed.host.contains(':') {
+        format!("[{}]", parsed.host)
+    } else {
+        parsed.host.clone()
+    };
+    let ips: Vec<String> = addrs
+        .iter()
+        .map(|a| match a.ip() {
+            IpAddr::V6(ip) => format!("[{ip}]"),
+            IpAddr::V4(ip) => ip.to_string(),
+        })
+        .collect();
+    Ok(Some(format!(
+        "http.curloptResolve={host}:{}:{}",
+        parsed.port,
+        ips.join(",")
+    )))
 }
 
 pub fn valid_fingerprint(fp: &str) -> bool {
@@ -115,6 +194,14 @@ fn git_command(args: &[String], cwd: Option<&Path>) -> Result<String, String> {
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_ASKPASS", "/bin/true")
+        .env(
+            "GIT_ALLOW_PROTOCOL",
+            if allow_local_remotes() {
+                "https:file"
+            } else {
+                "https"
+            },
+        )
         .env_remove("GIT_CONFIG_COUNT");
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
@@ -138,7 +225,12 @@ fn git_command(args: &[String], cwd: Option<&Path>) -> Result<String, String> {
     }
 }
 
-fn clone_source(url: &str, git_ref: Option<&str>, dest: &Path) -> Result<String, String> {
+fn clone_source(
+    url: &str,
+    git_ref: Option<&str>,
+    pin_config: Option<&str>,
+    dest: &Path,
+) -> Result<String, String> {
     let mut args: Vec<String> = vec![
         "clone".into(),
         "--depth".into(),
@@ -149,7 +241,16 @@ fn clone_source(url: &str, git_ref: Option<&str>, dest: &Path) -> Result<String,
     ];
     args.push("-c".into());
     args.push("core.hooksPath=/dev/null".into());
+    args.push("-c".into());
+    args.push("http.followRedirects=false".into());
+    if let Some(pin) = pin_config {
+        args.push("-c".into());
+        args.push(pin.to_string());
+    }
     if let Some(r) = git_ref.map(str::trim).filter(|r| !r.is_empty()) {
+        if !valid_git_ref(r) {
+            return Err("invalid git ref".into());
+        }
         args.push("--branch".into());
         args.push(r.to_string());
     }
@@ -699,7 +800,12 @@ pub async fn sync_source(state: &AppState, source_id: &str) -> Result<Value, Str
         let snapshot_dir = snapshot_dir.clone();
         move || -> Result<(AppSourceSnapshotRow, Vec<AppCatalogCacheRow>, String, Option<String>), String> {
             let _ = fs::remove_dir_all(&clone_dir);
-            let commit = clone_source(&url, git_ref.as_deref(), &clone_dir)?;
+            let pin = if url.starts_with("https://") {
+                https_git_resolve_config(&url)?
+            } else {
+                None
+            };
+            let commit = clone_source(&url, git_ref.as_deref(), pin.as_deref(), &clone_dir)?;
             let result = parse_and_stage(
                 &clone_dir,
                 &snapshot_dir,
@@ -864,4 +970,32 @@ pub fn catalog_key(
             .push(r.clone());
     }
     map
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn git_source_validation_blocks_userinfo_insecure_and_private_targets() {
+        assert!(valid_source_url("https://github.com/org/repo.git"));
+        assert!(!valid_source_url(
+            "https://user:pass@github.com/org/repo.git"
+        ));
+        assert!(!valid_source_url("http://github.com/org/repo.git"));
+        assert!(!valid_source_url("https://github.com/org/repo with space"));
+        assert!(valid_git_ref("main"));
+        assert!(valid_git_ref("refs/tags/v1.0.0"));
+        assert!(!valid_git_ref("-c"));
+        assert!(!valid_git_ref("a b"));
+        assert!(!valid_git_ref("a..b"));
+        assert!(https_git_resolve_config("https://localhost/repo.git").is_err());
+        assert!(https_git_resolve_config("https://127.0.0.1/repo.git").is_err());
+        assert!(https_git_resolve_config("https://169.254.169.254/latest").is_err());
+        assert!(
+            https_git_resolve_config("https://93.184.216.34/org/repo.git")
+                .unwrap()
+                .is_none()
+        );
+    }
 }

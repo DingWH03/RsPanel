@@ -95,6 +95,23 @@ impl Guest for HelloPlugin {
                     Err(e) => Ok(error(403, &e)),
                 }
             }
+            "sandbox_probe" => {
+                let fs_ok = std::fs::read_to_string("/etc/hostname").is_ok();
+                let env_home = std::env::var("HOME").ok();
+                let args = std::env::args().count();
+                let connect_addr: std::net::SocketAddr = "127.0.0.1:1".parse().unwrap();
+                let net_ok = std::net::TcpStream::connect_timeout(
+                    &connect_addr,
+                    std::time::Duration::from_millis(100),
+                )
+                .is_ok();
+                ok(json!({
+                    "fs_read_ok": fs_ok,
+                    "env_home": env_home,
+                    "env_args": args,
+                    "tcp_connect_ok": net_ok
+                }))
+            }
             "loop" => {
                 let mut counter: u64 = 0;
                 loop {

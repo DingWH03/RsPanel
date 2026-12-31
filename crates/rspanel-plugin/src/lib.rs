@@ -312,12 +312,12 @@ pub fn verify_ui_ticket(
         .map_err(|_| PluginError::Ticket("bad ticket encoding".into()))?;
     let payload = String::from_utf8(payload_bytes)
         .map_err(|_| PluginError::Ticket("bad ticket payload".into()))?;
+    let sig_bytes =
+        hex::decode(sig).map_err(|_| PluginError::Ticket("invalid ticket signature".into()))?;
     let mut mac = HmacSha256::new_from_slice(secret).expect("hmac accepts any key");
     mac.update(payload.as_bytes());
-    let expected = hex::encode(mac.finalize().into_bytes());
-    if expected != sig {
-        return Err(PluginError::Ticket("invalid ticket signature".into()));
-    }
+    mac.verify_slice(&sig_bytes)
+        .map_err(|_| PluginError::Ticket("invalid ticket signature".into()))?;
     let parts: Vec<&str> = payload.split('\n').collect();
     if parts.len() != 5 {
         return Err(PluginError::Ticket("bad ticket fields".into()));
@@ -398,5 +398,10 @@ limits:
             ("u1", "com.example.hello", "1.0.0", "local")
         );
         assert!(verify_ui_ticket(secret, &ticket, now + 120_000).is_err());
+        assert!(verify_ui_ticket(b"other-secret", &ticket, now).is_err());
+        let mut tampered = ticket.clone();
+        let last = tampered.pop().unwrap();
+        tampered.push(if last == 'a' { 'b' } else { 'a' });
+        assert!(verify_ui_ticket(secret, &tampered, now).is_err());
     }
 }
