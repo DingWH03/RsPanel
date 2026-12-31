@@ -1,0 +1,16 @@
+[package]
+name = "rspanel-fs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rspanel-proto.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+base64.workspace = true
+tar.workspace = true
+flate2.workspace = true
+libc.workspace = true
+uuid.workspace = true

@@ -1,8 +1,10 @@
 # 终端与文件模块（terminal-files）
 
+> 实现状态（v0.1.0 未发布）：已实现 PTY+UDS 帧+WS 桥接与终端页面、终端 shell/cwd 白名单与环境清理、并发上限、双端空闲/最大时长超时、WS Origin 校验、64KiB 帧上限、容器 exec 终端（`terminal.open` 带 `container_id`，仅 `docker exec -it <id> sh|bash`，复用同一 WS/会话/超时链路）；文件路径规范化/受保护路径/读写/ETag/原子写、Agent 会话分块流式上传、Range/ETag 流式下载、归档/解压 API 与页面；openat2 路径沙箱强化已完成（`RESOLVE_IN_ROOT|RESOLVE_NO_MAGICLINKS` + 父目录 fd 相对 `O_NOFOLLOW` 操作，旧内核回退；UT 覆盖符号链接逃逸/删除/解压安全）；剩余跨发行版 E2E 收尾。
+
 ## 1. 职责与边界
 
-- **Web 终端**：通过 Agent 在宿主创建 PTY 会话，浏览器使用 WebSocket 双向传输原始字节；支持窗口调整、多会话、超时断开与审计。
+- **Web 终端**：通过 Agent 在宿主创建 PTY 会话，浏览器使用 WebSocket 双向传输原始字节；支持窗口调整、多会话、超时断开与审计；支持容器 exec 会话（`POST /api/v1/containers/{id}/exec`，经 `terminal.open` 传 `container_id` 由 `rspanel-terminal` 启动 `docker exec -it <id> sh|bash` PTY，`cwd` 被拒绝，shell 白名单仅 `sh`/`bash`/`/bin/sh`/`/bin/bash`，要求 `containers:manage` + `terminal:use` 并审计 `containers.exec`）。
 - **文件管理**：安全路径解析下的浏览、上传、下载、文本编辑、创建、重命名、复制、移动、删除、权限修改、压缩/解压；支持大文件流式处理与大目录分页。
 - 实现位置：`rspanel-terminal`、`rspanel-fs`（Agent 领域 crate，供 Agent 调用）；server 仅负责 API、Job/主机范围权限/审计与流式转发（本地经 UDS WS/文件流；M7+ 远程经 Gateway `STREAM_*` 帧，浏览器无感）。
 - **主机绑定**：终端/文件操作均以 `host_id` 为目标（v0.1 为 `local`）；终端会话在创建时绑定 `host_id` 与用户，文件 API 请求携带 `host_id`，服务端按 `AgentRegistry` 路由到对应 Agent；不支持在会话中途切换主机。

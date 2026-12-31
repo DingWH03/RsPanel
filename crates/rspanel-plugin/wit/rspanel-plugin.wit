@@ -1,0 +1,62 @@
+package rspanel:plugin@1.0.0;
+
+interface types {
+  record request {
+    method: string,
+    payload-json: string,
+    host-id: option<string>,
+  }
+  record response {
+    status: u16,
+    payload-json: string,
+  }
+  record http-request {
+    method: string,
+    url: string,
+    headers: list<tuple<string, string>>,
+    body: string,
+  }
+  record http-response {
+    status: u16,
+    headers: list<tuple<string, string>>,
+    body: string,
+  }
+}
+
+interface kv {
+  use types.{request};
+  get: func(key: string) -> result<option<string>, string>;
+  set: func(key: string, value: string) -> result<_, string>;
+  delete: func(key: string) -> result<bool, string>;
+  list-prefix: func(prefix: string, limit: u32) -> result<list<string>, string>;
+}
+
+interface log {
+  info: func(message: string);
+  warn: func(message: string);
+  error: func(message: string);
+}
+
+interface http {
+  use types.{http-request, http-response};
+  request: func(req: http-request) -> result<http-response, string>;
+}
+
+interface notify {
+  send: func(title: string, message: string, host-id: option<string>) -> result<_, string>;
+}
+
+interface capability {
+  call: func(capability-id: string, method: string, params-json: string, host-id: option<string>) -> result<string, string>;
+}
+
+world plugin {
+  use types.{request, response};
+  import kv;
+  import log;
+  import http;
+  import notify;
+  import capability;
+  export init: func(config-json: string) -> result<_, string>;
+  export handle: func(req: request) -> result<response, string>;
+}

@@ -1,6 +1,6 @@
 # 安装、首次初始化与卸载
 
-> 状态：v0.1 规划基线。以下包名与命令描述 v0.1 目标形态，最终以实际打包产物为准。
+> 状态：v0.1.0 已发布（2026-12-31）。本文所述单机能力均已提供；多机与 v0.2+ 规划见 [roadmap.md](../../roadmap.md) 与 [multi-host.md](../../multi-host.md)。
 
 ## 1. 环境要求
 
@@ -11,6 +11,8 @@
 - 面板默认只监听 `127.0.0.1:7080`，不要直接把该端口暴露到公网。
 
 ## 2. 安装
+
+> RsPanel 使用独立系统用户/组 `rspanel`（无登录 shell）运行非特权 `rspanel-server`；`rspanel-agent` 以 root 运行，仅通过 `/run/rspanel/agent.sock`（`0660 root:rspanel`）与本机 server 通信。
 
 从发布页下载对应发行版与架构的安装包，如提供校验和请先核对，然后安装：
 
@@ -32,6 +34,10 @@ sudo pacman -U rspanel-0.1.0-1-aarch64.pkg.tar.zst
 - 不可登录的系统用户/组 `rspanel`
 - `/etc/rspanel/` 下的配置模板（不覆盖已有配置）
 - `/var/lib/rspanel/` 状态目录
+
+## 2.1 可选依赖
+
+安装包不会强制预装 Docker 或 Nginx。可在 **容器**、**应用商店** 或 **站点** 页面按需一键安装：面板通过特权 Agent 调用发行版包管理器安装、启用 systemd 服务并校验，已有安装与配置会被保留。
 
 ## 3. 启动服务与初始化管理员
 

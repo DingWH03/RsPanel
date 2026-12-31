@@ -1,6 +1,6 @@
 # 快速上手
 
-> 状态：v0.1 规划基线。界面与菜单名称可能随实现调整。
+> 状态：v0.1.0 已发布（2026-12-31）。本文所述单机能力均已提供；多机与 v0.2+ 规划见 [roadmap.md](../../roadmap.md) 与 [multi-host.md](../../multi-host.md)。
 
 ## 1. 登录
 
@@ -28,6 +28,18 @@ Agent 不可用时顶部显示离线状态并禁用依赖主机的操作；已�
 ### 管理文件
 
 进入 **主机 → 文件**：浏览目录、上传/下载、编辑小文本、重命名/复制/移动/删除、修改权限、压缩/解压。写操作需要 `files:write` 权限；大文件上传采用流式传输，不会整文件读入内存。
+
+### 备份与升级面板
+
+打开 **设置** 可查看面板运维信息并下载面板备份（`POST /api/v1/system/backup/export`）。tar.gz 包含 SQLite 一致性快照与 `server.toml`（仅 SQLite 后端）；`master.key` 不会包含在备份中，需要单独安全备份。离线恢复使用 `sudo rspanel-ctl restore-backup --file <archive.tar.gz> --yes`（加 `--restore-config` 可同时恢复 `server.toml`）；请先停止 `rspanel-server`，或加 `--force`。设置页提供升级步骤指引；用系统包管理器安装对应 deb/rpm/pacman 包后运行 `sudo rspanel-ctl doctor`。
+
+### 查看日志与登录/连接监视
+
+打开 **日志中心**（`/logs`）可查看面板日志（`server`/`agent`/`ctl`）、systemd 服务日志、受管站点访问/错误日志、容器日志，以及 **登录与连接** 视图。面板日志按固定路径写入 `/var/log/rspanel/{server,agent,ctl}/`，达到大小/日期阈值后轮转并 gzip 压缩归档（可在面板下载）。面板登录/登出/失败与 SSH 认证成功/失败事件作为少量结构化记录写入 SQL 元数据库 `access_events`（默认保留 90 天）；系统/站点/容器的原始日志只保存在磁盘固定位置（journald、`/var/log/nginx/rspanel-*`、Docker `json-file`），不写入 SQL。查看/下载/清理需要 `logs:read`/`logs:manage` 权限并写入审计。
+
+### 安装可选依赖（Docker / Nginx）
+
+RsPanel 安装包**不会强制预装** Docker 或 Nginx。打开 **容器**、**应用商店** 或 **站点** 页面时，如果缺少所需组件，页面会提示并提供一键“安装并启用”按钮。面板通过特权 Agent 以可审计的异步 Job 调用发行版包管理器安装、启用 systemd 服务并校验（`nginx -t` / `docker info`），完成后自动刷新页面。已有安装会直接复用；已有 `/etc/docker/daemon.json` 与 Nginx 配置不会被覆盖。
 
 ### 创建网站或反向代理
 
@@ -70,4 +82,4 @@ SuperAdmin 可安装 `.rspanel-plugin` 插件包，查看 manifest 声明的权�
 
 ## 5. 多机（v0.2/v0.3 规划）
 
-v0.1 仅管理本机（`local`）。多机扩展设计见 [multi-host.md](../../multi-host.md)：顶部主机选择器、远程 Agent 以 mTLS 主动出站连接控制面 Agent Gateway（7443）、主机作用域的资源/任务/审计/事件，以及按主机范围授权的角色/Token/插件权限。本节能力在 v0.1 尚未启用。
+v0.1 仅管理本机（`local`）。多机扩展设计见 [multi-host.md](../../multi-host.md)：顶部主机选择器、远程 Agent 以 mTLS 主动出站连接控制面 Agent Gateway（7443）、主机作用域的资源/任务/审计/事件，以及按主机范围授权的角色/Token/插件权限。本节能力不在 v0.1 中提供。

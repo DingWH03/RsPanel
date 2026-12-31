@@ -45,6 +45,7 @@ erDiagram
     hosts ||--o{ app_stacks : hosts
     hosts ||--o{ jobs : targets
     hosts ||--o{ audit_logs : targets
+    hosts ||--o{ access_events : monitors
     hosts ||--o{ metric_rollups : emits
     hosts ||--o{ alert_events : affects
     hosts ||--o{ host_enrollment_tokens : enrolls
@@ -84,7 +85,7 @@ erDiagram
 
 **`settings`**：`key VARCHAR(128)` 主键、`value_json TEXT`、`updated_at`、`updated_by` NULL。仅存非敏感全局设置；敏感值禁止放此表。
 
-**`secrets`**（信封加密密文仓）：`id`、`name`、`kind`（`password`/`private_key`/`api_token`/`totp`/`generic`）、`ciphertext`、`nonce`、`key_version`、`aad`（`secret:<id>:<kind>`）、`created_at`、`updated_at`、`created_by` NULL。索引：`idx_secrets_kind(kind)`。主密钥 `/var/lib/rspanel/server/master.key`（32 字节，0600 `rspanel`）；轮换见 [security-model.md](security-model.md)。
+**`secrets`**（信封加密密文仓）：`id`、`name`、`kind`（`password`/`private_key`/`api_token`/`totp`/`generic`）、`ciphertext`、`nonce`、`key_version`、`aad`（按用途绑定，如 `database_instance:<id>:admin`、`database_account:<instance_id>:<account_id>`、`alert_channel:<secret_id>`、`app_source:<source_id>:auth`）、`created_at`、`updated_at`、`created_by` NULL。索引：`idx_secrets_kind(kind)`。主密钥 `/var/lib/rspanel/server/master.key`（32 字节，0600 `rspanel`）；轮换见 [security-model.md](security-model.md)。
 
 **`bootstrap_state`**（单行/KV）：`initialized_at`、`setup_token_hash`、`setup_token_expires_at`、`setup_token_used_at` 等；初始化完成后清空 token 哈希。
 
@@ -150,6 +151,23 @@ erDiagram
 
 **`alert_deliveries`**：`id`、`event_id`（FK CASCADE）、`channel_id`（FK RESTRICT）、`status`（`pending`/`success`/`failed`）、`attempt`、`response_code` NULL、`error_message` NULL（脱敏截断）、`created_at`、`finished_at` NULL。
 
+**`access_events`**（设备/登录监视事件，少量 SQL 日志；N1）
+
+| 列 | 类型 | 说明 |
+|----|------|------|
+| `id` | ID | 主键（面板事件 UUID v7；SSH 事件为事件内容 SHA-256 十六进制去重键） |
+| `ts` | BIGINT | 事件时间（毫秒 UTC） |
+| `host_id` | VARCHAR(64) | 目标主机（v0.1 `local`） |
+| `kind` | VARCHAR(32) | `panel_login`/`panel_logout`/`panel_login_failed`/`panel_setup`/`ssh_login`/`ssh_login_failed` |
+| `username` | VARCHAR(128) NULL | 尝试/成功登录用户名 |
+| `source_ip` / `source_port` | VARCHAR(64) / BIGINT NULL | 来源 IP/端口 |
+| `target` | VARCHAR(255) NULL | `web` 或 `ssh` |
+| `result` | VARCHAR(16) | `success`/`failure` |
+| `session_ref` / `request_id` | VARCHAR(128) / VARCHAR(64) NULL | 面板会话或请求关联 |
+| `detail_json` | TEXT NULL | 脱敏摘要（如认证方式/失败原因；不含密码/Token） |
+
+索引：`idx_access_events_ts(ts)`、`idx_access_events_host_kind_ts(host_id, kind, ts)`。默认保留 90 天（`retention.access_event_days`），按 `ts` 分批删除；不存储原始日志正文。
+
 ### 3.4 任务与日志
 
 **`jobs`**
@@ -201,27 +219,39 @@ erDiagram
 
 **`certificates`**：`id`、`host_id`（NOT NULL）、`name`、`domains_json`、`source`（`upload`/`acme`）、`issuer` NULL、`not_before`/`not_after` NULL、`key_secret_id` NULL（可选：私钥加密备份/导出引用；宿主证书文件事实源由 Agent 持有，不存路径）、`acme_config_json` NULL、`auto_renew`、`status`（`valid`/`expiring`/`expired`/`error`）、`observed_json` NULL（Agent 回传的受管相对部署信息/指纹/路径只读摘要）、`created_at`、`updated_at`。唯一 `uq_certificates_host_name(host_id, name)`；索引 `idx_certificates_host(host_id)`。证书文件由 Agent 放在自身配置的 `cert_dir/<cert_id>/`，控制面不保存绝对路径。
 
+**`site_versions`**（迁移 `0003_sites_certs`）：`id`、`site_id`、`version`（同站点唯一递增）、`config_hash`、`spec_json`（期望 SiteSpec）、`action`（`create`/`update`/`reapply`/`rollback`）、`created_by`、`created_at`。保留版本快照供回滚与审计。
+
+**`site_states`**：`site_id`（主键）、`certificate_id` NULL、`options_json`、`desired_config_hash` NULL、`observed_config_hash` NULL、`drift`、`updated_at`。存放站点期望/观察哈希、TLS 证书绑定与受控选项；宿主配置文件与备份仍由 Agent 持有。
+
 ### 3.7 数据库实例
 
 **`database_instances`**：`id`、`host_id`（NOT NULL，执行/托管节点）、`engine`（`mysql`/`mariadb`/`postgresql`/`redis`）、`version`、`name`、`listen_host`（数据库监听/连接地址，默认 `127.0.0.1`；避免与节点 `host_id` 歧义）、`port`、`service_name`、`managed`（`panel`/`existing`）、`status`、`admin_user`、`admin_secret_id`、`config_json`、`observed_json` NULL（数据目录/版本/状态只读摘要，由 Agent 回传）、`last_checked_at`、`last_error`、`created_at`、`updated_at`、`version`。唯一 `uq_database_instances_host_engine_port(host_id, engine, port)`。
 
-**`database_accounts`**：`id`、`instance_id`（FK CASCADE）、`username`、`kind`（`database`/`user`）、`database_name` NULL、`privileges_json` NULL、`secret_id` NULL、`created_at`；索引 `(instance_id, kind)`。
+**`database_accounts`**（迁移 `0006_database_accounts.sql`）：`id`、`instance_id`（逻辑级联删除）、`username`、`kind`（`database`/`user`）、`database_name` NULL、`privileges_json` NULL（用户行存 `{"host":"localhost","grants":[{"database":"app","privileges":["SELECT"]}]}`）、`secret_id` NULL（用户密码密文引用，AAD=`database_account:<instance_id>:<account_id>`）、`created_at`；索引 `(instance_id, kind)`。实例管理员密码存 `secrets`（AAD=`database_instance:<instance_id>:admin`），实例行只存 `admin_secret_id`。
 
 ### 3.8 容器、应用与栈
 
-**`app_stacks`**：`id`、`host_id`（NOT NULL）、`name`、`compose_project`（`rp_<id>`）、`app_template_id` NULL、`app_template_version` NULL、`source`（`template`/`custom`）、`status`、`compose_hash`、`health_status` NULL、`last_error` NULL、`observed_json` NULL（受管工作目录/状态只读摘要，工作目录由 Agent 解析，不存 `work_dir`）、`created_by`、`created_at`、`updated_at`、`version`。唯一 `uq_app_stacks_host_name(host_id, name)`；索引 `idx_app_stacks_host(host_id)`。
+**`app_stacks`**：`id`、`host_id`（NOT NULL）、`name`、`compose_project`（`rp_<id>`）、`source`（`template`/`custom`）、`source_id` NULL、`source_snapshot_id` NULL、`app_template_id` NULL、`app_template_version` NULL、`template_manifest_sha256` NULL、`template_compose_sha256` NULL、`source_commit` NULL、`compose_yaml` NULL（仅 `custom` 自定义栈保存原始 Compose 文档，受校验约束，不含 secret）、`status`（`installing`/`running`/`degraded`/`stopped`/`upgrading`/`applying`/`stopping`/`failed`/`error`）、`compose_hash` NULL、`health_status` NULL、`last_error` NULL、`observed_json` NULL（受管状态只读摘要；工作目录由 Agent 解析，入库前剥离 `work_dir`/`backup_path`）、`created_by`、`created_at`、`updated_at`、`version`。唯一 `uq_app_stacks_host_name(host_id, name)`；索引 `idx_app_stacks_host(host_id)`。安装必须固定引用 `source_snapshot_id` 与模板哈希，不从移动分支直接读取（迁移 `0005_app_stacks.sql` 扩展列）。
 
-**`app_stack_variables`**：`stack_id`（FK CASCADE）、`key`、`value`（非敏感）或 `secret_id`（敏感引用）；主键 `(stack_id, key)`。
+**`app_stack_variables`**（迁移 `0005_app_stacks.sql`）：`stack_id`、`var_key`（逻辑代码中为变量 key）、`value_json` NULL（非敏感归一化值）或 `secret_id` NULL（`secrets` 引用，AAD=`app_stack:<stack_id>:<var_key>`）、`updated_at`；主键 `(stack_id, var_key)`；索引 `idx_app_stack_variables_stack(stack_id)`。删除 stack 时由服务端级联清理变量行与 secret 密文行。
 
-**`app_catalog_cache`**（v0.2 外部应用源预留）：`source_id`、`app_id`、`version`、`manifest_json`、`signature_status`、`synced_at`；主键 `(source_id, app_id, version)`。v0.1 内置模板随包只读，不写此表。
+**`idempotency_keys`**（迁移 `0007_idempotency_keys.sql`）：`user_id`、`host_id`（默认 `''`）、`scope`（`<METHOD> <path?query>`，过长时规范为 `sha256:<hex>`）、`idem_key`、`request_hash`（方法+作用域+请求体 SHA-256）、`status_code` NULL、`response_body` NULL（base64）、`content_type` NULL、`location` NULL、`created_at`、`expires_at`；主键 `(user_id, host_id, scope, idem_key)`；索引 `expires_at`。24 小时内同键同请求重放首次响应（`Idempotency-Replayed: true`），不同请求体返回 `409 idempotency_conflict`，5xx 不缓存；后台保留清理随 `run_retention_cleanup` 删除过期行。
+
+**`schema_migrations`**：`version`（主键）、`applied_at`；每个迁移只执行一次。旧库首次升级时若检测到 `users` 表已存在则自动标记 0001–0004 已应用，再依次执行 0005+（当前至 0007）；新库按版本执行全部迁移（详见迁移入口 `Store::migrate`）。
+
+**`app_sources`**（ADR-0014 / ISSUE-045）：`id`、`name`、`kind`（`official`/`custom`）、`url`、`git_ref` NULL、`trust_mode`（`pinned_key`/`tofu`/`allow_unsigned`）、`pinned_fingerprint` NULL、`pending_fingerprint` NULL、`auth_secret_id` NULL（私有源 HTTPS 凭据引用）、`enabled`、`auto_sync`、`sync_interval_hours`、`last_sync_at` NULL、`last_commit` NULL、`last_index_sha256` NULL、`last_error` NULL、`created_by` NULL、`created_at`、`updated_at`、`version`。唯一 `uq_app_sources_kind_url_ref(kind, url, git_ref)`。
+
+**`app_source_snapshots`**（ADR-0014 / ISSUE-045）：`id`、`source_id`（FK CASCADE）、`commit_sha`、`index_sha256`、`store_meta_json`、`signature_status`（`verified`/`awaiting_trust`/`unsigned`/`invalid`）、`trusted_fingerprint` NULL、`status`（`active`/`superseded`/`awaiting_trust`/`failed`）、`error` NULL、`fetched_at`、`activated_at` NULL。索引 `(source_id, status)`；同一源最多一个 `active` 快照，事务内切换并保留旧快照供回滚/已安装引用。
+
+**`app_catalog_cache`**（ADR-0014 / ISSUE-045）：`snapshot_id`（PK 之一）、`source_id`、`app_id`、`version`、`name`、`summary` NULL、`categories_json`、`icon_path` NULL、`manifest_json`、`manifest_sha256`、`compose_sha256`、`min_rspanel_version`、`deprecated`、`signature_status`、`synced_at`；主键 `(snapshot_id, app_id, version)`；索引 `(source_id, app_id)`。模板文件缓存位于 server 自有目录 `/var/lib/rspanel/server/appstore/snapshots/<snapshot_id>/`（0700），不写宿主受管目录。
 
 ### 3.9 插件
 
-**`plugins`**：`id`（插件 ID，如 `com.example.hello`）、`name`、`version`、`manifest_json`、`package_hash`、`signature_status`（`verified`/`unsigned`/`invalid`）、`status`（`installed`/`enabled`/`disabled`/`error`）、`installed_at`、`updated_at`、`enabled_at` NULL、`last_error` NULL、`source`（`upload`/`repository`）。
+**`plugins`**：`id`（插件 ID，如 `com.example.hello`）、`name`、`version`、`manifest_json`（序列化 `PluginManifest`）、`package_hash`（规范化内容 `sha256:<hex>`）、`signature_status`（`verified`/`unsigned`/`invalid`）、`status`（`installed`/`enabled`/`disabled`/`error`）、`installed_at`、`updated_at`、`enabled_at` NULL、`last_error` NULL、`source`（`upload`/`repository`）；包文件位于 `[plugin] root`（默认 `/var/lib/rspanel/plugins/<id>/<version>/`，0700/0600）。
 
 **`plugin_permissions`**：`plugin_id`（FK CASCADE）、`permission`（规范字符串：`kv`、`notify`、`log`、`http:<origin>`、`http:*`、`capability:<capability-id>@<scope>`，如 `capability:host.metrics.read@all` / `capability:containers.read@host:<id>`）、`granted_by`、`granted_at`；主键 `(plugin_id, permission)`。
 
-**`plugin_kv`**：`plugin_id`（FK CASCADE）、`key`（VARCHAR(255)）、`value_json`、`updated_at`；主键 `(plugin_id, key)`；配额默认 1 MiB / 10k 键。
+**`plugin_kv`**：实际列名 `plugin_id`、`kv_key`（VARCHAR(255)）、`value_json`（字符串值文本）、`updated_at`；主键 `(plugin_id, kv_key)`；配额 1 MiB / 10k 键，写入时校验。
 
 ### 3.10 计划任务与备份（v0.2 预留）
 
@@ -240,6 +270,7 @@ v0.1 不创建以上表（详见 [scheduler-backup.md](modules/scheduler-backup.
 | `audit_logs` | 默认 180 天（可配置，最小 7 天） | 按 `ts` 分批删除；支持导出后清理 |
 | `jobs` | 终态默认 30 天 | 级联删除 `job_logs`；运行中/`reconciling` 不清理 |
 | `job_logs` | 14 天；单 Job ≤ 2 MiB/5000 行 | 随 Job/定时清理 |
+| `access_events` | 默认 90 天（可配置） | 按 `ts` 分批删除 |
 | `metric_rollups` | 1m 粒度 7 天，5m 粒度 30 天 | 分批删除 |
 | `alert_events`/`alert_deliveries` | 90 天 | 分批删除 |
 | `idempotency_keys` | 24 小时 | 定时清理 |

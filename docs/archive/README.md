@@ -10,4 +10,5 @@
 
 ## 当前状态
 
-尚未产生归档条目。首次验收/发布时在此目录新增文件，并在 [docs/README.md](../README.md) 的归档说明中保持索引一致。
+- [2026-12-31-v0.1.0-performance.md](2026-12-31-v0.1.0-performance.md)：v0.1.0 性能基线记录（Debian 12 arm64 本地采样）。
+- v0.1.0 发布验收记录：见 Release Actions 与后续归档文件。

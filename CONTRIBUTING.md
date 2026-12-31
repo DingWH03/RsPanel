@@ -17,6 +17,7 @@
 - `develop`：日常集成分支（功能/修复/文档 PR 默认目标）。
 - `RC`：发布候选，由 `develop` 的 promotion PR 合入。
 - `master`：稳定发布分支，由 `RC` 的 promotion PR 合入；tag `vX.Y.Z` 只在 `master` 上创建。
+- **所有 PR 一律使用 merge commit 合并**（含 promotion PR）；禁止 squash/rebase 合并，避免丢失共同祖先导致后续 promotion 冲突。
 - 详细规则、必需检查与管理员 bypass 约定见 [docs/ci.md](docs/ci.md) 与 [GOVERNANCE.md](GOVERNANCE.md)。
 
 ## 提交规范摘要

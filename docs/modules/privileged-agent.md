@@ -1,5 +1,7 @@
 # 特权 Agent 模块（rspanel-agent / rspanel-agent-client）
 
+> 实现状态（v0.1.0 未发布）：已实现 UDS 服务、SO_PEERCRED 校验、JSON-RPC 能力分发、操作记录、指标采样历史与终端流式帧桥接；pkg 安装/移除与 plugin 宿主未启用，多机出站 mTLS 网关待 M7。
+
 ## 1. 职责与边界
 
 - **rspanel-agent（root）**：本地模式通过 Unix Domain Socket、远程模式（M7+）通过主动出站 mTLS WSS 连接 Agent Gateway 提供受控能力服务；组合系统领域模块（host/fs/terminal/pkg/sites/database/container/security）执行宿主读写；采集并推送指标/事件；确保每个操作有参数校验、路径/目标约束、操作围栏（`operation_id`/`fencing_token`）、超时与日志脱敏；维护最小操作日志与 SSH 待确认事务。
@@ -39,13 +41,14 @@
 |------------|--------------|---------------|
 | `rspanel-host` | `host.*` | `/proc`、`/sys`、systemd（`systemctl` / D-Bus 可选）、`nix`/`procfs` |
 | `rspanel-terminal` | `terminal.*` + WS | `portable-pty`/`nix::pty`、`nix::unistd`、tokio |
-| `rspanel-fs` | `files.*` + 文件流 | `cap-std`/`rustix`（`openat2` 可用时使用）、tar/flate2/zstd 等归档库 |
+| `rspanel-fs` | `files.*` + 文件流 | Linux `openat2`（`RESOLVE_IN_ROOT|RESOLVE_NO_MAGICLINKS`，旧内核回退 `O_NOFOLLOW`）+ 父目录 fd 相对操作、tar/flate2/zstd 等归档库 |
 | `rspanel-pkg` | `pkg.*`（供其他模块内部复用） | apt/dpkg、dnf/rpm、pacman（命令参数数组 + 非交互环境） |
 | `rspanel-sites` | `sites.*` | 包管理（安装 OpenResty/Nginx）、配置渲染、`nginx -t`、reload、ACME |
 | `rspanel-database` | `databases.*` | 包管理、systemd、MySQL/PostgreSQL/Redis 客户端/初始化命令、TCP 连通性 |
 | `rspanel-container` | `containers.*` | Docker socket（bollard）、`docker compose` CLI、Compose 模板渲染 |
 | `rspanel-security` | `security.*` | ufw/firewalld CLI 或配置文件、sshd 配置片段（持久化确认事务）、fail2ban、基线检查 |
 | 内建运维 | `operations.*` | `operations.status`、`operations.list`（操作日志对账；不暴露业务数据） |
+| 日志中心（N1） | `logs.*` | 固定磁盘面板日志/归档、journald unit 日志、站点固定日志、`docker logs`/`compose logs`；严格路径/unit/容器参数校验与输出上限，见 [logging.md](logging.md) |
 
 - 能力方法表集中注册于 `rspanel-agent/src/capabilities.rs`（或各模块导出 `Capability` 描述），`/health/v1` 汇总返回。新增方法必须：在 `rspanel-proto` 定义参数/结果类型、在模块文档登记、在契约测试添加样例。
 
@@ -72,7 +75,7 @@
 - 崩溃退出由 systemd 重启；启动时清理遗留 PTY 进程/临时文件（仅清理本进程创建且过期的），同时加载 `operations/` 与 `pending/` 恢复状态；不持久化业务业务数据。
 - `/health/v1`/`HELLO` 返回 `protocol`、`protocol_version`（semver）、`agent_version`、`build`、`host_id`、`os`/`arch`、`min_server_version`/`max_server_version`、宿主与 `methods` 能力；Server 按 [multi-host.md](../multi-host.md) §4.2/§10 做兼容矩阵与滚动升级（Agent-only 包、排空、重启、健康检查、失败回滚）。
 - SSH 等待确认事务持久化在 `/var/lib/rspanel/agent/pending/<operation_id>.json`（root 0600：旧/新配置备份、新配置哈希、截止时间、确认 token 哈希、host_id/operation_id）；Agent 重启/崩溃后仍执行自动回滚；确认需一次性 token + 当前配置哈希匹配。
-- 日志：`tracing` 输出到 stderr/journald；包含 request_id/method/耗时/结果，参数日志默认只记录摘要并脱敏。
+- 日志：`tracing` 输出到 stderr/journald；N1 起同时按固定路径写入 `/var/log/rspanel/agent/agent.log`（JSON 行，轮转并 gzip 归档到 `archive/`；见 [logging.md](logging.md)），包含 request_id/method/耗时/结果，参数日志默认只记录摘要并脱敏；原始服务/容器日志不写入 SQL。
 
 ## 9. 安全与验收要点
 
@@ -83,3 +86,5 @@
 - 命令注入测试：文件名/参数包含 `;`、`$()`、换行、`--` 开头等不会被执行/误解析。
 - 能力发现/版本协商/重连/Agent 重启恢复测试。
 - 无通用 shell/exec 方法暴露；新增 RPC 方法评审检查是否引入任意命令/路径写入能力。
+
+> 补充（v0.1.0）：Agent 暴露 `components.status` 与 `components.install`，仅接受白名单组件（`nginx`/`docker`），由 `rspanel-pkg` 映射发行版包并调用包管理器；长耗时安装由 Server 以 Job + 延长超时调用，Agent 记录操作日志。任意包名安装（`pkg.install`）仍禁用。

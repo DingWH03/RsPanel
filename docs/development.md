@@ -2,7 +2,7 @@
 
 本文定义 RsPanel 的开发环境、仓库布局、分支/提交规范、质量门禁与常见开发流程。贡献入口见 [../CONTRIBUTING.md](../CONTRIBUTING.md)，文档驱动流程见 [iteration-workflow.md](iteration-workflow.md)，CI/三分支流水线见 [ci.md](ci.md)，测试策略见 [testing.md](testing.md)。工作区执行 skill 见 [../.opencode/skills/rspanel-workflow/SKILL.md](../.opencode/skills/rspanel-workflow/SKILL.md)（开始任何开发/文档任务前先读）。
 
-> 当前处于文档基线阶段，代码目录尚未创建；文中命令为 M1 起的目标约定，实际脚本落地后更新本文。
+> 本文对应当前 v0.1.0 实现；本地开发与 CI 使用相同的 Rust/Web/文档门禁。
 
 ## 1. 工具链与依赖
 
@@ -39,11 +39,12 @@
 └── LICENSE
 ```
 
-当前为文档基线：`docs/`、治理/CI/config 模板、`scripts/` 校验脚本与工作区 skill 已存在；`crates/`、`web/` 与打包构建脚本自 M1 建立。
+仓库包含全部 Rust crate、React 前端、打包脚本、文档与 CI 工作流；本机完整门禁见 [ci.md](ci.md) §5。
 
 ## 3. 分支与提交
 
 - **分支模型**：`develop`（日常集成，默认开发分支）→ `RC`（发布候选）→ `master`（稳定发布）；功能/修复/文档分支从 `develop` 拉出，经 PR 合并回 `develop`；发布时 promotion PR 同步分支并打 tag（详见 [release-process.md](release-process.md)、[ci.md](ci.md) 与 rulesets 说明）。`RC`/`master`/tag 受保护，管理员例外需记录。
+- **合并策略（强制）**：所有 PR（含功能/修复/文档与 promotion PR）必须使用 **merge commit** 合并（`gh pr merge --merge`），禁止 squash 与 rebase；仓库 `allow_squash_merge=false`、`allow_rebase_merge=false`，rulesets 仅允许 merge commit，且 `master` 不启用线性历史。禁止用 squash/rebase 造成 `RC`/`master` 丢失共同祖先。
 - **分支命名**：`feat/<scope>-<描述>`、`fix/<scope>-<描述>`、`docs/<描述>`、`refactor/...`、`chore/...`。
 - **提交规范**：Conventional Commits，例如 `feat(sites): 支持配置校验失败自动回滚`、`fix(agent): 拒绝越界符号链接`、`docs(adr): 记录 WASM 插件沙箱边界`；一个提交只做一类事，不混入无关格式化；使用 DCO 签署 `git commit -s`（`Signed-off-by`）。
 - **提交前检查**：`git diff --check`、`git status --short`/`git status --ignored --short`（确认本地 `config/*.toml`、`.env*` 未被暂存）；不提交真实凭据、token、私钥、数据库连接串、个人绝对路径、生成物（除约定的 OpenAPI/生成类型外）。
@@ -150,3 +151,7 @@ sudo target/debug/rspanel-ctl setup-token
 - 当前（无 `Cargo.toml`/`web/package.json`/打包脚本）始终运行 docs 链接/锚点检查与版本一致性检查；Rust/Web/打包步骤按存在性自动激活。
 - M1 起质量门禁包含 Rust fmt/clippy/check/test/doc/deny、Web lint/typecheck/test/build 与 OpenAPI 生成漂移；M5 起打包矩阵（x86_64/arm64 deb/rpm/pacman）；release 仅在 `v*` tag（master 上）触发。
 - 目标平台矩阵与测试策略见 [testing.md](testing.md) 与 [release-process.md](release-process.md)。
+
+## 安装包冒烟
+
+`scripts/smoke.sh` 在已安装 `.deb` 并运行 `rspanel-server`/`rspanel-agent` 的主机上执行端到端 API 冒烟（认证初始化、Agent、容器 daemon 配置/网络卷列表与确认参数校验、应用商店本地源同步/目录/安装卸载、自定义 Compose 校验与生命周期、ACME 校验、示例插件安装/启用/RPC/UI 托管/卸载、审计）；CI 仅在发布流水线（`release.yml`）通过 `run_smoke=true` 在 `reusable-build` 打包 job 中自动执行；develop/RC/master 流水线不跑安装冒烟。执行时需为 server 设置 `RSPANEL_APPSTORE_ALLOW_LOCAL=1` 测试环境变量。

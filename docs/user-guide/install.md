@@ -1,6 +1,6 @@
 # Installation, Initial Setup and Uninstall
 
-> Status: v0.1 planning baseline. Package names and commands below describe the intended v0.1 deliverables.
+> **Document status: v0.1.0 released (2026-12-31).** Single-host features described here are available; future multi-host and v0.2+ capabilities are described in [roadmap.md](../roadmap.md) and [multi-host.md](../multi-host.md).
 
 ## 1. Requirements
 
@@ -11,6 +11,8 @@
 - The panel listens on `127.0.0.1:7080` by default. Do not expose this port directly to the internet.
 
 ## 2. Install
+
+> RsPanel uses a dedicated system user/group `rspanel` (no login shell) for the unprivileged `rspanel-server`; `rspanel-agent` runs as root and only talks to the local server over `/run/rspanel/agent.sock` (`0660 root:rspanel`).
 
 Download the package for your distribution and architecture from the release page, verify checksums if provided, then install:
 
@@ -32,6 +34,10 @@ The package installs:
 - the unprivileged system user/group `rspanel`
 - configuration templates under `/etc/rspanel/` (existing configs are never overwritten)
 - state directories under `/var/lib/rspanel/`
+
+## 2.1 Optional dependencies
+
+The package does not force-install Docker or Nginx. They can be installed on demand from **Containers**, **App Store** or **Sites** (the panel uses the distro package manager through the privileged agent, enables the systemd service and validates it). Existing installations and configuration are preserved.
 
 ## 3. Start services and initialize the administrator
 

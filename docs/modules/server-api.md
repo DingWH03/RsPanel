@@ -1,5 +1,7 @@
 # Web 服务与业务编排模块（rspanel-server）
 
+> 实现状态（v0.1.0 未发布）：已实现认证/用户角色、主机/服务/进程、持久化 Job 调度器（队列/并发/取消/启动 reconciling 对账）与 SSE（主题/主机过滤+Last-Event-ID 重放+overflow）、文件、终端桥接、站点、数据库能力、容器/镜像、应用预览、安全概览、审计导出/保留清理、告警 CRUD、插件列表/ticket、设置、日志中心、OpenAPI 与 SPA 内嵌。限流、TOTP、API Token、告警评估发送、WASM 宿主仍待实现。
+
 ## 1. 职责与边界
 
 - 提供 `/api/v1` REST API、OpenAPI 文档、SPA 静态资源（默认内嵌构建产物，可 `--web-root` 覆盖）、SSE `/api/v1/events`、WS `/api/v1/ws/terminal/{id}` 入口。
@@ -95,3 +97,7 @@ crates/rspanel-server/src/
 - Job 状态机/取消/重启恢复/日志截断/并发限流有测试；SSE 断线重连与 `Last-Event-ID` 行为可验证。
 - `/healthz`、`/readyz` 与 Agent 离线降级行为符合 [detailed-design.md](../detailed-design.md) §13。
 - OpenAPI 导出与前端类型生成脚本可运行且 CI 校验无漂移。
+
+> 补充（v0.1.0）：新增 `GET /api/v1/hosts/{host_id}/components`（`host:read`）与 `POST /api/v1/hosts/{host_id}/components/install`（`sites:manage` / `containers:manage`，202 + Job、审计与 SSE `job.finished`）。
+
+> 补充（N1）：新增 `/api/v1/system/ops-info`、`/api/v1/system/upgrade-info`、`/api/v1/system/backup/export`（SQLite 备份导出）；`rspanel-ctl restore-backup` 提供离线恢复；安全入口/HTTPS/绑定域名可写配置仍待完成。

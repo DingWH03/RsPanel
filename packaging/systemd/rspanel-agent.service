@@ -1,0 +1,20 @@
+[Unit]
+Description=RsPanel Privileged Agent
+Documentation=https://github.com/DingWH03/RsPanel
+After=network.target local-fs.target
+ConditionPathExists=/etc/rspanel/agent.toml
+
+[Service]
+Type=simple
+User=root
+Group=root
+ExecStart=/usr/bin/rspanel-agent --config /etc/rspanel/agent.toml
+Restart=on-failure
+RestartSec=2
+LimitNOFILE=65536
+NoNewPrivileges=no
+ProtectHome=no
+ProtectSystem=no
+
+[Install]
+WantedBy=multi-user.target

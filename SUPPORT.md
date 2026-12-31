@@ -11,7 +11,7 @@ RsPanel is a volunteer-maintained open-source project. This page explains where 
 
 ## Project status
 
-RsPanel is currently at the **v0.1.0 documentation baseline**; implementation has not started. Issues about the design documents, architecture questions and documentation corrections are welcome now. The planned v0.1 scope and milestones are in [docs/roadmap.md](docs/roadmap.md).
+RsPanel **v0.1.0** is released. Bug reports, usage questions and feature requests are welcome; check [docs/features.md](docs/features.md), [CHANGELOG.md](CHANGELOG.md) and the [user guide](docs/user-guide/README.md) first. Future plans are tracked in [docs/roadmap.md](docs/roadmap.md).
 
 ## Supported platforms (v0.1 target)
 

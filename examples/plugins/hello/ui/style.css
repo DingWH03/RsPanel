@@ -1,0 +1,10 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { margin: 0; padding: 16px; background: transparent; }
+main { max-width: 720px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+h2 { font-size: 14px; margin: 16px 0 8px; }
+.muted { opacity: .7; font-size: 12px; }
+section { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+input, button { padding: 6px 10px; border-radius: 6px; border: 1px solid #888; background: transparent; color: inherit; }
+button { cursor: pointer; }
+pre { margin-top: 16px; padding: 12px; border-radius: 8px; background: rgba(127,127,127,.15); overflow: auto; min-height: 80px; }

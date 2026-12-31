@@ -1,5 +1,7 @@
 # 主机概览与监控模块（host-monitoring）
 
+> 实现状态（v0.1.0 未发布）：已实现 `/proc` 指标快照/短时内存历史、Server 1m/5m rollup 持久化/降采样/保留清理、SSE `host.metrics` 实时快照、进程列表与终止、systemd 服务操作/日志、Job+SSE、仪表盘历史曲线；开销/准确度基准记录待补。
+
 ## 1. 职责与边界
 
 - **Agent（`rspanel-host`）**：采集主机静态信息与运行指标；提供指标快照/范围查询；进程列表与结束进程；systemd 服务列表、状态、日志与启停重启操作。
@@ -50,7 +52,7 @@
 | `POST /api/v1/hosts/{host_id}/processes/{pid}/kill` | `host:manage` | 结束进程（体 `{signal, confirm:true}`；审计） |
 | `GET /api/v1/hosts/{host_id}/services?state=&limit=&cursor=&q=` | `host:read` | systemd 服务列表 |
 | `POST /api/v1/hosts/{host_id}/services/{unit}/action` | `host:manage` | 启停/重载（`{action}`；返回 Job 202；审计；离线返回 `503 host_offline` + `host_id`） |
-| `GET /api/v1/hosts/{host_id}/services/{unit}/logs?lines=` | `host:read` | 服务日志尾部（脱敏/限长） |
+| `GET /api/v1/hosts/{host_id}/services/{unit}/logs?lines=` | `host:read` | 服务日志尾部（脱敏/限长；N1 起由 [logging.md](logging.md) 的日志中心统一提供筛选/跟随） |
 | `GET /api/v1/hosts` | `hosts:read` | 主机列表/摘要（v0.1 仅 `local` 一行；多机返回可见主机及状态） |
 
 > 路径中的 `{host_id}` 在 v0.1 唯一有效值为 `local`；服务层从第一天按 `host_id` 路由到 `AgentRegistry`，禁止写死本机逻辑。主机健康/离线状态通过 `/hosts` 与 `/hosts/{host_id}/health` 查询；`/readyz` 不反映单个主机状态。
@@ -86,3 +88,13 @@
 
 - 磁盘 SMART、网络连接（ss）、GPU、传感器等扩展指标；自定义指标采集插件（通过 host ABI 扩展）。
 - 多节点时 `hosts` 列表与跨主机聚合；告警规则支持按主机维度过滤。
+
+
+## 主机工具箱与受控清理（ISSUE-035）
+
+- 只读摘要：`GET /api/v1/hosts/{host_id}/system/toolbox`（`host:read`）→ Agent `host.toolbox.info`，返回主机名、OS/内核、运行时间、时区、包管理器探测、journald 占用、重启提示与 Docker/journalctl 可用性；`GET /api/v1/hosts/{host_id}/system/updates` 只读检查 apt/dnf/pacman 可用更新（最多返回 100 项/总数）。
+- 受控变更（均要求 `host:manage` + CSRF + `confirm=true` + 审计，目标仅 `local`）：
+  - `POST /api/v1/hosts/{host_id}/system/timezone`：`{timezone}` IANA 语法校验，Agent 校验 `/usr/share/zoneinfo/<tz>` 后优先 `timedatectl set-timezone`，无 systemd 时回退 `/etc/localtime` symlink + `/etc/timezone`。
+  - `POST /api/v1/hosts/{host_id}/system/journal/vacuum`：`{days: 1..=365}` → `journalctl --vacuum-time=<days>d`。
+  - `POST /api/v1/hosts/{host_id}/system/docker/prune`：`kind=containers|images|volumes|networks` → 对应 `docker <kind> prune -f`（不删除被引用卷/非 dangling 镜像；输出截断）。
+- 面板归档/站点日志清理由日志中心现有受控清理接口承担；不提供任意命令执行。

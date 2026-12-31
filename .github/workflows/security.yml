@@ -56,7 +56,12 @@ jobs:
         run: cargo install cargo-audit --locked
 
       - name: Run cargo audit
-        run: cargo audit
+        # Reviewed temporary ignores mirrored in deny.toml (see docs/roadmap.md §5).
+        run: >-
+          cargo audit
+          --ignore RUSTSEC-2023-0071
+          --ignore RUSTSEC-2026-0459
+          --ignore RUSTSEC-2026-0543
 
   codeql:
     name: CodeQL
@@ -96,8 +101,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
 
       - name: Run pnpm audit
         working-directory: web

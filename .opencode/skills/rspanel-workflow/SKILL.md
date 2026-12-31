@@ -26,7 +26,7 @@ description: Use for any task in the RsPanel repository (/home/dwh/code/rspanel)
 - **CHANGELOG 风格**：按主题归纳用户可见变化，每条 1–2 句；面向最终用户；不放内部路径/密钥/逐测试细节；当前版本尚未发布时更新 `CHANGELOG.md` 对应 `0.1.0` 章节。
 - **品牌命名**：对外展示名统一为 **RsPanel**；技术标识符（仓库/目录 `rspanel`、crate `rspanel-*`、二进制 `rspanel-server`/`rspanel-agent`/`rspanel-ctl`、系统用户/路径 `/etc/rspanel` `/var/lib/rspanel` `/run/rspanel` `/opt/rspanel`、Cookie/头 `rspanel_session`/`X-Rspanel-*`、`rspanel.dev` 域名、包名/DB 文件名/环境变量 `RSPANEL_*`/插件包 `.rspanel-plugin` 等）保持既有小写/约定写法。
 - **不手改生成物**：`docs/api/openapi.json`、`web/src/api/generated/**` 等由脚本/CLI 生成（M1 起提供），修改源定义后重新生成并一起提交。
-- **当前状态**：v0.1.0 文档基线（M0），业务代码尚未开始；多机扩展设计、CI 流水线、工作区 skill 与公开仓库已就位。下一步按 `docs/roadmap.md` M1（`ISSUE-001` 起）建立 Cargo workspace、前端工程与基础契约代码。
+- **当前状态**：v0.1.0 已发布（2026-12-31）；Rust workspace、React 前端、打包/CI/发布流水线与跨发行版/架构 Actions E2E 已落地。后续 v0.2/v0.3（多机、计划任务/备份等）见 `docs/roadmap.md`。
 - **工作区环境**：开发机为 Linux arm64（Armbian），Rust 通过 rustup 安装并配置了 TUNA/rsproxy 镜像；`gh` 已登录 `DingWH03`，本机代理端口 7890；网络慢时可使用镜像/代理但不要把个人环境配置写入仓库。
 
 ## 1. 架构与安全不变量（必须遵守）
@@ -109,14 +109,15 @@ pnpm run generate-api -- --check
 
 - 远端预期：`DingWH03/RsPanel`（public），`origin` 指向该仓库；本地默认开发分支 `develop`。
 - 三分支：`develop`（日常集成）→ `RC`（发布候选）→ `master`（稳定发布）。功能/修复/文档 PR 到 `develop`；promotion PR `develop → RC`、`RC → master`；tag `vX.Y.Z` 只在 `master`。分支/标签由 rulesets 保护（见 `docs/ci.md` §2）；管理员可在明确记录的情况下 bypass。
+- **合并策略（强制）**：所有 PR（包括功能/修复/文档与 promotion PR）一律使用 **merge commit** 合并（`gh pr merge --merge`），禁止 squash 与 rebase；仓库已关闭 squash/rebase merge，rulesets 仅允许 merge commit，`master` 不启用 required linear history。不要在文档/PR/发布流程中使用 squash/rebase。
 - 提交：Conventional Commits + DCO (`git commit -s`)；提交前 `git diff --check`、`git status --short`；不提交真实凭据/个人路径/构建产物/本地配置。
-- 版本：`VERSION` 为唯一来源；发布版本与 `Cargo.toml [workspace.package].version`、`web/package.json`、`CHANGELOG.md` 同步；当前未发布 `0.1.0`。`scripts/check-version.sh [tag]` 校验，`scripts/extract-changelog.sh` 生成 release notes；发布前按 `docs/release-process.md` 清单执行。
+- 版本：`VERSION` 为唯一来源；发布版本与 `Cargo.toml [workspace.package].version`、`web/package.json`、`CHANGELOG.md` 同步；当前 `0.1.0` 已发布。`scripts/check-version.sh [tag]` 校验，`scripts/extract-changelog.sh` 生成 release notes；发布前按 `docs/release-process.md` 清单执行。
 - 发布：仅用户明确指令时创建 tag/发布；release workflow 产物为 draft，GPG 签名为可选 secret；未配置时在发布说明/步骤摘要中如实标注。
 - 文档/脚本改动同样走 CI（链接检查、版本检查）；GitHub Actions 固定 SHA，权限最小化；新增 secret 只通过仓库 secrets。
 
 ## 6. 当前状态与下一步（续作先读）
 
-- 版本：`VERSION=0.1.0`（未发布，文档基线）。已创建公开仓库、三分支、rulesets、CI 流水线与工作区 skill；代码目录（`crates/`、`web/`、`packaging/` 实现）尚未创建（`packaging/README.md` 与 `config/*.example` 已建）。
-- 文档：架构/详细设计/模块/协议/数据模型/安全/多机扩展（`multi-host.md` + ADR-0013）/路线图/用户手册齐全；评审修复已并入（host_id 全链路、Agent Gateway 出站 mTLS、Job fencing/reconciling、SSH 回滚持久化、插件 UI/能力范围、治理文件、CI 文档等）。
-- 活跃计划唯一入口：`docs/roadmap.md`（M1 `ISSUE-001` 起；多机扩展任务在后续里程碑表中）；已实现功能：`docs/features.md`（当前为空）。
-- 下一步建议：等待/完成文档评审确认后进入 M1：初始化 Cargo workspace（按 architecture §3 crate 列表）、`rspanel-core`/`rspanel-proto` 契约、三后端存储迁移、Server/Agent UDS 骨架、Auth/RBAC/setup、审计与 Job 调度器、React 前端壳与 OpenAPI 生成，并让 CI 的 Rust/Web 步骤实际激活。
+- 版本：`VERSION=0.1.0`（已发布，2026-12-31）；三分支 `develop`/`RC`/`master` 与 release tag `v0.1.0`；release 流水线含 deb/rpm/pacman x86_64/aarch64 构建与 Debian/Ubuntu/Fedora/Arch systemd 容器 E2E。
+- 已实现：单机主机监控、终端/文件、站点/证书/ACME、数据库、容器/Compose/应用商店、安全中心、用户/RBAC/TOTP/API Token、日志/审计/告警、Job/SSE/幂等/fencing、WASM 插件、系统工具箱与三格式安装包；详细清单见 `docs/features.md`，性能与发布记录见 `docs/archive/`。
+- 活跃计划唯一入口：`docs/roadmap.md`（v0.2/v0.3：多机 Agent Gateway、计划任务/备份、运行环境、扩展通知渠道等）；未覆盖/限制见 `docs/roadmap.md` 与用户手册。
+- 下一步：按用户优先级推进 v0.2 多机基础与计划任务/备份；发布修复遵循 `v0.1.x` patch 版本与 Actions 验证。

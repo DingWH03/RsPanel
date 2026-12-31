@@ -54,7 +54,7 @@ flowchart LR
 - 检查文档相对链接/锚点有效（`python3 scripts/check-docs-links.py`）、版本/CHANGELOG 一致（`./scripts/check-version.sh`）；中英用户手册同步 checklist：链接、结构、默认值、权限、命令、限制说明。
 
 ### 步骤 7：提交与汇报
-- 提交粒度按主题拆分（Conventional Commits + DCO `-s`：`docs:`、`feat:`、`fix:`、`test:`、`chore:` 等）；文档与对应实现同 PR/同组提交。
+- 提交粒度按主题拆分（Conventional Commits + DCO `-s`：`docs:`、`feat:`、`fix:`、`test:`、`chore:` 等）；文档与对应实现同 PR/同组提交；所有 PR 合并统一使用 merge commit（禁止 squash/rebase）。
 - 仅当用户明确要求时执行 `git push`、创建/合并 PR、打 tag、创建 Release；默认本地提交或不提交，保持用户要求的状态。
 - 汇报内容：结论/根因、关键改动与文件、验证命令与结果、未完成/待决策项、未验证平台、commit/分支状态；不夸大验证范围。
 

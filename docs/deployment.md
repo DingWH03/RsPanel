@@ -33,7 +33,14 @@ flowchart LR
 | `/etc/rspanel/gateway/`（M7+） | root:root 0700 | Gateway 服务端证书/私钥 `tls.crt\|key` 与内部 CA `ca.crt\|key`（CA key 0600 root） |
 | `/etc/rspanel/certs/<id>/` | root:root 0700 | 托管 TLS 证书与私钥（`fullchain.pem`、`privkey.pem` 0600） |
 | `/opt/rspanel/stacks/<stack_id>/` | root:root 0750 | Compose 应用 stack 工作目录 |
-| 日志 | journald | 两个服务默认输出到 stderr → journald |
+| `/var/www/rspanel-acme/` | root:root 0755 | ACME HTTP-01 挑战文件 web root（仅挑战期间含文件） |
+| `/var/lib/rspanel/agent/acme/` | root:root 0700 | ACME 账户密钥 `account.key`（0600 root） |
+| `/var/log/rspanel/server/` | rspanel:rspanel 0750 | `server.log`（0640，JSON 行）与 `archive/server-*.log.gz`；进程内轮转/gzip 归档（默认 20 MiB/每日，保留 30 天/512 MiB） |
+| `/var/log/rspanel/agent/` | root:rspanel 0750 | `agent.log`（root 0640）与 `archive/agent-*.log.gz` |
+| `/var/log/rspanel/ctl/` | root:rspanel 0750 | `ctl.log`（root 0640）与 `archive/ctl-*.log.gz`；CLI 管理操作同时写审计与 `access_events`/日志 |
+| `/var/log/nginx/rspanel-<site>-*.log` | Nginx 默认属主 | 受管站点固定访问/错误日志；`/etc/logrotate.d/rspanel-nginx` 每日轮转、gzip、保留 14 份 |
+| `/var/lib/docker/containers/*/*-json.log` | root:root（Docker） | 容器日志由 Docker `json-file` 管理；默认 `10m × 3`（`components.install` 首次安装 Docker 时写入，已有 `daemon.json` 保留） |
+| 服务/系统日志 | journald | 两个服务默认输出到 stderr → journald；查询经 Agent `journalctl`，面板不复制原始日志入 SQL；详见 [modules/logging.md](modules/logging.md) |
 
 - 系统用户/组 `rspanel` 由安装包创建（sysusers），不可登录、无 sudo、不属于 docker 组。
 - `/run/rspanel` 由 packaging 的 tmpfiles.d（`/usr/lib/tmpfiles.d/rspanel.conf`）创建：`d /run/rspanel 0750 root rspanel -`、`d /var/lib/rspanel/server 0750 rspanel rspanel -`、`d /var/lib/rspanel/agent 0750 root root -`；不要依赖 systemd `RuntimeDirectory` 默认创建 `root:root`。

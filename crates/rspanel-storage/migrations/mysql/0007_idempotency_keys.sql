@@ -1,0 +1,2 @@
+CREATE TABLE IF NOT EXISTS idempotency_keys (user_id VARCHAR(64) NOT NULL, host_id VARCHAR(64) NOT NULL DEFAULT '', scope VARCHAR(255) NOT NULL, idem_key VARCHAR(128) NOT NULL, request_hash VARCHAR(80) NOT NULL, status_code BIGINT, response_body TEXT, content_type VARCHAR(128), location VARCHAR(512), created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL, PRIMARY KEY (user_id, host_id, scope, idem_key));
+CREATE INDEX IF NOT EXISTS idx_idempotency_expires ON idempotency_keys(expires_at);

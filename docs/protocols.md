@@ -160,12 +160,12 @@
 
 | 命名空间 | 方法示例 | 模块 |
 |----------|----------|------|
-| `host` | `host.info`、`host.metrics.snapshot`、`host.metrics.range`、`host.process.list/kill`、`host.service.list/action/logs` | [host-monitoring](modules/host-monitoring.md) |
+| `host` | `host.info`、`host.metrics.snapshot`、`host.metrics.range`、`host.process.list/kill`、`host.service.list/action/logs`、`host.toolbox.info`、`host.timezone.set`、`host.journal.vacuum`、`host.docker.prune`、`host.updates.check` | [host-monitoring](modules/host-monitoring.md) |
 | `pkg` | `pkg.info`、`pkg.install`、`pkg.remove`、`pkg.list_installed` | 站点/数据库/安全模块复用 |
 | `terminal` | `terminal.open`、`terminal.close`（数据走 WS） | [terminal-files](modules/terminal-files.md) |
 | `files` | `files.stat/list/read/write/mkdir/rename/remove/copy/chmod/chown/archive/extract`（内容流 `/files/v1/content`） | [terminal-files](modules/terminal-files.md) |
 | `sites` | `sites.list_servers/install_server/server_action/apply/remove/status/logs/cert_upload/cert_issue/cert_list` | [sites-proxy](modules/sites-proxy.md) |
-| `databases` | `databases.capabilities/install/instances/apply/instance_action/create_database/create_user/grant/delete_database/delete_user/test_connection/change_password` | [databases](modules/databases.md) |
+| `databases` | `databases.capabilities/test_connection/test_auth/install/instance_action/list_databases/create_database/drop_database/list_users/create_user/drop_user/grant/change_password` | [databases](modules/databases.md) |
 | `containers` | `containers.capabilities/status/install_engine/list/action/logs/stats/exec_open/images.*/networks.*/volumes.*/stacks.*` | [containers-apps](modules/containers-apps.md) |
 | `security` | `security.firewall.*`、`security.ssh.*`、`security.fail2ban.*`、`security.baseline.check` | [security-firewall](modules/security-firewall.md) |
 | `operations` | `operations.status`、`operations.list`（重连对账/围栏查询） | [privileged-agent](modules/privileged-agent.md) |
@@ -183,23 +183,23 @@
 
 ## 5. 插件 Host ABI 与 UI 桥（v1）
 
-插件是 WASM Component Model 组件；WIT 定义位于 `crates/rspanel-plugin/wit/`（M5 创建，当前为契约）。
+插件是 WASM Component Model 组件（`plugin.wasm`，wasm32-wasip2/组件模型魔数校验）；WIT 定义位于 `crates/rspanel-plugin/wit/rspanel-plugin.wit`（package `rspanel:plugin@1.0.0`，world `plugin`），由 `wasmtime 52` 宿主加载。插件 UI 与包格式见 [modules/plugin-system.md](modules/plugin-system.md)。
 
 **导出（插件实现）**
 
-- `init(config) -> result<(), error>`
-- `handle(request { method, payload_json, host_id? }) -> result<response { status, payload_json }, error>`
-- `on-event(event)`（可选，需事件订阅权限，默认不订阅）
+- `init(config-json: string) -> result<_, string>`：启用/加载时调用一次；host 传入 JSON `{plugin_id, version, permissions}`。
+- `handle(request { method, payload-json, host-id? }) -> result<response { status, payload-json }, string>`：RPC 调用；`host-id` 为可选目标主机（v0.1 仅 `local`）；响应 `status: u16` + `payload-json`，单次 ≤256KiB。
+- `on-event(event)`（可选，需事件订阅权限，默认不订阅）——v0.1 MVP 尚未导出，后续扩展。
 
 **导入（宿主实现，按 manifest 权限逐项授权）**
 
 | WIT 接口 | 权限字符串 | 说明 |
 |----------|------------|------|
-| `rspanel:plugin/kv@1.0.0` | `kv` | 插件命名空间 KV（配额/键长限制） |
-| `rspanel:plugin/log@1.0.0` | `log`（默认允许） | 结构化日志（脱敏/限速） |
-| `rspanel:plugin/http@1.0.0` | `http:<origin>` 或 `http:*`（高风险显式确认） | 出站 HTTP（HTTPS、origin 匹配、禁元数据/环回默认、超时/响应上限、不自动重定向） |
-| `rspanel:plugin/notify@1.0.0` | `notify` | 面板通知/已配置通知通道（受速率限制，不能读取凭据） |
-| `rspanel:plugin/capability@1.0.0` | `capability:<capability-id>@<scope>` | 经 server 代理调用白名单只读 Agent 能力；`scope` 为 `all` / `host:<host_id>` / `group:<host_group_id>` |
+| `rspanel:plugin/kv@1.0.0` (`kv`) | `kv` | `get/set/delete/list-prefix`；键 ≤255B、值 ≤64KiB、总配额 1MiB/10k 键 |
+| `rspanel:plugin/log@1.0.0` (`log`) | `log`（默认允许） | `info/warn/error` 结构化日志（去控制字符、截断 2KiB） |
+| `rspanel:plugin/http@1.0.0` (`http`) | `http:<https-origin>` 或 `http:*`（高风险显式确认） | `request(http-request) -> http-response`；仅 HTTPS、origin 匹配、SSRF/私网/环回/元数据拒绝+IP 固定、5s、请求≤256KiB/响应≤512KiB、无自动重定向、危险头拒绝（含 `Authorization`） |
+| `rspanel:plugin/notify@1.0.0` (`notify`) | `notify` | `send(title, message, host-id?)` → SSE `plugins/plugin.notification`，单次上下文速率上限 20，不能读取通道凭据 |
+| `rspanel:plugin/capability@1.0.0` (`capability`) | `capability:<capability-id>@<all|host:ID|group:ID>` | `call(capability-id, method, params-json, host-id?) -> string`；经 server 代理只读 Agent 能力，校验插件范围 + 调用用户权限交集并审计 |
 
 **规范能力 ID（只读低风险白名单，v0.1/M7）**
 
@@ -208,15 +208,15 @@
 | `host.metrics.read` | `host.metrics.snapshot` / `host.metrics.range` | 读取指定主机指标 |
 | `containers.read` | `containers.status` / `containers.list` / `containers.stats` | 读取容器状态/摘要 |
 | `sites.read` | `sites.list_servers` / `sites.status` | 读取站点/服务器状态 |
-| `databases.read` | `databases.capabilities` / `databases.instances` | 读取数据库实例能力/状态 |
+| `databases.read` | `databases.capabilities` / `databases.test_auth` / `databases.list_databases` / `databases.list_users` | 读取数据库能力/认证/库与用户列表 |
 
 > 不向插件开放终端、文件读写、包管理、主机服务变更等高风险能力；后续扩展需新 ADR。统一能力 ID 映射由 `CapabilityCatalog` 维护；禁止使用 `host.metrics:read`、`containers.list.read`、`container.read` 等非规范写法。
 
-**资源限制**：禁用 WASI 文件系统/环境/网络；fuel/epoch 超时（默认 5s，可下调）、内存上限（默认 64 MiB）、响应/KV 配额、并发/队列上限；trap/超限返回 `plugin_error`/`plugin_resource_limit`，可自动禁用并告警。
+**资源限制（已实现）**：WASI 仅提供最小默认拒绝上下文（无 preopen 文件系统、无环境变量/参数、stdio 关闭、socket 地址与 DNS 默认全部拒绝）；wasmtime `consume_fuel` + `epoch_interruption`（默认 5s、manifest 可下调，10ms tick）、StoreLimits 内存/实例/表/内存数上限（默认 64 MiB、manifest 可下调）；trap/超限返回 `plugin_error`/`plugin_resource_limit`，自动卸载并置 `error`（`plugins.disable` 审计 + SSE）；同一插件 Store Mutex 串行化。
 
 **插件 UI 托管与桥（唯一方案）**
 
-- 静态资源唯一路径：`GET /plugin-ui/<plugin_id>/<version>/<path>`，**不依赖会话 Cookie**（无需 Cookie 即可加载静态文件）；访问需短时 `ui_ticket`（查询参数），由 `POST /api/v1/plugins/{id}/ui-ticket` 在当前用户已认证且有插件读取权限、插件启用时签发（HMAC 绑定 user+plugin+version+过期时间，默认 5 分钟）；响应设严格 CSP、`Cache-Control: no-store`（HTML），静态资源按内容哈希缓存。未来可迁移到独立子域。
+- 静态资源唯一路径：`GET /plugin-ui/<plugin_id>/<version>/<path>?ticket=...`，**不依赖会话 Cookie**；访问需短时 `ui_ticket`，由 `POST /api/v1/plugins/{id}/ui-ticket` 在用户已认证、有 `plugins:read`、插件启用时签发（HMAC 绑定 user+plugin+version+host_id+过期，默认 5 分钟）；访问时再校验 ticket、用户 active/权限、插件启用/版本；仅允许 `ui/**`/`assets/**`；严格 CSP、HTML `Cache-Control: no-store`、静态资源 ETag 内容哈希+304。安全入口启用时路径为 `<basePath>/plugin-ui/...`。
 - 前端在内容区以 iframe 加载：`sandbox="allow-scripts"`（**不授予** `allow-same-origin`、`allow-top-navigation`、`allow-forms` 默认），iframe 为 opaque origin。
 - `postMessage` 桥：消息 `{source:"rspanel-plugin", pluginId, requestId, kind:"rpc"|"event"|"ready", host_id?, method?, payload?}`；父页面校验 `event.source === iframe.contentWindow`（不依赖 opaque origin 的 `event.origin`，其值为 `"null"`）、`pluginId` 匹配、`requestId` 唯一/未重用、消息大小；所有 RPC 仍经 server 按用户权限 ∩ 插件权限（含 `host_id` 范围）校验；不向 iframe 暴露 Cookie/父页面 DOM/本地存储。
 - 插件 RPC `POST /api/v1/plugins/{id}/rpc` 请求可含 `host_id`；能力类方法必须显式带目标 `host_id`（纯控制面方法可省略）；server 校验插件授权范围与用户主机权限交集。
