@@ -54,7 +54,7 @@ description: Use for any task in the RsPanel repository (/home/dwh/code/rspanel)
 
 ## 3. 验证门禁与本地命令
 
-当前文档基线（无 Cargo.toml/web 代码）至少运行：
+发布/变更前完整门禁（当前仓库已包含 Rust/Web/打包）：
 
 ```bash
 python3 scripts/check-docs-links.py
@@ -67,7 +67,7 @@ for f in sorted(glob.glob('.github/**/*.yml', recursive=True)):
 PY
 ```
 
-M1+ 后（CI 见 `docs/ci.md`）：
+Rust/Web（CI 见 `docs/ci.md`）：
 
 ```bash
 cargo fmt --all -- --check
