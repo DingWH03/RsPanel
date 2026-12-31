@@ -17,7 +17,7 @@
 | M3 容器与应用商店 | Docker 管理、Compose stack、应用模板与目录、内置模板、前端页面 | review（容器/镜像/网络/卷/exec/daemon 配置与 registry 凭据、Compose/Stack 与应用商店安装升级卸载均已实现并通过 UT/IT；剩余真实 Docker 宿主端到端验收与私有源凭据/自动同步） |
 | M4 网站/数据库/安全 | Nginx/OpenResty 站点与 ACME、数据库引擎管理、防火墙/SSH 加固/fail2ban/基线、前端页面 | in-progress（站点 apply、引擎探测/连通性测试、防火墙/SSH/fail2ban/基线安全变更已实现；ACME、数据库纳管待完成） |
 | M5 告警/插件/打包 | 告警规则与 SMTP/Webhook、审计导出/保留、WASM 插件宿主 MVP、deb/rpm/pacman 与 systemd 打包、release 草稿流程 | review（告警评估/通知与前端、审计导出/API/清理、WASM 插件宿主 MVP 与示例插件/CLI/前端 iframe 桥、三格式打包脚本与 systemd 已实现并通过 UT/IT；剩余 rpm/pacman 运行时实测与真实发行版 E2E） |
-| N1 当前迭代（v0.1 功能补齐一） | Job 调度器收尾、审计导出、面板设置与运维、系统工具箱 | review（ISSUE-033/019/034 已实现；ISSUE-007 剩余并发策略/幂等键/fencing 边界与前端 Job SSE Hook；ISSUE-035 系统工具箱已实现待验收） |
+| N1 当前迭代（v0.1 功能补齐一） | Job 调度器收尾、审计导出、面板设置与运维、系统工具箱 | review（ISSUE-033/019/034 已实现；ISSUE-007 剩余并发策略/幂等键/fencing 边界；ISSUE-035 系统工具箱已实现待验收） |
 | N2 安全与可观测性增强 | 认证安全收尾、日志/连接监视增强、指标历史、告警评估通知、防火墙/SSH/fail2ban | review（N2-1 认证安全、N2-2 日志/连接监视增强、N2-3 指标历史、N2-4 告警评估通知、N2-5 防火墙/SSH/fail2ban 均已实现待验收；Compose Stack 日志随 N3-4 补齐） |
 | N3 业务模块完整化 | 终端/文件收尾、站点与 ACME 证书、数据库纳管、容器资源与 Compose/应用商店 | review（站点/ACME、数据库、容器完整化、Compose/应用商店均已实现待验收；剩余真实环境 E2E 归入 ISSUE-024） |
 | N4 插件、发布与硬化 | WASM 插件宿主、跨发行版/架构打包矩阵、发布工具链、安全审查/E2E/性能/发布 | in-progress（ISSUE-020 WASM 插件宿主 MVP 已实现待验收；其余打包矩阵/发布工具链/安全审查/E2E） |
@@ -81,7 +81,7 @@
 | ISSUE-004 | Server↔Agent UDS 通信与能力框架 | P1 | review | server/agent | UDS 权限与 SO_PEERCRED 校验；JSON-RPC/SSE/文件流/WS 通道骨架；健康检查与能力发现；错误映射；契约测试 |
 | ISSUE-005 | 初始化、认证、会话、TOTP、RBAC、API Token | P1 | review | users-rbac | 已完成 setup token/登录登出/CSRF/会话/限速锁定/RBAC/API Token/Bearer/密码/资料/会话管理/TOTP+恢复码；UT+IT 通过 |
 | ISSUE-006 | 前端壳、OpenAPI 生成与认证页面 | P1 | review | frontend/server | 路由/布局/主题/i18n；生成类型客户端；setup/login/个人设置/用户角色页面；SSE/Job hooks 基础；门禁通过 |
-| ISSUE-007 | 审计服务与通用 Job 调度器 | P1 | in-progress | server/audit | 已实现持久 Job 队列/调度器/取消 API/启动恢复 reconciling 对账/Job 日志/SSE 主题过滤+Last-Event-ID 重放+overflow；剩余每类任务并发策略、Idempotency-Key、Agent fencing 强校验与边界测试、前端 Job SSE Hook |
+| ISSUE-007 | 审计服务与通用 Job 调度器 | P1 | in-progress | server/audit | 已实现持久 Job 队列/调度器/取消 API/启动恢复 reconciling 对账/Job 日志/SSE 主题过滤+Last-Event-ID 重放+overflow/前端 Job SSE 实时刷新与日志追加；剩余每类任务并发策略、Idempotency-Key、Agent fencing 强校验与边界测试 |
 
 ### M2 主机、终端与文件
 

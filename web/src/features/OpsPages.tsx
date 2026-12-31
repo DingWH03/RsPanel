@@ -14,14 +14,45 @@ export function JobsPage() {
   const [selected, setSelected] = useState<Job | null>(null);
   const [logs, setLogs] = useState<JobLog[]>([]);
   const [error, setError] = useState<unknown>(null);
+  const selectedIdRef = useRef<string | null>(null);
+  useEffect(() => { selectedIdRef.current = selected?.id ?? null; }, [selected?.id]);
 
   const load = useCallback(async () => {
     try { setJobs((await api<{ items: Job[] }>('/jobs')).items); setError(null); } catch (err) { setError(err); }
   }, []);
   useEffect(() => {
     void load();
-    const timer = window.setInterval(() => void load(), 5000);
-    return () => window.clearInterval(timer);
+    const timer = window.setInterval(() => void load(), 15000);
+    const es = new EventSource(apiUrl('/events?topics=job'));
+    es.onmessage = (ev) => {
+      try {
+        const env = JSON.parse(ev.data) as { topic?: string; type?: string; ts?: number; payload?: Record<string, unknown> };
+        if (env.topic !== 'job') return;
+        const p = env.payload || {};
+        void load();
+        const jobId = typeof p.job_id === 'string' ? p.job_id : '';
+        if (env.type === 'job.log' && jobId && jobId === selectedIdRef.current && typeof p.line === 'string') {
+          setLogs((prev) => [
+            ...prev,
+            { seq: Number(p.seq ?? prev.length + 1), ts: Number(env.ts ?? Date.now()), stream: String(p.stream ?? 'system'), line: String(p.line) },
+          ].slice(-2000));
+        }
+        if (jobId && jobId === selectedIdRef.current && ['job.progress', 'job.finished'].includes(env.type || '')) {
+          setSelected((prev) => prev && prev.id === jobId ? {
+            ...prev,
+            status: typeof p.status === 'string' ? p.status : prev.status,
+            progress: typeof p.progress === 'number' ? p.progress : prev.progress,
+            message: typeof p.message === 'string' ? p.message : prev.message,
+          } : prev);
+        }
+      } catch {
+        // ignore malformed SSE payload
+      }
+    };
+    return () => {
+      window.clearInterval(timer);
+      es.close();
+    };
   }, [load]);
 
   async function open(job: Job) {
