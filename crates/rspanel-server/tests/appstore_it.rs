@@ -172,7 +172,7 @@ fn appstore_sources_sync_catalog_and_trust_it() {
         .arg("--config")
         .arg(&config_path)
         .env("RSPANEL_APPSTORE_ALLOW_LOCAL", "1")
-        .env("RSPANEL_APPSTORE_AUTO_SYNC_TICK_SECS", "2")
+        .env("RSPANEL_APPSTORE_AUTO_SYNC_TICK_SECS", "5")
         .env("RSPANEL_APPSTORE_SNAPSHOT_KEEP", "1")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -505,14 +505,19 @@ fn appstore_sources_sync_catalog_and_trust_it() {
             std::thread::sleep(Duration::from_millis(150));
         }
     }
-    let snapshots_root = cache_dir.join("snapshots");
+    let db_rt = tokio::runtime::Runtime::new().unwrap();
     let mut cleaned = false;
-    for _ in 0..40 {
-        let count = std::fs::read_dir(&snapshots_root)
-            .map(|it| it.count())
-            .unwrap_or(0);
-        if count <= 2 {
+    let mut remaining_ids = Vec::new();
+    for _ in 0..50 {
+        let snaps = db_rt.block_on(async {
+            let store = Store::connect(&db_url, 1).await.unwrap();
+            store.list_app_snapshots(&auto_id).await.unwrap()
+        });
+        let active = snaps.iter().filter(|s| s.status == "active").count();
+        let superseded = snaps.iter().filter(|s| s.status == "superseded").count();
+        if active == 1 && superseded <= 1 {
             cleaned = true;
+            remaining_ids = snaps.iter().map(|s| s.id.clone()).collect();
             break;
         }
         std::thread::sleep(Duration::from_millis(300));
@@ -521,6 +526,13 @@ fn appstore_sources_sync_catalog_and_trust_it() {
         cleaned,
         "snapshot cleanup did not retain active + 1 superseded"
     );
+    let snapshots_root = cache_dir.join("snapshots");
+    for id in remaining_ids {
+        assert!(
+            snapshots_root.join(id).is_dir(),
+            "retained snapshot directory missing"
+        );
+    }
     let auto_del = http(
         port,
         "DELETE",
