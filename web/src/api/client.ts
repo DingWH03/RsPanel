@@ -69,13 +69,15 @@ async function toProblem(resp: Response): Promise<ApiError> {
   return new ApiError(problem, resp.status);
 }
 
+const CSRF_EXEMPT_PATHS = new Set(['/auth/login', '/auth/setup']);
+
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const method = (init.method || 'GET').toUpperCase();
   const headers = new Headers(init.headers);
   if (init.body && !(init.body instanceof FormData) && !(init.body instanceof Blob) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && !CSRF_EXEMPT_PATHS.has(path)) {
     if (!csrfToken) await refreshCsrf();
     headers.set('X-Rspanel-CSRF', csrfToken);
   }

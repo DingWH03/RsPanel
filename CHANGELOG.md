@@ -2,6 +2,12 @@
 
 本项目的所有重要变更都记录在此文件。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。条目面向最终用户，过程与测试证据归档在 `docs/archive/` 或 Git 历史中。
 
+## [0.1.1] - 2026-12-31
+
+### Fixed
+
+- 修复首次打开面板登录或初始化页面时，前端在尚无会话 Cookie 时先请求 CSRF 接口导致显示 `unauthorized: missing session cookie`、无法登录/初始化的问题；登录与初始化请求不再预取 CSRF token。
+
 ## [0.1.0] - 2026-12-31
 
 首个公开版本，提供单机（`local`）Linux 服务器运维闭环。
