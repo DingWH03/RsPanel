@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context';
 import { hasPermission } from '../lib/format';
@@ -32,12 +33,13 @@ const groupLabels: Record<string, string> = {
 export function Layout() {
   const { t, me, lang, setLang, theme, toggleTheme, logout } = useApp();
   const navigate = useNavigate();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const items = navItems.filter((i) => !i.perm || hasPermission(me?.permissions ?? [], i.perm));
   const groups = [...new Set(items.map((i) => i.group))];
 
   return (
     <div className="shell">
-      <aside className="sidebar">
+      <aside className={`sidebar${sidebarOpen ? ' open' : ''}`}>
         <div className="brand">
           <span className="brand-mark">R</span>
           <span>{t('app.name')}</span>
@@ -48,7 +50,7 @@ export function Layout() {
             <div className="nav-group" key={g}>
               <div className="nav-group-title">{groupLabels[g] ?? g}</div>
               {items.filter((i) => i.group === g).map((i) => (
-                <NavLink key={i.to} to={i.to} className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>
+                <NavLink key={i.to} to={i.to} onClick={() => setSidebarOpen(false)} className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>
                   {t(i.label)}
                 </NavLink>
               ))}
@@ -56,9 +58,19 @@ export function Layout() {
           ))}
         </nav>
       </aside>
+      {sidebarOpen && <button type="button" className="sidebar-backdrop" aria-label={t('nav.closeMenu')} onClick={() => setSidebarOpen(false)} />}
       <div className="main">
         <header className="topbar">
           <div className="topbar-left">
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost menu-toggle"
+              aria-label={t('nav.menu')}
+              aria-expanded={sidebarOpen}
+              onClick={() => setSidebarOpen((v) => !v)}
+            >
+              ☰
+            </button>
             <span className="host-pill">{t('common.host')}: local</span>
           </div>
           <div className="topbar-right">

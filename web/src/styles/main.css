@@ -69,6 +69,9 @@ label.checkbox { flex-direction: row; align-items: center; }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .topbar { height: 52px; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; background: var(--surface); border-bottom: 1px solid var(--border); }
 .topbar-right { display: flex; align-items: center; gap: 8px; }
+.topbar-left { display: flex; align-items: center; gap: 8px; }
+.menu-toggle { display: none; }
+.sidebar-backdrop { display: none; }
 .host-pill { background: var(--surface-2); padding: 4px 10px; border-radius: 999px; font-size: 12px; }
 .user-link { color: var(--text); font-size: 13px; }
 .content { padding: 18px; display: flex; flex-direction: column; gap: 14px; max-width: 1500px; width: 100%; }
@@ -119,12 +122,24 @@ tr:last-child td { border-bottom: none; }
 .tag-list { display: flex; flex-wrap: wrap; gap: 6px; }
 @media (max-width: 860px) {
   .shell { flex-direction: column; }
-  .sidebar { width: 100%; flex: none; display: flex; flex-wrap: wrap; gap: 4px; padding: 8px; }
-  .brand { width: 100%; padding-bottom: 4px; }
-  .sidebar nav { display: flex; flex-wrap: wrap; gap: 4px; }
-  .nav-group { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; }
-  .nav-group-title { display: none; }
+  .menu-toggle { display: inline-flex; }
+  .sidebar {
+    position: fixed; z-index: 40; top: 0; left: 0; bottom: 0;
+    width: 260px; max-width: 85vw; flex: none;
+    transform: translateX(-105%); transition: transform 0.18s ease;
+    box-shadow: 0 12px 40px rgba(2, 6, 23, 0.45);
+  }
+  .sidebar.open { transform: translateX(0); }
+  .sidebar-backdrop {
+    display: block; position: fixed; inset: 0; z-index: 35; border: 0;
+    background: rgba(2, 6, 23, 0.55); cursor: pointer;
+  }
+  .brand { width: 100%; padding-bottom: 12px; }
+  .sidebar nav { display: block; }
+  .nav-group { display: block; margin-bottom: 12px; }
+  .nav-group-title { display: block; }
   .kv { grid-template-columns: 110px 1fr; }
+  .content { padding: 12px; }
 }
 .tab-bar { display: flex; gap: 8px; flex-wrap: wrap; }
 .upgrade-steps { margin: 8px 0 10px; padding-left: 20px; color: var(--muted); font-size: 13px; line-height: 1.8; }

@@ -4,7 +4,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { api, basePath } from '../api/client';
 import { useApp } from '../app/context';
-import { Card, Empty, ErrorBox, PageHeader, Table } from '../components/ui';
+import { Badge, Card, Empty, ErrorBox, PageHeader, Table } from '../components/ui';
 import { InstallComponentButton } from '../components/InstallComponentButton';
 import { formatTs } from '../lib/format';
 
@@ -952,6 +952,19 @@ function latestSemver(versions: Array<{ version: string; deprecated?: boolean }>
   return best;
 }
 
+function signatureTone(status: string): 'ok' | 'warn' | 'danger' | 'default' {
+  if (status === 'verified') return 'ok';
+  if (status === 'unsigned') return 'warn';
+  if (status === 'invalid') return 'danger';
+  return 'default';
+}
+
+function trustTone(mode: string): 'ok' | 'warn' | 'default' {
+  if (mode === 'pinned_key') return 'ok';
+  if (mode === 'allow_unsigned') return 'warn';
+  return 'default';
+}
+
 export function AppsPage() {
   const { t } = useApp();
   interface Source {
@@ -1323,7 +1336,7 @@ export function AppsPage() {
                 <div className="muted small mono">{s.url}{s.ref ? `#${s.ref}` : ''}</div>
               </td>
               <td>
-                {s.trust_mode}
+                <Badge tone={trustTone(s.trust_mode)}>{s.trust_mode}</Badge>
                 {s.pinned_fingerprint && <div className="muted small mono">{s.pinned_fingerprint.slice(0, 24)}…</div>}
                 {s.pending_fingerprint && (
                   <div>
@@ -1334,7 +1347,7 @@ export function AppsPage() {
               </td>
               <td>
                 {s.enabled ? (s.snapshot ? s.snapshot.status : t('apps.notSynced')) : t('common.inactive')}
-                {s.snapshot && <div className="muted small"><span className="badge">{s.snapshot.signature_status}</span> {s.snapshot.commit.slice(0, 8)}</div>}
+                {s.snapshot && <div className="muted small"><Badge tone={signatureTone(s.snapshot.signature_status)}>{s.snapshot.signature_status}</Badge> {s.snapshot.commit.slice(0, 8)}</div>}
               </td>
               <td>{s.last_sync_at ? formatTs(s.last_sync_at) : '-'}</td>
               <td className="muted small">{s.last_error || '-'}</td>
@@ -1360,7 +1373,7 @@ export function AppsPage() {
             {catalog.map((item) => (
               <div className="tile" key={`${item.source_id}/${item.id}`} onClick={() => void openDetail(item)} style={{ cursor: 'pointer' }}>
                 <div className="tile-head"><strong>{item.name}</strong><span className="badge">{item.categories[0] || 'app'}</span></div>
-                <div className="muted small">{item.source_name} · v{item.latest_version} · <span className="badge">{item.signature_status}</span></div>
+                <div className="muted small">{item.source_name} · v{item.latest_version} · <Badge tone={signatureTone(item.signature_status)}>{item.signature_status}</Badge></div>
                 <p>{item.summary || '-'}</p>
               </div>
             ))}

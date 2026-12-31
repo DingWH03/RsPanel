@@ -23,7 +23,7 @@ export default defineConfig({
           if (id.includes('@xterm')) return 'xterm';
           if (id.includes('react-router')) return 'router';
           if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) return 'react';
-          return 'vendor';
+          return undefined;
         },
       },
     },

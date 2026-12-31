@@ -227,12 +227,12 @@
 | A3 | 应用源同步依赖 `git`/`openssl`/`timeout` 外部命令；HTTPS 远程仅校验 scheme，缺 DNS 后私网/链路本地/元数据 IP 拦截与重定向限制 | 运行环境依赖与 SSRF/供应链风险 | 已处理（2026-12-31）：HTTPS 源解析并拒绝私网/环回/链路本地/元数据地址，`http.curloptResolve` 固定解析地址防 rebinding、`http.followRedirects=false`、`GIT_ALLOW_PROTOCOL` 白名单、拒绝 userinfo、校验 git ref，并加单测；剩余外部 `git`/`openssl` 依赖与纯 Rust 实现评估保留后续 |
 | A4 | 应用源 `auto_sync` 已入库但无定时调度；旧快照/缓存目录无保留清理 | 目录不会自动更新，长期占用磁盘 | ✅ 已处理（2026-12-31）：后台调度器按源 `sync_interval_hours` 创建 `app-store.sync` Job（默认 300s tick，防同源活跃任务重复）；按保留策略清理旧快照 DB/缓存目录（active/awaiting_trust/被 stack 引用 + 最近 N 个 superseded，默认 2；`RSPANEL_APPSTORE_SNAPSHOT_KEEP`）；`auto_sync` 调度/清理与 IT 单测 |
 | A5 | 私有应用源凭据（`auth_secret_id`）预留但未实现，同步会返回未实现错误 | 私有 Git 仓库无法作为应用源 | ✅ 已处理（2026-12-31）：`secrets` 表加密存储用户名/密码（AAD `app_source:<id>:auth`），创建/更新/清除/删除源联动清理；同步时临时 0700 askpass 脚本 + 受限环境注入、禁 credential helper/终端提示、错误脱敏；DTO/审计/日志不泄漏；API/IT 覆盖 |
-| A6 | 服务端 `handlers/modules.rs` 过大（sites/certs、alerts、audit 等混杂） | 维护/评审成本高 | 拆分独立 handler 文件并保持路由兼容 |
+| A6 | 服务端 `handlers/modules.rs` 过大（sites/certs、alerts、audit 等混杂） | 维护/评审成本高 | ✅ 已处理（2026-12-31）：拆分为 `sites.rs`、`alerts.rs`、`audit.rs`、`settings.rs`、`workloads.rs`，删除 `modules.rs`；`rspanel-storage` 同步拆分为 `models.rs` + 17 个 `store_*.rs` 领域实现 + `tests.rs`，公开 API 不变并有存储/服务端测试保护 |
 | A7 | 站点健康检查探测细化尚未完成 | 站点健康检查闭环待补 | ACME HTTP-01 签发/续期/到期告警已落地（✅ 2026-12-30，mock ACME 单测 + 服务端 IT；真实 staging/生产域名验收记录留待 ISSUE-024）；剩余站点健康检查探测细化 |
 | A8 | 迁移/旧数据未做升级兼容验证（新增表以外） | 老版本升级需确认 | 发布前升级/回滚 smoke 与矩阵验证（ISSUE-024） |
 | A9 | 依赖安全告警临时忽略：`rsa` Marvin（sqlx-mysql 传递）、`libsqlite3-sys 0.30.1` 捆绑 SQLite CVE-2026-119375（sqlx-sqlite 版本约束）、`chrono` 不再维护 | CI `cargo deny`/`cargo audit` 阻塞 | 已在 `deny.toml` 与 security workflow 明确记录并临时忽略；跟踪 sqlx 升级以替换 libsqlite3-sys、评估替换 rsa/chrono；本地 SQLite 文件为 root/rspanel 受信路径，降低 CVE 可利用面 |
-| G1 | GUI 偏工程后台风格，应用商店卡片缺图标/截图/风险高亮，窄屏侧栏未抽屉化 | 视觉层次与移动端体验待提升 | 统一按钮/徽标/间距体系、来源/签名风险高亮、移动端 drawer、可访问性检查 |
-| G2 | 前端 bundle 主 chunk >500 KiB 警告 | 首屏性能与缓存粒度一般 | 路由级 lazy load + manualChunks 分包 |
+| G1 | GUI 偏工程后台风格，应用商店卡片缺图标/截图/风险高亮，窄屏侧栏未抽屉化 | 视觉层次与移动端体验待提升 | 进行中（2026-12-31）：移动端侧栏改固定抽屉 + 遮罩/aria 标签；应用商店信任模式与签名状态按 verified/unsigned/invalid 分级徽标高亮；剩余卡片图标/截图、统一确认弹窗/视觉层次与无障碍检查 |
+| G2 | 前端 bundle 主 chunk >500 KiB 警告 | 首屏性能与缓存粒度一般 | ✅ 已处理（2026-12-31）：全部页面路由 React.lazy/Suspense 懒加载 + Vite manualChunks 拆分 react/router/xterm；构建主 chunk 约 54 KiB、xterm 约 292 KiB 独立懒加载，无 >500 KiB 警告（vendor 空 chunk 已移除） |
 
 ### 执行环境事件记录（2026-12-30，已恢复）
 
