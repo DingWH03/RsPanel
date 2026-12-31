@@ -59,6 +59,7 @@ pub struct Store {
 mod models;
 pub use models::*;
 pub(crate) use models::{json_opt, parse_bool_i64};
+pub use store_idempotency::IdempotencyRow;
 
 mod store_access_events;
 mod store_alerts;
@@ -69,6 +70,7 @@ mod store_audit;
 mod store_bootstrap;
 mod store_databases;
 mod store_hosts;
+mod store_idempotency;
 mod store_jobs;
 mod store_metrics;
 mod store_plugins;
@@ -130,7 +132,7 @@ impl Store {
     }
 
     pub async fn migrate(&self) -> Result<()> {
-        let migrations: [(i64, &str); 6] = match self.kind {
+        let migrations: [(i64, &str); 7] = match self.kind {
             DbKind::Sqlite => [
                 (1, include_str!("../migrations/sqlite/0001_init.sql")),
                 (
@@ -143,6 +145,10 @@ impl Store {
                 (
                     6,
                     include_str!("../migrations/sqlite/0006_database_accounts.sql"),
+                ),
+                (
+                    7,
+                    include_str!("../migrations/sqlite/0007_idempotency_keys.sql"),
                 ),
             ],
             DbKind::Postgres => [
@@ -164,6 +170,10 @@ impl Store {
                     6,
                     include_str!("../migrations/postgres/0006_database_accounts.sql"),
                 ),
+                (
+                    7,
+                    include_str!("../migrations/postgres/0007_idempotency_keys.sql"),
+                ),
             ],
             DbKind::MySql => [
                 (1, include_str!("../migrations/mysql/0001_init.sql")),
@@ -177,6 +187,10 @@ impl Store {
                 (
                     6,
                     include_str!("../migrations/mysql/0006_database_accounts.sql"),
+                ),
+                (
+                    7,
+                    include_str!("../migrations/mysql/0007_idempotency_keys.sql"),
                 ),
             ],
         };

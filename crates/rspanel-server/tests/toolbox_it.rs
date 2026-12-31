@@ -315,7 +315,7 @@ fn host_toolbox_validation_permissions_and_audit_it() {
         std::thread::sleep(Duration::from_millis(50));
     }
     let (cookie, csrf) = login(port, "tadmin", "InitPass!234");
-    let auth = [("Cookie", cookie.clone()), ("X-Rspanel-CSRF", csrf)];
+    let auth = [("Cookie", cookie.clone()), ("X-Rspanel-CSRF", csrf.clone())];
     let (vcookie, vcsrf) = login(port, "tviewer", "ViewPass!234");
     let vauth = [("Cookie", vcookie), ("X-Rspanel-CSRF", vcsrf)];
 
@@ -568,9 +568,75 @@ fn host_toolbox_validation_permissions_and_audit_it() {
         port,
         "GET",
         "/api/v1/audit-logs?action=audit.export",
-        &[("Cookie", cookie)],
+        &[("Cookie", cookie.clone())],
         None,
     );
     assert_eq!(after_export.status, 200);
     assert_eq!(json(&after_export)["items"].as_array().unwrap().len(), 2);
+
+    // Idempotency-Key: replay returns first response/body; different payload conflicts.
+    let idem_headers = [
+        ("Cookie", cookie.clone()),
+        ("X-Rspanel-CSRF", csrf.clone()),
+        ("Idempotency-Key", "idem-create-1".to_string()),
+    ];
+    let idem_body = json!({
+        "name": "idem-source",
+        "url": "https://example.com/repo.git",
+        "ref": "main",
+        "trust_mode": "allow_unsigned"
+    })
+    .to_string();
+    let first = http(
+        port,
+        "POST",
+        "/api/v1/app-store/sources",
+        &idem_headers,
+        Some(&idem_body),
+    );
+    assert_eq!(first.status, 201, "idem first: {}", first.body);
+    let first_id = json(&first)["id"].as_str().unwrap().to_string();
+    let replay = http(
+        port,
+        "POST",
+        "/api/v1/app-store/sources",
+        &idem_headers,
+        Some(&idem_body),
+    );
+    assert_eq!(replay.status, 201, "idem replay: {}", replay.body);
+    assert_eq!(json(&replay)["id"], first_id);
+    let conflict = http(
+        port,
+        "POST",
+        "/api/v1/app-store/sources",
+        &idem_headers,
+        Some(
+            &json!({
+                "name": "idem-source-2",
+                "url": "https://example.com/repo2.git",
+                "ref": "main",
+                "trust_mode": "allow_unsigned"
+            })
+            .to_string(),
+        ),
+    );
+    assert_eq!(conflict.status, 409, "idem conflict: {}", conflict.body);
+    assert_eq!(json(&conflict)["code"], "idempotency_conflict");
+    let sources = http(
+        port,
+        "GET",
+        "/api/v1/app-store/sources",
+        &[("Cookie", cookie.clone())],
+        None,
+    );
+    let count = json(&sources)["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| s["name"] == "idem-source")
+        .count();
+    assert_eq!(
+        count, 1,
+        "idempotent replay must not create a second source"
+    );
 }

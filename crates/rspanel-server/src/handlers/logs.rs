@@ -340,6 +340,9 @@ pub async fn run_retention_cleanup(state: &AppState) {
         }
         Err(e) => tracing::warn!(error = %e.detail, "retention cleanup failed"),
     }
+    if let Err(e) = state.store.prune_idempotency_keys().await {
+        tracing::warn!("idempotency key prune failed: {e}");
+    }
     let logging = &state.config.logging;
     let archive_dir = std::path::Path::new(&logging.dir).join("archive");
     if let Err(e) = rspanel_core::logging::prune_archives(

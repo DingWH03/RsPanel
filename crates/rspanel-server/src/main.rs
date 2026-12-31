@@ -6,6 +6,7 @@ mod appstore;
 mod databases;
 mod handlers;
 mod http_util;
+mod idempotency;
 mod jobs;
 mod plugins;
 mod state;
@@ -709,6 +710,10 @@ async fn main() {
             get(handlers::settings_get).patch(handlers::settings_update),
         )
         .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            idempotency::idempotency_middleware,
+        ))
         .layer(middleware::from_fn(security_headers))
         .fallback(static_handler)
         .with_state(state.clone());

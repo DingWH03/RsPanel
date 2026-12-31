@@ -17,7 +17,7 @@
 | M3 容器与应用商店 | Docker 管理、Compose stack、应用模板与目录、内置模板、前端页面 | review（容器/镜像/网络/卷/exec/daemon 配置与 registry 凭据、Compose/Stack 与应用商店安装升级卸载均已实现并通过 UT/IT；剩余真实 Docker 宿主端到端验收与私有源凭据/自动同步） |
 | M4 网站/数据库/安全 | Nginx/OpenResty 站点与 ACME、数据库引擎管理、防火墙/SSH 加固/fail2ban/基线、前端页面 | in-progress（站点 apply、引擎探测/连通性测试、防火墙/SSH/fail2ban/基线安全变更已实现；ACME、数据库纳管待完成） |
 | M5 告警/插件/打包 | 告警规则与 SMTP/Webhook、审计导出/保留、WASM 插件宿主 MVP、deb/rpm/pacman 与 systemd 打包、release 草稿流程 | review（告警评估/通知与前端、审计导出/API/清理、WASM 插件宿主 MVP 与示例插件/CLI/前端 iframe 桥、三格式打包脚本与 systemd 已实现并通过 UT/IT；剩余 rpm/pacman 运行时实测与真实发行版 E2E） |
-| N1 当前迭代（v0.1 功能补齐一） | Job 调度器收尾、审计导出、面板设置与运维、系统工具箱 | review（ISSUE-033/019/034 已实现；ISSUE-007 剩余并发策略/幂等键/fencing 边界；ISSUE-035 系统工具箱已实现待验收） |
+| N1 当前迭代（v0.1 功能补齐一） | Job 调度器收尾、审计导出、面板设置与运维、系统工具箱 | review（ISSUE-033/019/034 已实现；ISSUE-007 剩余并发策略/fencing 边界；ISSUE-035 系统工具箱已实现待验收） |
 | N2 安全与可观测性增强 | 认证安全收尾、日志/连接监视增强、指标历史、告警评估通知、防火墙/SSH/fail2ban | review（N2-1 认证安全、N2-2 日志/连接监视增强、N2-3 指标历史、N2-4 告警评估通知、N2-5 防火墙/SSH/fail2ban 均已实现待验收；Compose Stack 日志随 N3-4 补齐） |
 | N3 业务模块完整化 | 终端/文件收尾、站点与 ACME 证书、数据库纳管、容器资源与 Compose/应用商店 | review（站点/ACME、数据库、容器完整化、Compose/应用商店均已实现待验收；剩余真实环境 E2E 归入 ISSUE-024） |
 | N4 插件、发布与硬化 | WASM 插件宿主、跨发行版/架构打包矩阵、发布工具链、安全审查/E2E/性能/发布 | in-progress（ISSUE-020 WASM 插件宿主 MVP 已实现待验收；其余打包矩阵/发布工具链/安全审查/E2E） |
@@ -45,7 +45,7 @@
 | 审计、日志中心与连接监视 | 审计查询/页面、审计 CSV/NDJSON 导出、SQL 保留清理、固定路径面板 JSON 日志、20MiB/每日轮转+gzip 归档、日志中心（面板/服务/站点/容器/登录与连接）、归档下载/清理、`access_events` 面板/SSH 登录/失败/断开事件、当前 SSH 活跃会话、ctl 日志与审计、SSE 实时跟随、站点日志清理联动、7 天失败统计图 | Compose Stack 日志 → N3-4（ISSUE-013）；审计哈希链/转发/Prometheus → v0.3+；ISSUE-036 进入 review |
 | 告警与通知 | 规则/通道 CRUD+校验、加密通道凭据与测试发送、后台四类规则评估（持续窗口/冷却/恢复/确认静默/手动关闭抑制）、去重指纹含主机、Webhook HMAC/SSRF/DNS 固定/重试、SMTP、投递记录、SSE alerts/security 主题、告警页面（筛选/详情/投递/确认/关闭/SSE 刷新） | 更多通道/静默/维护窗口/分组 → v0.2+；ISSUE-018 进入 review |
 | 插件系统 | manifest/权限/包与 Ed25519 签名校验、wasmtime Component 运行时（fuel/epoch/内存/WASI 默认拒绝）、KV/http/notify/capability host ABI 与缓存/代理/审计、安装/检视/升级/启停/重载/权限/卸载、UI ticket + 严格 CSP 静态托管、前端沙箱 iframe postMessage 桥、`rspanel-ctl plugin` 与示例插件 | 插件 SDK 完整工具链/公共与私有仓库、`on-event` 事件订阅、独立进程宿主、KV HTTP 管理 API → v0.2+；真实发行版 E2E → ISSUE-024 |
-| 任务中心与实时事件 | 持久化 Job 调度器、队列领取/并发限制、取消 API、启动恢复 reconciling+对账、Job 日志/页面、job SSE 事件、SSE 主题/主机过滤+Last-Event-ID 重放+overflow | 每类任务并发策略配置、Idempotency-Key、Agent fencing 强校验/恢复边界测试、Job SSE 前端实时 Hook（当前列表轮询） → ISSUE-007 收尾（N1） |
+| 任务中心与实时事件 | 持久化 Job 调度器、队列领取/并发限制、取消 API、启动恢复 reconciling+对账、Job 日志/页面、job SSE 事件、SSE 主题/主机过滤+Last-Event-ID 重放+overflow | 每类任务并发策略配置、Agent fencing 强校验/恢复边界测试 → ISSUE-007 收尾（N1） |
 | 系统设置与运维 | 站点名/语言/保留策略/安全入口设置、系统信息、组件状态/安装 API/页面、`doctor`/OpenAPI/版本/个人资料、运维信息、面板备份导出/恢复 CLI、升级指引 | 时区/系统信息/磁盘、journald vacuum/Docker prune/更新检查与重启提示已实现 → ISSUE-035（review）；内置 TLS/绑定域名动态修改列为后续增强（当前由 `server.toml` + 反向代理配置） |
 | 打包、安装与升级 | deb/rpm/pacman 脚本、systemd/sysusers/tmpfiles、配置模板、日志目录、本机 Debian arm64 `.deb` 安装/升级与接口验收 | x86_64/arm64 打包矩阵、rpm/pacman 安装/升级/卸载冒烟、Agent-only 包 → ISSUE-021（N4-2）；校验和/签名/发布草稿/诊断 → ISSUE-022（N4-2）；安全审查/E2E 矩阵/性能/文档发布 → ISSUE-023–026（N4-3/4） |
 | 计划任务与备份（v0.2） | 5 段 cron 解析基础库（无用户页面） | Cron 调度器、备份策略/本地/S3/WebDAV、恢复/保留、面板定期备份 → [scheduler-backup.md](modules/scheduler-backup.md) / v0.2；面板最小备份导出由 ISSUE-034 先覆盖 |
@@ -81,7 +81,7 @@
 | ISSUE-004 | Server↔Agent UDS 通信与能力框架 | P1 | review | server/agent | UDS 权限与 SO_PEERCRED 校验；JSON-RPC/SSE/文件流/WS 通道骨架；健康检查与能力发现；错误映射；契约测试 |
 | ISSUE-005 | 初始化、认证、会话、TOTP、RBAC、API Token | P1 | review | users-rbac | 已完成 setup token/登录登出/CSRF/会话/限速锁定/RBAC/API Token/Bearer/密码/资料/会话管理/TOTP+恢复码；UT+IT 通过 |
 | ISSUE-006 | 前端壳、OpenAPI 生成与认证页面 | P1 | review | frontend/server | 路由/布局/主题/i18n；生成类型客户端；setup/login/个人设置/用户角色页面；SSE/Job hooks 基础；门禁通过 |
-| ISSUE-007 | 审计服务与通用 Job 调度器 | P1 | in-progress | server/audit | 已实现持久 Job 队列/调度器/取消 API/启动恢复 reconciling 对账/Job 日志/SSE 主题过滤+Last-Event-ID 重放+overflow/前端 Job SSE 实时刷新与日志追加；剩余每类任务并发策略、Idempotency-Key、Agent fencing 强校验与边界测试 |
+| ISSUE-007 | 审计服务与通用 Job 调度器 | P1 | in-progress | server/audit | 已实现持久 Job 队列/调度器/取消 API/启动恢复 reconciling 对账/Job 日志/SSE 主题过滤+Last-Event-ID 重放+overflow/前端 Job SSE 实时刷新与日志追加/全局 `Idempotency-Key` 中间件（24h 重放、`409 idempotency_conflict`、5xx 不缓存、过期清理、三后端迁移 0007）；剩余每类任务并发策略、Agent fencing 强校验与边界测试 |
 
 ### M2 主机、终端与文件
 

@@ -6,6 +6,7 @@
 
 ### Added
 
+- 全局变更请求幂等（ISSUE-007）：新增 `Idempotency-Key` 中间件与三后端 `idempotency_keys` 迁移（0007）；同一用户 + 方法/路由/查询 + key 在 24h 内重放首次响应（`Idempotency-Replayed: true`，5xx 不缓存），相同 key 不同请求体返回 `409 idempotency_conflict`；过期键由保留清理任务删除；`toolbox_it` 覆盖重放与冲突。
 - Job 页面实时更新：接入 SSE `job` 主题（`EventSource /api/v1/events?topics=job`），任务创建/进度/完成时自动刷新列表、更新选中任务状态并追加 `job.log` 日志，保留 15s 轮询兜底。
 - 站点健康检查（ISSUE-014/A7）：新增 Agent `sites.health_check` 与 `GET /api/v1/sites/{id}/health`（`sites:read`），对站点域名（含 wildcard → www 探测）经本机回环 `--resolve` 探测 HTTP/HTTPS 可达性、状态码、延迟与错误，TLS 探测不校验证书链（证书管理独立）；返回总体 `ok` 与逐域名 probes；前端站点页健康检查按钮与中英文案；新增单元测试与 `sites_it` 断言。
 - 审计导出加固与测试：CSV 导出对以 `= / + / - / @ / Tab / CR` 开头的字段加 `'` 防公式注入，保持引号/换行 CSV 转义；NDJSON 保留原始值；`toolbox_it` 覆盖格式过滤/limit/未认证/非法格式/导出审计记录。

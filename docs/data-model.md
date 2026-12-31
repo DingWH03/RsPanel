@@ -235,7 +235,9 @@ erDiagram
 
 **`app_stack_variables`**（迁移 `0005_app_stacks.sql`）：`stack_id`、`var_key`（逻辑代码中为变量 key）、`value_json` NULL（非敏感归一化值）或 `secret_id` NULL（`secrets` 引用，AAD=`app_stack:<stack_id>:<var_key>`）、`updated_at`；主键 `(stack_id, var_key)`；索引 `idx_app_stack_variables_stack(stack_id)`。删除 stack 时由服务端级联清理变量行与 secret 密文行。
 
-**`schema_migrations`**：`version`（主键）、`applied_at`；每个迁移只执行一次。旧库首次升级时若检测到 `users` 表已存在则自动标记 0001–0004 已应用，再依次执行 0005+（当前至 0006）；新库按版本执行全部迁移（详见迁移入口 `Store::migrate`）。
+**`idempotency_keys`**（迁移 `0007_idempotency_keys.sql`）：`user_id`、`host_id`（默认 `''`）、`scope`（`<METHOD> <path?query>`，过长时规范为 `sha256:<hex>`）、`idem_key`、`request_hash`（方法+作用域+请求体 SHA-256）、`status_code` NULL、`response_body` NULL（base64）、`content_type` NULL、`location` NULL、`created_at`、`expires_at`；主键 `(user_id, host_id, scope, idem_key)`；索引 `expires_at`。24 小时内同键同请求重放首次响应（`Idempotency-Replayed: true`），不同请求体返回 `409 idempotency_conflict`，5xx 不缓存；后台保留清理随 `run_retention_cleanup` 删除过期行。
+
+**`schema_migrations`**：`version`（主键）、`applied_at`；每个迁移只执行一次。旧库首次升级时若检测到 `users` 表已存在则自动标记 0001–0004 已应用，再依次执行 0005+（当前至 0007）；新库按版本执行全部迁移（详见迁移入口 `Store::migrate`）。
 
 **`app_sources`**（ADR-0014 / ISSUE-045）：`id`、`name`、`kind`（`official`/`custom`）、`url`、`git_ref` NULL、`trust_mode`（`pinned_key`/`tofu`/`allow_unsigned`）、`pinned_fingerprint` NULL、`pending_fingerprint` NULL、`auth_secret_id` NULL（私有源 HTTPS 凭据引用）、`enabled`、`auto_sync`、`sync_interval_hours`、`last_sync_at` NULL、`last_commit` NULL、`last_index_sha256` NULL、`last_error` NULL、`created_by` NULL、`created_at`、`updated_at`、`version`。唯一 `uq_app_sources_kind_url_ref(kind, url, git_ref)`。
 
