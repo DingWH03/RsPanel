@@ -112,12 +112,36 @@ pnpm run generate-api -- --check
 - **合并策略（强制）**：所有 PR（包括功能/修复/文档与 promotion PR）一律使用 **merge commit** 合并（`gh pr merge --merge`），禁止 squash 与 rebase；仓库已关闭 squash/rebase merge，rulesets 仅允许 merge commit，`master` 不启用 required linear history。不要在文档/PR/发布流程中使用 squash/rebase。
 - 提交：Conventional Commits + DCO (`git commit -s`)；提交前 `git diff --check`、`git status --short`；不提交真实凭据/个人路径/构建产物/本地配置。
 - 版本：`VERSION` 为唯一来源；发布版本与 `Cargo.toml [workspace.package].version`、`web/package.json`、`CHANGELOG.md` 同步；当前 `0.1.0` 已发布。`scripts/check-version.sh [tag]` 校验，`scripts/extract-changelog.sh` 生成 release notes；发布前按 `docs/release-process.md` 清单执行。
-- 发布：仅用户明确指令时创建 tag/发布；release workflow 产物为 draft，GPG 签名为可选 secret；未配置时在发布说明/步骤摘要中如实标注。
+- 发布：仅用户明确指令时创建 tag/发布；先走 promotion PR（`develop → RC → master`，merge commit），在 `master` 合并提交上打 annotated tag `vX.Y.Z`；release workflow 必须等 `version-check`、quality、双架构打包、release smoke、`distro-e2e` 全部成功后再生成 draft Release；复核产物/notes 后用 `gh release edit vX.Y.Z --draft=false --latest` 发布，并在 `docs/archive/` 记录 tag/commit/run/产物/未覆盖项。GPG 签名为可选 secret；未配置时在发布说明/步骤摘要中如实标注。
+- **禁止在已发布 Release 上移动 tag**；发布前若 Release E2E 失败，可修复→重新 promotion→删除并重建未发布 tag（或提高 patch 版本），每次失败修复都应保留在 commit 与 Actions 历史中。发布后修复只走新 patch 版本。
 - 文档/脚本改动同样走 CI（链接检查、版本检查）；GitHub Actions 固定 SHA，权限最小化；新增 secret 只通过仓库 secrets。
 
 ## 6. 当前状态与下一步（续作先读）
 
-- 版本：`VERSION=0.1.0`（已发布，2026-12-31）；三分支 `develop`/`RC`/`master` 与 release tag `v0.1.0`；release 流水线含 deb/rpm/pacman x86_64/aarch64 构建与 Debian/Ubuntu/Fedora/Arch systemd 容器 E2E。
-- 已实现：单机主机监控、终端/文件、站点/证书/ACME、数据库、容器/Compose/应用商店、安全中心、用户/RBAC/TOTP/API Token、日志/审计/告警、Job/SSE/幂等/fencing、WASM 插件、系统工具箱与三格式安装包；详细清单见 `docs/features.md`，性能与发布记录见 `docs/archive/`。
+- 版本：`VERSION=0.1.0`（已发布，2026-12-31）；release tag `v0.1.0` 指向 `master` 提交 `5117a86`，Release Actions run `52997613658` 全绿，GitHub Release 已发布（latest）；`develop` 之后有发布后归档提交（当前 `90063ae`），后续功能从 `develop` 继续。
+- 已实现：单机主机监控、终端/文件、站点/证书/ACME、数据库、容器/Compose/应用商店、安全中心、用户/RBAC/TOTP/API Token、日志/审计/告警、Job/SSE/幂等/fencing、WASM 插件、系统工具箱与三格式安装包；详细清单见 `docs/features.md`，性能/发布记录见 `docs/archive/2026-12-31-v0.1.0-performance.md` 与 `docs/archive/2026-12-31-v0.1.0-release.md`。
 - 活跃计划唯一入口：`docs/roadmap.md`（v0.2/v0.3：多机 Agent Gateway、计划任务/备份、运行环境、扩展通知渠道等）；未覆盖/限制见 `docs/roadmap.md` 与用户手册。
 - 下一步：按用户优先级推进 v0.2 多机基础与计划任务/备份；发布修复遵循 `v0.1.x` patch 版本与 Actions 验证。
+- 已知发布后跟踪项：CodeQL 仍有非阻塞代码扫描提示（多为测试常量/反序列化告警）；`/api/v1/containers/status` p95 受 Docker CLI 探测影响约 423ms；真实公共 ACME 域名、PostgreSQL/MySQL 后端与大表性能回归待验收。
+
+## 7. 迭代实践（v0.1.0 周期沉淀）
+
+### 7.1 发布与跨发行版验证
+- **最终兼容性以真实发行版容器为准**：不能在 Ubuntu 24.04 runner 上直接构建 Linux 包就发布——arm64 二进制约需 `GLIBC_2.39`，在 Debian 12 会启动失败。Release 打包固定在 `rust:1-bookworm`（Debian 12 glibc 2.36）容器内原生编译 deb/rpm/pacman；前端在 runner 预构建后挂载；`packaging/common.sh` 必须尊重 `CARGO_TARGET_DIR`。构建缓存用独立 `target-bookworm`。
+- **跨发行版 E2E 矩阵**：`release.yml` 的 `distro-e2e` 在系统容器内运行 `scripts/distro-e2e.sh`，覆盖 Debian 12 / Ubuntu 24.04 / Fedora / Arch（x86_64 与 aarch64），每项执行安装 → systemd 服务 active/health → `scripts/smoke.sh` → 重装 → `/readyz` 恢复。Arch aarch64 使用 Arch Linux ARM 官方 rootfs，经 `docker import` 作为本地镜像并跳过 `docker pull`；不能对无 arm64 manifest 的 `archlinux:latest` 做原生 arm64 校验。
+- **systemd 容器调试要点**：`--privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /tmp`；安装包 postinst 后先等待 `/healthz` 再做 drop-in/restart，避免首次迁移中途被杀；E2E 失败必须打印 `systemctl status`、`journalctl -u rspanel-*` 与 `docker logs`，否则只看到容器退出码。
+- **RPM 重装**：`rpm -Uvh --replacepkgs --nosignature --nodigest`（本地 unsigned 包），首装可用 `dnf install`。
+
+### 7.2 启动/迁移可靠性
+- SQLite/PostgreSQL 每个版本的 schema 迁移与 `schema_migrations` 记录必须放在**同一事务**中提交（MySQL DDL 隐式提交只能顺序执行后登记）；任何启动中断/服务重启都不能留下半迁移状态，否则下次启动会出现 `duplicate column` 等不可恢复错误。
+- 本周期实际踩坑：Ubuntu x86_64 E2E 在首次迁移时被立即的 systemd restart 中断，留下迁移 5 半执行状态；修复为事务迁移后通过。E2E 脚本同时增加先等健康再重启的串行化。
+
+### 7.3 质量门禁与文档收口节奏
+- 功能补齐优先于发布；但每个能力完成即跑完整门禁并推送（网络不稳时用 `git -c http.version=HTTP/1.1 push origin develop` 重试）；发布前再跑一次全量 `cargo test --locked --workspace --jobs 1`、workspace clippy、doc、前端 lint/typecheck/test/build、OpenAPI drift、文档链接/版本检查。
+- 性能记录放 `docs/archive/`，必须写明环境（CPU/内存/磁盘/DB）、命令、采样量、实测值、预算对比与**未实测项**；不能把短采样或受并行构建影响的 CPU 数据当作长稳结论。
+- 发布前收口：`CHANGELOG.md` 精简为面向用户主题条目（含已知限制）；`README`/`docs/README`/中英用户手册去掉“未发布/规划基线”状态；`features.md`/`roadmap.md` 更新到已发布；release notes 由 `scripts/extract-changelog.sh` 生成；归档 vX.Y.Z 发布验收记录（tag、commit、Actions run、产物、E2E、未覆盖项）。
+
+### 7.4 工具与网络实践
+- GitHub API/gh 在弱网下比 git fetch 稳定：tag 可在 master 合并后通过 GitHub API 创建 annotated tag 对象（`git/tags` + `git/refs`）；发布前失败重试可删除未发布 tag 重建；GitHub Actions 轮询可能遇到连接重置，使用短循环+重试并优先 `gh run view --json jobs`。
+- 本地/远端 Docker 受网络/权限影响时，不更新或清理宿主现有容器；跨发行版真实 E2E 由 Release Actions 执行。远端主机避雷信息不写入仓库。
+- 失败诊断优先级：先看失败 job 日志（`gh api .../actions/jobs/<id>/logs` 或 `gh run view --job <id> --log`），区分代码缺陷、构建环境兼容性与 CI 编排问题；每轮修复尽量合并相关项，减少 RC/master promotion 循环。
