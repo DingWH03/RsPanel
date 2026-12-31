@@ -272,7 +272,7 @@ volumes:
 | 方法与路径 | 权限 | 说明 |
 |------------|------|------|
 | `GET /api/v1/app-store/sources` | `apps:read` | 列出源：名称/类型/URL/ref/信任模式/固定指纹/启用/最近同步错误/当前快照 commit 与状态；不返回凭据 |
-| `POST /api/v1/app-store/sources` | `apps:manage` | 添加自定义 Git 源（URL/ref/trust_mode/pinned_fingerprint?/auth_secret_id?/auto_sync?）；审计 `app_sources.create` |
+| `POST /api/v1/app-store/sources` | `apps:manage` | 添加自定义 Git 源（URL/ref/trust_mode/pinned_fingerprint?/auth_username?+auth_password?/auto_sync?/sync_interval_hours?）；凭据加密写入 `secrets`，响应只回 `has_auth`；审计 `app_sources.create` |
 | `PATCH /api/v1/app-store/sources/{id}` | `apps:manage` | 修改名称/ref/信任模式/启用/自动同步/凭据引用；修改 URL 或信任降级需清空旧验证状态并重新同步；审计 |
 | `DELETE /api/v1/app-store/sources/{id}` | `apps:manage` | 删除自定义源及其缓存快照；已有安装实例保留元数据快照引用/只读记录；审计 |
 | `POST /api/v1/app-store/sources/{id}/sync` | `apps:manage` | 202 Job `app-store.sync`；Job 日志显示拉取/校验/失败原因 |
@@ -319,7 +319,7 @@ volumes:
 
 1. **仓库与格式先行（独立 `rspanel-appstore` 仓库）**：schema、`scripts/validate.py`、`scripts/build-index.py`、示例模板（nginx-static/redis/postgres）、CI、README/LICENSE、`rspanel-store.yaml`/`index.json`；官方签名密钥独立私有仓库 `DingWH03/keys/rspanel-appstore`。✅ 已落地。
 2. **共享核心 crate**：已新增 `rspanel-stack`（manifest 变量 schema/校验、受限模板渲染、Compose 安全校验，供 Server 预校验与 Agent 复用）；剩余将同步侧 `appstore.rs` 与 `scripts/storelib.py` 进一步收敛到共享规范/夹具（A2）。
-3. **Server 侧**：迁移 `app_sources`/`app_source_snapshots`/`app_catalog_cache`、官方源种子与配置、Git 同步 Job、缓存目录、源/目录 API 与审计/SSE、前端应用商店源管理与目录页。✅ 已落地；私有源凭据/auto_sync 调度/快照清理仍待 A4/A5。
+3. **Server 侧**：迁移 `app_sources`/`app_source_snapshots`/`app_catalog_cache`、官方源种子与配置、Git 同步 Job、缓存目录、源/目录 API 与审计/SSE、前端应用商店源管理与目录页。✅ 已落地；私有源凭据/auto_sync 调度/快照清理已实现（A4/A5）。
 4. **Agent/Compose 安装闭环**（ISSUE-013）：Compose Stack apply/up/restart/down/remove/logs、模板渲染/校验、敏感变量加密与 `.env` 注入、安装/升级/回滚/卸载 Job、前端安装/升级/栈管理页面、Compose 日志接入日志中心。✅ 已落地并有 UT/IT；真实 Docker 宿主端到端验收归入 ISSUE-024。
 5. **官方商店发布与文档**：签名索引、版本兼容策略、中英文文档说明（添加自定义源与信任指纹流程）。
 

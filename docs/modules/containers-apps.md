@@ -1,6 +1,6 @@
 # 容器与应用商店模块（containers-apps）
 
-> 实现状态（v0.1.0 未发布）：已实现 Docker 探测与受控安装引导、容器列表/详情/统计/启停重启/删除/exec 终端/日志、镜像列表/拉取 Job/删除/清理、网络与卷 CRUD、Docker daemon.json 受控配置（镜像加速/json-file 日志轮转/live-restore，备份重启失败回滚）、registry 登录/退出（密码经 stdin，不落日志/审计）、共享 `rspanel-proto::container_contract` 校验与完整前端容器页；应用商店独立官方仓库 + 用户自定义 Git 源设计已确认（ADR-0014），RsPanel 侧已实现源种子/CRUD、`app-store.sync` Job（受限 Git、固定 commit、签名/TOFU/unsigned、快照缓存）、目录/详情 API 与源管理/目录页面；Compose Stack 受管目录/校验/apply/up/down/restart/remove/logs 与漂移检测、应用模板变量校验/渲染/secret 加密存储/安装/升级/卸载 Job 与前端闭环已实现（共享 `rspanel-stack` 契约，`schema_migrations` 幂等迁移）；剩余私有源凭据、定时自动同步、真实 Docker 宿主上的端到端验收记录（ISSUE-024）。
+> 实现状态（v0.1.0 未发布）：已实现 Docker 探测与受控安装引导、容器列表/详情/统计/启停重启/删除/exec 终端/日志、镜像列表/拉取 Job/删除/清理、网络与卷 CRUD、Docker daemon.json 受控配置（镜像加速/json-file 日志轮转/live-restore，备份重启失败回滚）、registry 登录/退出（密码经 stdin，不落日志/审计）、共享 `rspanel-proto::container_contract` 校验与完整前端容器页；应用商店独立官方仓库 + 用户自定义 Git 源设计已确认（ADR-0014），RsPanel 侧已实现源种子/CRUD、`app-store.sync` Job（受限 Git、固定 commit、签名/TOFU/unsigned、快照缓存）、目录/详情 API 与源管理/目录页面；Compose Stack 受管目录/校验/apply/up/down/restart/remove/logs 与漂移检测、应用模板变量校验/渲染/secret 加密存储/安装/升级/卸载 Job 与前端闭环已实现（共享 `rspanel-stack` 契约，`schema_migrations` 幂等迁移）；私有源凭据、auto_sync 定时调度与旧快照清理已实现（A4/A5）；剩余真实 Docker 宿主上的端到端验收记录（ISSUE-024）。
 
 ## 1. 职责与边界
 
@@ -178,7 +178,7 @@ healthcheck:
 
 ## 10. 后续规划
 
-- 应用仓库格式/多源同步/签名信任已纳入 ISSUE-045（N3-4）；私有源认证/定时自动同步/快照保留清理、模板升级迁移动作（受限/WASM/受控 hook）、自定义单容器创建、镜像仓库凭据管理、registry mirror 管理、Compose 项目日志流式/SSE、Podman 适配、应用备份集成列入后续 roadmap v0.2+。
+- 应用仓库格式/多源同步/签名信任已纳入 ISSUE-045（N3-4）；模板升级迁移动作（受限/WASM/受控 hook）、自定义单容器创建、镜像仓库凭据管理、registry mirror 管理、Compose 项目日志流式/SSE、Podman 适配、应用备份集成列入后续 roadmap v0.2+。
 - 多机：容器/stack 操作按 `host_id` 路由到目标主机 Agent（M7+ 经 Gateway 流），单主机离线返回 `503 host_offline` 且不影响其他主机；见 [multi-host.md](../multi-host.md)。
 
 > 补充（N1 规划）：容器/Compose 原始日志继续由 Docker `json-file` 写入 `/var/lib/docker/containers/<id>/<id>-json.log`（默认 `max-size=10m`/`max-file=3`，已有 `daemon.json` 不覆盖），日志中心通过 `docker logs`/`docker compose logs` 按固定容器 ID/Stack 查询，不写入 SQL；详见 [logging.md](logging.md)。
