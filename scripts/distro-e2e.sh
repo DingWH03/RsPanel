@@ -81,7 +81,7 @@ case "$FAMILY" in
     REINSTALL_CMD="rpm -Uvh --replacepkgs --nosignature --nodigest /artifacts/$PACKAGE_NAME"
     ;;
   pacman)
-    BOOTSTRAP='pacman -Syu --noconfirm --needed systemd python git curl openssl >/dev/null'
+    BOOTSTRAP='pacman-key --init >/dev/null 2>&1 || true; pacman-key --populate archlinuxarm >/dev/null 2>&1 || true; pacman -Syu --noconfirm --needed systemd python git curl openssl >/dev/null'
     INSTALL_CMD="pacman -U --noconfirm /artifacts/$PACKAGE_NAME"
     REINSTALL_CMD="pacman -U --noconfirm /artifacts/$PACKAGE_NAME"
     ;;
