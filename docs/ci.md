@@ -11,12 +11,12 @@
 | `.github/workflows/develop-ci.yml` | push/PR `develop`、手动 | 日常验证：quality + 完整 build（含 deb，不跑安装冒烟） | PR 进入 develop 前检查 |
 | `.github/workflows/rc-ci.yml` | PR 到 `RC`、手动 | 发布候选验证：quality + 完整 build（含 deb，不跑安装冒烟） | promotion PR `develop → RC` |
 | `.github/workflows/master-ci.yml` | push/PR `master`、手动 | 最终合入门禁：quality + 完整 build（含 deb，不跑安装冒烟）+ 产物校验（存在打包时）+ `gate` | promotion PR `RC → master`；`gate` 作为 Required Check |
-| `.github/workflows/release.yml` | push tag `v*` | 校验稳定 tag 在 master 上且与 `VERSION`/CHANGELOG 一致；quality + build；生成 SHA256SUMS、可选 GPG 签名、CHANGELOG release notes，创建 GitHub Release draft | 正式发布产物 |
+| `.github/workflows/release.yml` | push tag `v*` | 校验稳定 tag 在 master 上且与 `VERSION`/CHANGELOG 一致；quality + build；`distro-e2e` 在 Debian 12 / Ubuntu 24.04 / Fedora / Arch systemd 容器验证 deb/rpm/pacman 安装、smoke 与重装升级（x86_64 + aarch64）；生成 SHA256SUMS、可选 GPG 签名、CHANGELOG release notes，创建 GitHub Release draft | 正式发布产物 |
 | `.github/workflows/security.yml` | 每周一 06:00 UTC、push/PR `develop/RC/master`、手动 | `detect` 后按需执行 cargo audit、CodeQL（Rust）、pnpm audit | 安全扫描 |
 | `.github/dependabot.yml` | 每周一 | cargo / npm(`/web`) / github-actions 依赖更新 PR（分组 minor/patch） | 自动 PR |
 | `.github/actions/install-linux-deps/action.yml` | 复合 action | 安装 Linux 构建依赖（build-essential/pkg-config/cmake/clang/libssl-dev/zlib1g-dev/zstd） | 供 quality/build/CodeQL 复用 |
 
-**当前阶段说明（v0.1.0 文档基线）**：仓库尚无 `Cargo.toml`、`web/package.json` 与 `packaging/build-*.sh`，因此 quality 中 Rust/Web 步骤、build 打包步骤、release publish 前置检查会按存在性自动跳过或明确失败（release 只在打 tag 时触发，当前无 tag）。文档/版本/链接检查始终执行。M1 建立 Rust/Web 工程后，对应门禁自动激活；M5 建立打包脚本后，build 与产物校验自动激活。
+**当前阶段说明（v0.1.0）**：`Cargo.toml`、`web/package.json` 与 `packaging/build-*.sh` 均已落地，quality/build/release 全部门禁已激活；release 仅在 master 上的稳定 tag 触发，并在发布前运行跨发行版/架构 systemd 容器 E2E 后生成 draft Release。
 
 ## 2. 分支与保护规则（同 rsTerminal）
 
@@ -52,7 +52,8 @@
 ### 3.4 打包与发布
 - `packaging/build-deb.sh <arch>`（当 `build_deb` 为 true 且脚本存在）、`build-rpm.sh`、`build-pacman.sh`；产物输出到 `dist/`；CI 验证 `scripts/check-release-assets.sh dist`。
 - 构建矩阵：`x86_64`（`ubuntu-24.04`）、`aarch64`（`ubuntu-24.04-arm`）。
-- 安装冒烟（`scripts/smoke.sh`，目前仅 `release.yml` 在 `run_smoke=true` 且 `build_deb=true` 时于 build job 内执行；develop/RC/master 流水线不执行）：安装 `.deb`，临时为 `rspanel-server` 添加 `RSPANEL_APPSTORE_ALLOW_LOCAL=1` systemd drop-in 并重启服务；通过真实 HTTP API 初始化管理员/登录、校验 health/readyz/Agent 概览/安全状态/容器/daemon 配置摘要/网络卷列表/应用源列表、容器删除/镜像清理/拉取确认与参数校验、创建本地 Git 应用源同步/目录/安装（校验 secret 不泄漏）/卸载、自定义 Compose 安全拒绝/生命周期、ACME 请求校验与 Agent `sites.cert_issue` RPC、示例插件包 inspect/安装（unsigned 确认）/启用/RPC/KV/notify/capability/UI ticket+静态 iframe/卸载、审计动作；失败使打包 job 失败。
+- 安装冒烟（`scripts/smoke.sh`，仅 `release.yml` 在 `run_smoke=true` 且 `build_deb=true` 时于 build job 内执行；develop/RC/master 流水线不执行）：安装 `.deb` 到 runner 主机，临时为 `rspanel-server` 添加 `RSPANEL_APPSTORE_ALLOW_LOCAL=1` systemd drop-in 并重启服务；通过真实 HTTP API 初始化管理员/登录、校验 health/readyz/Agent 概览/安全状态/容器/daemon 配置摘要/网络卷列表/应用源列表、容器删除/镜像清理/拉取确认与参数校验、创建本地 Git 应用源同步/目录/安装（校验 secret 不泄漏）/卸载、自定义 Compose 安全拒绝/生命周期、ACME 请求校验与 Agent `sites.cert_issue` RPC、示例插件包 inspect/安装（unsigned 确认）/启用/RPC/KV/notify/capability/UI ticket+静态 iframe/卸载、审计动作；失败使打包 job 失败。
+- 跨发行版/架构发布 E2E（`distro-e2e` job，仅 `release.yml`）：矩阵覆盖 `debian:12`、`ubuntu:24.04`（deb）、`fedora:latest`（rpm）、`archlinux:latest`（pacman）× `x86_64`（`ubuntu-24.04` runner）与 `aarch64`（`ubuntu-24.04-arm` runner）；每项下载对应架构产物后由 `scripts/distro-e2e.sh` 启动 privileged systemd 容器，安装软件包、启用 `RSPANEL_APPSTORE_ALLOW_LOCAL=1`、重启服务、运行 `scripts/smoke.sh`，随后重装同包并验证 `/readyz` 恢复；任一发行版失败会阻止 `publish` 生成 Release。
 - `release.yml` 只在 `vMAJOR.MINOR.PATCH` tag 且位于 `master` 上运行；校验 `scripts/check-version.sh vX.Y.Z`；发布为 draft release，由维护者复核后发布；GPG 签名取决于 `GPG_PRIVATE_KEY` secret 是否存在（未配置时在 release notes/步骤摘要中明确说明）。
 
 ## 4. 权限、缓存与安全
@@ -66,14 +67,17 @@
 ## 5. 本地复现
 
 ```bash
-# 文档与版本（当前基线）
+# 文档与版本
 python3 scripts/check-docs-links.py
 ./scripts/check-version.sh
 
 # 安装包冒烟（已安装 .deb 且服务运行；需要 RSPANEL_APPSTORE_ALLOW_LOCAL=1）
 bash scripts/smoke.sh
 
-# M1+ 后
+# 跨发行版/架构容器 E2E（需要宿主机 Docker 与匹配架构产物）
+./scripts/distro-e2e.sh debian:12 deb x86_64 dist
+
+# 质量门禁
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo test --locked --workspace
