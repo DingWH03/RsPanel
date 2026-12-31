@@ -1,6 +1,6 @@
 # FAQ, Troubleshooting and Known Limitations
 
-> Status: v0.1 planning baseline.
+> **Document status: v0.1.0 released (2026-12-31).** Single-host features described here are available; future multi-host and v0.2+ capabilities are described in [roadmap.md](../roadmap.md) and [multi-host.md](../multi-host.md).
 
 ## 1. Frequently asked questions
 

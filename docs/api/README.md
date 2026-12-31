@@ -123,7 +123,7 @@
 | `/terminal/*`、`/files/*`（均带 `host_id`） | [terminal-files.md](../modules/terminal-files.md) |
 | `/sites`、`/certificates`（记录含 `host_id`） | [sites-proxy.md](../modules/sites-proxy.md) |
 | `/database-instances`、数据库/账号子资源（含 `host_id`） | [databases.md](../modules/databases.md) |
-| `/containers/*`、`/app-stacks`、`/app-store/*`（含 `host_id`） | [containers-apps.md](../modules/containers-apps.md) |
+| `/containers/*`、`/app-stacks`、`/app-store/*`（含 `host_id`；应用源同步/信任见 `app-store-repository.md`） | [containers-apps.md](../modules/containers-apps.md)、[app-store-repository.md](../app-store-repository.md) |
 | `/security/*`（firewall、ssh、fail2ban、baseline；含 `host_id`） | [security-firewall.md](../modules/security-firewall.md) |
 | `/audit-logs`、`/alert-rules`、`/alert-channels`、`/alert-events`、`/alert-deliveries` | [audit-alerts.md](../modules/audit-alerts.md) |
 | `/plugins/*`、`/plugin-ui/*` | [plugin-system.md](../modules/plugin-system.md) |

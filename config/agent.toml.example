@@ -39,9 +39,21 @@ max_upload_bytes = 2147483648
 [sites]
 managed_include_dir = "" # empty = derived from detected web server config
 cert_dir = "/etc/rspanel/certs"
+backup_dir = "/var/lib/rspanel/agent/sites/backups"
+acme_root = "/var/www/rspanel-acme" # HTTP-01 challenge web root (nginx-readable 0755)
+acme_account_key = "/var/lib/rspanel/agent/acme/account.key" # 0600 root
+acme_allow_local = false # allow http://127.0.0.1 ACME directory for tests only
+
+[stacks]
+root = "/opt/rspanel/stacks"
 
 [security]
 ssh_confirm_window_secs = 60
 
 [log]
 level = "info"
+dir = "/var/log/rspanel/agent"
+file_enabled = true
+max_size_mb = 20
+retention_days = 30
+archive_max_mb = 512

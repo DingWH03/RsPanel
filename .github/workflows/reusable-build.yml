@@ -115,4 +115,17 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+      - name: Install package and run smoke test
+        if: steps.detect.outputs.enabled == 'true' && inputs.run_smoke && inputs.build_deb && hashFiles('scripts/smoke.sh') != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ./dist/rspanel_*.deb
+          sudo mkdir -p /etc/systemd/system/rspanel-server.service.d
+          printf '[Service]\nEnvironment=RSPANEL_APPSTORE_ALLOW_LOCAL=1\n' | sudo tee /etc/systemd/system/rspanel-server.service.d/appstore-local.conf >/dev/null
+          sudo systemctl daemon-reload
+          sudo systemctl restart rspanel-agent.service rspanel-server.service
+          bash scripts/smoke.sh
+
 # RsPanel workflow

@@ -1,0 +1,28 @@
+[package]
+name = "rspanel-ctl"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "rspanel-ctl"
+path = "src/main.rs"
+
+[dependencies]
+rspanel-core.workspace = true
+rspanel-proto.workspace = true
+rspanel-storage.workspace = true
+rspanel-agent-client.workspace = true
+rspanel-plugin.workspace = true
+tokio.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+argon2.workspace = true
+rand.workspace = true
+sha2.workspace = true
+hex.workspace = true
+base64.workspace = true
+anyhow.workspace = true
+flate2.workspace = true
+tar.workspace = true

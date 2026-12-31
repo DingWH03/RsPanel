@@ -1,6 +1,6 @@
 # Getting Started
 
-> Status: v0.1 planning baseline. Screens and menu names may be adjusted during implementation.
+> **Document status: v0.1.0 released (2026-12-31).** Single-host features described here are available; future multi-host and v0.2+ capabilities are described in [roadmap.md](../roadmap.md) and [multi-host.md](../multi-host.md).
 
 ## 1. Sign in
 
@@ -28,6 +28,18 @@ Go to **Host → Terminal**, open a new session and run commands interactively. 
 ### Manage files
 
 Go to **Host → Files**. You can browse directories, upload/download files, edit small text files, rename/copy/move/delete entries, change permissions, and compress/extract archives. Write operations require the `files:write` permission. Large uploads are streamed and never fully buffered in memory.
+
+### Back up and upgrade the panel
+
+Open **Settings** to view effective panel operations info and download a panel backup (`POST /api/v1/system/backup/export`). The tar.gz contains a consistent SQLite snapshot and `server.toml` (for SQLite backend); `master.key` is intentionally **not** included and must be backed up separately. Restore offline on the host with `sudo rspanel-ctl restore-backup --file <archive.tar.gz> --yes` (add `--restore-config` to restore `server.toml`); stop `rspanel-server` first or pass `--force`. Upgrade guidance is shown in Settings; install the matching deb/rpm/pacman package with the system package manager and run `sudo rspanel-ctl doctor` afterwards.
+
+### View logs and login/connection monitoring
+
+Open **Log Center** (`/logs`) to inspect panel logs (`server`/`agent`/`ctl`), systemd service logs, managed site access/error logs, container logs, and a **Logins & Connections** view. Panel logs are written to fixed paths under `/var/log/rspanel/{server,agent,ctl}/` and rotated/compressed into `.log.gz` archives (downloadable from the panel). Panel login/logout/failures and SSH authentication events are stored as small records in the SQL metadata database (`access_events`, default 90-day retention); raw service/site/container logs stay on disk (journald, `/var/log/nginx/rspanel-*`, Docker `json-file`). Viewing/downloading/cleanup requires `logs:read`/`logs:manage` and is audited.
+
+### Install optional dependencies (Docker / Nginx)
+
+RsPanel packages do **not** force-install Docker or Nginx. When you open **Containers**, **App Store** or **Sites** and the required component is missing, the page shows an install prompt with a one-click **Install & enable** button. The panel runs the distro package manager through its privileged agent as an auditable background Job, enables the systemd service, validates it (`nginx -t` / `docker info`) and refreshes the page. Existing installations are reused; existing `/etc/docker/daemon.json` or Nginx configuration is not overwritten.
 
 ### Create a website or reverse proxy
 
@@ -68,6 +80,6 @@ SuperAdmins can install `.rspanel-plugin` packages, review declared permissions 
 
 Operations such as installing packages, applying site configurations, pulling images or deploying apps run as background **Jobs**. Open **Jobs** (`/jobs`) to see progress and logs; you can leave the page and return to the job details. Failed jobs keep their logs for troubleshooting; dangerous configuration changes are rolled back automatically when possible.
 
-## 5. Multi-host (planned for v0.2/v0.3)
+## 5. Multi-host (v0.2/v0.3)
 
-v0.1 manages the local host (`local`) only. The multi-host extension design is documented in [multi-host.md](../multi-host.md): a host selector in the top bar, remote agents that connect outbound with mTLS to the control-plane Agent Gateway (7443), host-scoped resources/jobs/audit/events and host-scoped roles, tokens and plugin permissions. Nothing in this section is active in v0.1.
+v0.1 manages the local host (`local`) only. The multi-host extension design is documented in [multi-host.md](../multi-host.md): a host selector in the top bar, remote agents that connect outbound with mTLS to the control-plane Agent Gateway (7443), host-scoped resources/jobs/audit/events and host-scoped roles, tokens and plugin permissions. This capability is not included in v0.1.

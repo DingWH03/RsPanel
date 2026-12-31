@@ -1,0 +1,3 @@
+CREATE TABLE IF NOT EXISTS site_versions (id VARCHAR(64) PRIMARY KEY, site_id VARCHAR(64) NOT NULL, version BIGINT NOT NULL, config_hash VARCHAR(64) NOT NULL, spec_json TEXT NOT NULL, action VARCHAR(32) NOT NULL, created_by VARCHAR(64), created_at BIGINT NOT NULL, UNIQUE (site_id, version));
+CREATE INDEX IF NOT EXISTS idx_site_versions_site ON site_versions (site_id, version);
+CREATE TABLE IF NOT EXISTS site_states (site_id VARCHAR(64) PRIMARY KEY, certificate_id VARCHAR(64), options_json TEXT, desired_config_hash VARCHAR(64), observed_config_hash VARCHAR(64), drift BIGINT NOT NULL DEFAULT 0, updated_at BIGINT NOT NULL);

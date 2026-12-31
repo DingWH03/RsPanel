@@ -150,7 +150,7 @@ stateDiagram-v2
 
 - 字段：`id`（UUIDv7）、`host_id`（必填）、`kind`（如 `sites.apply`、`apps.install`、`databases.install`、`pkg.install`、`hosts.agent_upgrade`）、`target_type/target_id`、`params_json`（脱敏；敏感参数仅存 secret 引用）、`status`、`attempt`、`operation_id`、`fencing_token`、`progress`（0–100 或 `null`）、`message`、`created_by`、`created_at`、`started_at`、`finished_at`、`lease_expires_at`、`cancel_requested_at`、`error_json`、`idempotency_key`（按 `(host_id,user,scope,key)` 幂等）。
 - **并发限制**：按主机维度 + 全局维度分层：同主机同目标串行（`host_id + target_type + target_id`）；同主机按 kind 限额（如包安装/数据库安装 1、容器拉取 2、站点 apply 按站点串行）；全局独占操作（如某类全局包锁）仍全局 1。目标主机存在未完成冲突 Job 时，新请求返回 `409 operation_conflict` 或按模块约定返回现有 Job；主机离线时其队列暂停（可配置快速失败），不影响其他主机。
-- **围栏与操作日志**：每次执行生成新的 `operation_id` 与高熵/单调 `fencing_token`；Agent 在 `/var/lib/rspanel/agent/operations/<operation_id>.json`（root 0600，有限保留）持久化 `operation_id/job_id/host_id/method/params_hash/state(started|succeeded|failed)/started_at/deadline/result_summary`。Agent 对重复 `operation_id` 幂等处理、对旧 `fencing_token` 返回 `stale_operation`；操作完成写入最终状态。该日志仅是最小恢复状态，不是业务数据。
+- **围栏与操作日志**：每次执行生成新的 `operation_id` 与高熵/单调 `fencing_token`；Agent 在 `/var/lib/rspanel/agent/operations/<operation_id>.json`（root 0600，有限保留）持久化 `operation_id/job_id/host_id/method/params_hash/state(started|succeeded|failed)/started_at/deadline/result_summary`。Agent 对重复 `operation_id`（同方法/参数哈希/同 token）重放首次成功/失败结果，不同参数返回 `operation_conflict`，对旧 `fencing_token` 返回 `stale_operation`，对更新的 token 允许接管未完成操作；记录以 0600 临时文件原子 rename 写入，`operation_id` 仅允许安全字符且拒绝路径穿越；操作完成写入最终状态。该日志仅是最小恢复状态，不是业务数据。
 - **取消**：取消写入取消标志并通知 Agent（本地 RPC 取消/远程 `CANCEL` 帧映射到取消令牌）；不可中断步骤等待完成或标记 `cancelling`；最终以 Agent 确认/超时为准；取消也写审计。
 - **崩溃/断连恢复**：Server 启动时将 `running/cancelling` 且租约过期（`lease_expires_at`）的 Job 转入 `reconciling`（**不直接判失败**，避免与仍在执行的 Agent 分裂）；重连 Agent 后经 `operations.status(operation_id)` / `operations.list` 对账：确认成功→`succeeded`，确认失败→`failed`，不存在→按是否幂等决定重试（仅幂等操作可自动重试）或标记 `failed(not_executed)`；超过对账截止仍无结果→`failed(reconcile_timeout)` 并保留人工重新对账入口。未开始的 `queued` 可按策略重新入队（仅幂等/编排可重入 kind）。非幂等操作禁止自动重放。
 - **进度与日志**：Agent 通过流式事件发送 `progress` 与 `log` 行；server 按批次写库（如每 200ms 或 64KB flush）并广播 SSE（带 `host_id`/`job_id`）；单 Job 日志上限（默认 2 MiB / 5000 行，可配置，超出截断并标注），保留 14 天后清理。
@@ -256,7 +256,7 @@ sequenceDiagram
 - **应用模板**：
   - 模板版本目录包含 `manifest.yaml`（id、name、version、description、categories、min_rspanel_version、variables schema、ports、volumes、healthcheck、permissions/notes、changelog）与 `compose.yaml.tmpl`；可选 `README.md`、图标；v0.1 仅支持内置声明式动作 `restart`（不执行任意宿主脚本）。
   - 渲染使用严格模板引擎（不允许任意代码执行），变量按 schema 校验（类型/范围/正则/枚举/必填/默认值/脱敏），端口冲突与路径冲突在安装前检测。
-  - 应用源：**v0.1 仅支持随包内置的只读模板**；管理员添加外部 HTTPS 应用源、同步 Job、签名/哈希校验与 `app_catalog_cache` 属于 **v0.2** 规划（见 [roadmap.md](roadmap.md) §3），当前不实现、不提供 `POST /app-store/sync`。
+  - 应用源：采用独立 Git 仓库作为应用商店（官方仓库 + 管理员添加的自定义 Git HTTPS 仓库链接），同步 Job `app-store.sync` 固定 commit 快照、校验索引/文件 SHA-256 与 Ed25519 签名/TOFU 信任后写入 `app_catalog_cache`；失败保留旧快照。完整仓库格式、信任与 API 见 [app-store-repository.md](app-store-repository.md) 与 ADR-0014（ISSUE-045 / N3-4）。
   - 升级：保留数据卷，按模板版本说明执行 compose 变更；失败保留旧容器/日志并提示人工处理；卸载默认 `docker compose down`（保留卷），删除数据需显式确认与二次校验名称。
 - **镜像拉取**：超时与取消走 Job；默认不配置第三方镜像加速，管理员在设置中配置 registry mirrors 属于高风险变更（写入 Docker daemon 配置需确认与校验）。
 

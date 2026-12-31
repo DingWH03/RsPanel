@@ -49,9 +49,63 @@ jobs:
       upload_artifacts: true
       run_smoke: true
 
+  distro-e2e:
+    name: Distro E2E ${{ matrix.arch }} ${{ matrix.image }}
+    needs: [build]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            image: debian:12
+            family: deb
+          - arch: x86_64
+            runner: ubuntu-24.04
+            image: ubuntu:24.04
+            family: deb
+          - arch: x86_64
+            runner: ubuntu-24.04
+            image: fedora:latest
+            family: rpm
+          - arch: x86_64
+            runner: ubuntu-24.04
+            image: archlinux:latest
+            family: pacman
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            image: debian:12
+            family: deb
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            image: ubuntu:24.04
+            family: deb
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            image: fedora:latest
+            family: rpm
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            image: archlinux:latest
+            family: pacman
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: rspanel-${{ matrix.arch }}
+          path: dist
+
+      - name: Validate artifacts for this architecture
+        run: ./scripts/check-release-assets.sh dist
+
+      - name: Run distro/architecture package E2E
+        run: ./scripts/distro-e2e.sh "${{ matrix.image }}" "${{ matrix.family }}" "${{ matrix.arch }}" dist
+
   publish:
     name: Checksums, optional sign, GitHub Release
-    needs: [build]
+    needs: [build, distro-e2e]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

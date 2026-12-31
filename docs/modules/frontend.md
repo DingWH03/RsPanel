@@ -1,8 +1,11 @@
 # 前端模块设计（web/）
 
+> 实现状态（v0.1.0 未发布）：已实现 React+TS+Vite SPA、布局/路由守卫、登录/初始化、仪表盘、终端（xterm.js）、文件、服务进程、站点/证书入口、数据库、容器、应用商店预览、安全、任务、用户角色、审计、告警、插件、设置与个人页；中英/主题切换与 OpenAPI 生成物校验已启用。
+
 ## 1. 定位与技术栈
 
 - 单页应用（SPA），由 `rspanel-server` 托管（构建产物内嵌或 `--web-root`）；与后端同源，API 前缀 `/api/v1`。前端从第一天具备主机上下文（`HostContext`，v0.1 固定 `local`；多机 M7+ 由顶部主机选择器切换）。
+- 统一对话框：`ConfirmHost` + `confirmDialog`/`promptDialog`（Promise 式），焦点陷阱/Esc/遮罩关闭/焦点恢复、`aria-modal`、危险操作默认聚焦取消；所有页面禁止直接使用原生 `confirm`/`prompt`（统一弹窗无障碍与样式）。
 - 技术选型（版本以 `web/package.json` + 锁文件为准）：React + TypeScript + Vite；React Router（数据路由）；TanStack Query（服务端状态/缓存/重试）；Zustand（本地 UI 状态）；react-hook-form + zod（表单与校验）；Tailwind CSS + 基于 Radix 的自有组件；ECharts（监控图表）；xterm.js（终端）；CodeMirror 6（文本/代码编辑）；i18next（i18n，zh-CN/en）；Vitest + Testing Library（单测）；Playwright（E2E，后续）。
 - 包管理器：pnpm；Node LTS（版本在 `web/package.json` engines 与开发文档固定）。
 
@@ -38,6 +41,7 @@ web/
   - `/sites`、`/sites/:id`（站点与证书标签：站点配置 / 证书管理，路由 `/certificates` 指向该标签）；`/databases`、`/databases/:id`；`/containers`、`/containers/:id`；`/apps`、`/apps/:id`（应用商店与栈）
   - `/security`（防火墙/SSH/fail2ban/基线）
   - `/jobs`（任务中心：列表、详情、日志/取消/对账）；全局 Job 抽屉可从任意页面打开
+  - `/logs`（日志中心，N1：面板日志/服务日志/站点日志/容器与 Stack 日志 Tab，归档下载与跟随；详见 [logging.md](logging.md)）
   - `/users`、`/roles`、`/audit`、`/alerts`、`/plugins`、`/settings`、`/profile`
 - 布局：左侧导航（按权限过滤显示；任务中心/证书/主机分组全包含）+ 顶部栏（**主机选择器**：v0.1 仅显示 `local`，M7+ 列出可见主机与在线状态、最近使用/主机组筛选；Agent/Gateway 连接状态、活跃告警铃铛、当前用户/退出、语言/主题）+ 内容区。移动端/窄屏合并为抽屉导航。
 - **主机上下文**：当前 `host_id` 存在 URL（主机级路径）或 Zustand + URL query/存储；切换主机刷新主机作用域查询（TanStack Query key 含 `host_id`）；资源创建表单自动带当前 `host_id` 并展示目标主机；离线/禁用主机禁用写操作并显示原因（`503 host_offline` + `host_id`）；v0.1 唯一值为 `local`。
@@ -73,7 +77,7 @@ web/
 - 组件：基于 Radix 原语自建 Tailwind 组件（Button、Input、Select、Dialog、ConfirmDialog、Sheet、Tabs、Table、Badge、Toast、Tooltip、Dropdown、Skeleton、EmptyState、Pagination、CodeBlock、DiffViewer）；第三方组件按需引入，避免多套设计系统混用。
 - 交互反馈：变更操作 → loading/禁用按钮 → Toast 成功/失败（错误含 code/request_id/可展开详情）；长任务显示 Job 进度条与日志抽屉；危险操作使用 ConfirmDialog（输入名称/勾选风险确认）；不可逆操作与数据删除用红色强调。
 - 表格与列表：服务端分页/游标；列可排序/筛选（白名单）；空状态引导；批量操作（后续）；加载骨架而非全屏 spinner。
-- 终端/日志：xterm.js 主题跟随明暗；日志尾部自动滚动可暂停、复制、下载；虚拟滚动。
+- 终端/日志：xterm.js 主题跟随明暗；日志尾部自动滚动可暂停、复制、下载；虚拟滚动；日志中心页面按 [logging.md](logging.md) 仅展示纯文本内容、限制行数/体积并支持固定路径日志归档下载。
 - 图表：ECharts 体积按需引入；实时指标节流；颜色对色盲友好；无数据/断连状态清晰。
 
 ## 7. 国际化、可访问性与安全

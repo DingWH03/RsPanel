@@ -47,6 +47,7 @@ cookie_secure = "auto" # auto | always | never
 
 [plugin]
 enabled = true
+root = "/var/lib/rspanel/plugins"
 max_memory_mb = 64
 max_execution_ms = 5000
 # trusted_signing_keys = ["/etc/rspanel/plugin-trust/example.ed25519.pub"]
@@ -57,6 +58,27 @@ job_days = 30
 job_log_days = 14
 metric_1m_days = 7
 metric_5m_days = 30
+access_event_days = 90
+site_log_days = 14
 
 [telemetry]
 log_level = "info"
+
+[logging]
+# Fixed-path structured panel logs; rotated and gzip-archived under <dir>/archive.
+dir = "/var/log/rspanel/server"
+max_size_mb = 20
+retention_days = 30
+archive_max_mb = 512
+
+[terminal]
+max_sessions_per_user = 5
+idle_timeout_minutes = 30
+max_session_hours = 8
+
+[app_store]
+official_url = "https://github.com/DingWH03/rspanel-appstore.git"
+official_ref = "main"
+official_key_id = "official-2026"
+official_fingerprint = "sha256:692a1a739107fd67e15a23de3a5d978fe64e00af27ddca58ee53288f418c2c8b"
+cache_dir = "/var/lib/rspanel/server/appstore"

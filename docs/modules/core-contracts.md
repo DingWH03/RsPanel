@@ -145,6 +145,12 @@ max_upload_bytes = 2147483648
 [sites]
 managed_include_dir = ""    # 空则按探测到的 Web 服务器配置决定
 cert_dir = "/etc/rspanel/certs"
+acme_root = "/var/www/rspanel-acme"        # HTTP-01 challenge web root (0755)
+acme_account_key = "/var/lib/rspanel/agent/acme/account.key" # 0600 root
+acme_allow_local = false                   # tests only: allow loopback http:// ACME directory
+
+[stacks]
+root = "/opt/rspanel/stacks"  # 受管 Compose stack 根目录（Agent 解析；控制面不存绝对路径）
 
 [security]
 ssh_confirm_window_secs = 60

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Hello Plugin</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <main>
+    <h1>Hello Plugin</h1>
+    <p class="muted">Sandboxed plugin UI (opaque origin, postMessage bridge).</p>
+    <section>
+      <h2>Key-value store</h2>
+      <input id="kv-key" value="greeting" placeholder="key" />
+      <input id="kv-value" value="hello" placeholder="value" />
+      <button id="kv-set">Set</button>
+      <button id="kv-get">Get</button>
+    </section>
+    <section>
+      <h2>Host integration</h2>
+      <button id="ping">Ping</button>
+      <button id="notify">Send notification</button>
+      <button id="metrics">Read host metrics</button>
+    </section>
+    <pre id="output">ready…</pre>
+  </main>
+  <script src="./app.js"></script>
+</body>
+</html>

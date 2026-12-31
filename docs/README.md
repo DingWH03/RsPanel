@@ -2,7 +2,7 @@
 
 本目录是 RsPanel 的工程与用户文档入口。项目采用**文档驱动开发**：需求、架构、详细设计、模块契约与安全边界先形成可评审文档，再进入实现；实现验收完成后更新功能清单与变更记录。开发/协作执行指南同时维护在工作区 skill：[../.opencode/skills/rspanel-workflow/SKILL.md](../.opencode/skills/rspanel-workflow/SKILL.md)。
 
-> 当前状态：**文档基线（v0.1.0）**，业务实现尚未开始。已建立公开仓库、三分支（`develop`/`RC`/`master`）、CI 流水线与多机扩展设计基线。所有“已实现”能力以 [features.md](features.md) 为准。
+> 当前状态：**v0.1.0 已发布（2026-12-31）**。功能清单见 [features.md](features.md)，后续版本计划与已知限制见 [roadmap.md](roadmap.md)，验收与性能记录见 [archive/README.md](archive/README.md)。
 
 ## 推荐阅读路径
 
@@ -13,11 +13,12 @@
 | 理解系统分层、进程拓扑、模块边界与数据流 | [architecture.md](architecture.md) |
 | 理解关键流程、状态机、并发与失败处理 | [detailed-design.md](detailed-design.md) |
 | 理解多机/远程 Agent 扩展设计（身份、mTLS Gateway、host_id、权限、滚动升级） | [multi-host.md](multi-host.md) |
+| 设计应用商店仓库格式、官方源与用户自定义仓库源 | [app-store-repository.md](app-store-repository.md) |
 | 按模块查阅职责、接口、数据与验收要点 | [modules/README.md](modules/README.md) |
 | 查看浏览器 API 约定与错误模型 | [api/README.md](api/README.md) |
 | 查看 Agent RPC、Gateway 多路复用、事件、终端协议与插件边界 | [protocols.md](protocols.md) |
 | 查看逻辑数据模型、迁移与多后端策略 | [data-model.md](data-model.md) |
-| 查看威胁模型、信任边界与安全约束 | [security-model.md](security-model.md) |
+| 查看威胁模型、信任边界与安全约束 | [security-model.md](security-model.md) / [security-audit.md](security-audit.md) |
 | 查看关键架构决策及取舍 | [adr/README.md](adr/README.md) |
 | 查看当前已实现能力 | [features.md](features.md) |
 | 查看计划功能、里程碑与工程任务 | [roadmap.md](roadmap.md) |
@@ -46,7 +47,7 @@
 - [../LICENSE](../LICENSE)：MIT 许可证。
 - [../.opencode/skills/rspanel-workflow/SKILL.md](../.opencode/skills/rspanel-workflow/SKILL.md)：开发/文档/CI/发布操作 skill（AI 与协作者共用）。
 - [../config/server.toml.example](../config/server.toml.example) / [../config/agent.toml.example](../config/agent.toml.example)：配置模板（真实 `config/*.toml` 由 `.gitignore` 忽略）。
-- [../packaging/README.md](../packaging/README.md)：打包目录预期结构（M5 实现）。
+- [../packaging/README.md](../packaging/README.md)：deb/rpm/pacman 打包脚本、systemd/sysusers/tmpfiles 配置说明。
 
 ### 产品、架构与详细设计
 
@@ -54,10 +55,12 @@
 - [use-cases.md](use-cases.md)：参与者、用例清单、核心业务场景、多机纳管场景与异常场景。
 - [architecture.md](architecture.md)：总体分层、进程与权限拓扑、多机拓扑、Cargo workspace 边界、前后端架构、数据流与演进约束。
 - [detailed-design.md](detailed-design.md)：启动初始化、认证会话、请求链路、Agent RPC/Gateway、Job 状态机与围栏对账、配置变更安全模式、终端/文件、监控、插件、告警等关键流程与状态机。
+- [app-store-repository.md](app-store-repository.md)：应用商店仓库格式（manifest/index/签名/受限 Compose 模板）、官方仓库与用户自定义 Git 仓库源、同步缓存、信任模型与安装流程。
 - [multi-host.md](multi-host.md)：多机扩展完整设计：阶段、Agent Gateway 出站 mTLS 与多路复用、主机身份/注册/证书生命周期、`host_id` 数据/API、主机范围授权、Job 围栏对账、SSH 事务持久化、指标/告警、插件范围、版本兼容/滚动升级、部署、安全、容量与验收。
 - [protocols.md](protocols.md)：Server↔Agent 协议（UDS 与 Gateway）、浏览器实时协议（WS/SSE）、错误与版本协商、能力目录、插件 host ABI 与 UI 桥边界。
 - [data-model.md](data-model.md)：逻辑数据模型、实体关系、主机字段与复合唯一约束、字段约定、索引、迁移与 SQLite/PostgreSQL/MySQL 映射。
 - [security-model.md](security-model.md)：资产、信任边界（含多机/CA/Gateway）、威胁分析、安全控制与已知边界。
+- [security-audit.md](security-audit.md)：ISSUE-023 安全审查记录、修复项与测试证据。
 - [performance.md](performance.md)：性能与容量目标（含多机容量初值）、采样与限流策略、基准方法。
 
 ### 模块设计
@@ -70,6 +73,7 @@
 | [modules/server-api.md](modules/server-api.md) | 非特权 Web 服务：axum 路由、鉴权中间件、AgentRegistry/主机上下文、应用服务、静态 SPA、OpenAPI |
 | [modules/privileged-agent.md](modules/privileged-agent.md) | Agent：UDS 本地服务、远程 Gateway 出站连接/身份、能力注册、操作日志、系统适配与生命周期 |
 | [modules/host-monitoring.md](modules/host-monitoring.md) | 主机概览、指标采集/语义/聚合、进程与服务管理、历史汇总、按主机离线状态 |
+| [modules/logging.md](modules/logging.md) | 日志中心：面板/服务/站点/容器固定磁盘日志、轮转压缩归档、少量 SQL 审计/Job 日志、权限与保留（N1 规划） |
 | [modules/terminal-files.md](modules/terminal-files.md) | Web 终端、PTY 会话、文件管理与受限编辑、上传下载、归档、主机绑定与远程流 |
 | [modules/sites-proxy.md](modules/sites-proxy.md) | 网站、Nginx/OpenResty 配置渲染、TLS 证书与 ACME、主机作用域与漂移 |
 | [modules/databases.md](modules/databases.md) | MySQL/PostgreSQL/Redis 实例生命周期、账号与权限、连通性、node_id/listen_host |
@@ -93,9 +97,9 @@
 
 ### 状态与路线
 
-- [features.md](features.md)：已实现能力清单（按版本归档；当前为空）。
+- [features.md](features.md)：已实现能力清单（v0.1.0）。
 - [roadmap.md](roadmap.md)：唯一活跃计划入口：里程碑（M0–M6 与多机 M7/M8）、未完成功能与工程任务（`ISSUE-NNN`）。
-- [archive/README.md](archive/README.md)：验收归档只读目录与命名约定（尚未产生归档条目）。
+- [archive/README.md](archive/README.md)：验收归档只读目录与命名约定（含 v0.1.0 性能基准与发布验收记录）。
 
 ### 架构决策记录（ADR）
 

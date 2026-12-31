@@ -25,6 +25,7 @@ flowchart TB
         DB["databases"]
         CONT["containers-apps"]
         SEC["security-firewall"]
+        LOGS["logging<br/>固定磁盘日志/压缩归档/日志中心<br/>（N1）"]
         SCHED["scheduler-backup<br/>（v0.2）"]
     end
 
@@ -33,10 +34,11 @@ flowchart TB
     API --> AUD
     API --> PLUG
     API --> STOR
+    API --> LOGS
     API -->|agent-client| AG
-    AG --> HOST & TF & SITES & DB & CONT & SEC
+    AG --> HOST & TF & SITES & DB & CONT & SEC & LOGS
     SCHED -.->|server 侧编排| API
-    RBAC & AUD & API & AG & HOST & TF & SITES & DB & CONT & SEC --> CORE
+    RBAC & AUD & API & AG & HOST & TF & SITES & DB & CONT & SEC & LOGS --> CORE
 ```
 
 ## 2. 模块文档索引
@@ -48,10 +50,11 @@ flowchart TB
 | 特权代理 | agent | `rspanel-agent`、`rspanel-agent-client` | [privileged-agent.md](privileged-agent.md) | 本地 UDS / 远程出站 mTLS 身份、能力注册/校验、操作围栏、恢复持久化、生命周期 |
 | 多机扩展设计 | server+agent | `rspanel-gateway`（M7+） | [../multi-host.md](../multi-host.md) / [ADR-0013](../adr/0013-multi-host-agent-gateway.md) | Agent Gateway、主机注册/证书、`host_id` 上下文、主机范围权限、版本兼容/滚动升级 |
 | 主机概览与监控 | agent + server | `rspanel-host`、`rspanel-storage` | [host-monitoring.md](host-monitoring.md) | 指标采集、进程、systemd 服务、历史汇总与查询 |
+| 日志中心与归档 | agent + server | `rspanel-server`、`rspanel-agent`、`rspanel-host` | [logging.md](logging.md) | N1 规划：面板/服务/站点/容器固定日志查看、gzip 轮转归档、少量 SQL 审计/Job 日志、`logs:read/manage` |
 | 终端与文件 | agent | `rspanel-terminal`、`rspanel-fs` | [terminal-files.md](terminal-files.md) | PTY 会话与 WS、路径安全、文件读写/上传下载/归档 |
 | 网站与反向代理 | agent | `rspanel-sites`、`rspanel-pkg` | [sites-proxy.md](sites-proxy.md) | Nginx/OpenResty 管理、站点模型、配置渲染/校验/回滚、证书/ACME（按 host_id） |
 | 数据库管理 | agent | `rspanel-database`、`rspanel-pkg` | [databases.md](databases.md) | MySQL/MariaDB、PostgreSQL、Redis 安装/实例/数据库/账号授权 |
-| 容器与应用商店 | agent | `rspanel-container` | [containers-apps.md](containers-apps.md) | Docker 资源、Compose stack、应用模板渲染与生命周期 |
+| 容器与应用商店 | agent | `rspanel-container` | [containers-apps.md](containers-apps.md) | Docker 资源、Compose stack、独立应用商店仓库/多源同步与模板生命周期（仓库格式见 [app-store-repository.md](../app-store-repository.md)） |
 | 防火墙与安全 | agent | `rspanel-security`、`rspanel-pkg` | [security-firewall.md](security-firewall.md) | UFW/firewalld、SSH 加固与回滚确认、fail2ban、基线检查 |
 | 用户与 RBAC | server | `rspanel-server`、`rspanel-storage` | [users-rbac.md](users-rbac.md) | 用户/角色/权限、登录/TOTP、会话、API Token、初始化 |
 | 审计与告警 | server | `rspanel-storage`、`rspanel-alerts` | [audit-alerts.md](audit-alerts.md) | 审计查询/导出、告警规则评估、SMTP/Webhook 通道与投递 |
@@ -84,3 +87,4 @@ flowchart TB
 | plugin-system | core、proto、storage、agent-client | server-api |
 | frontend | OpenAPI 生成物（HTTP/SSE/WS） | — |
 | scheduler-backup（v0.2） | core、proto、storage、agent-client | server-api |
+| logging（N1） | core、proto、storage、agent-client、host/pkg/sites/container（经 Agent） | server-api、frontend |
