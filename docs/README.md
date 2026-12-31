@@ -2,7 +2,7 @@
 
 本目录是 RsPanel 的工程与用户文档入口。项目采用**文档驱动开发**：需求、架构、详细设计、模块契约与安全边界先形成可评审文档，再进入实现；实现验收完成后更新功能清单与变更记录。开发/协作执行指南同时维护在工作区 skill：[../.opencode/skills/rspanel-workflow/SKILL.md](../.opencode/skills/rspanel-workflow/SKILL.md)。
 
-> 当前状态：**v0.1.0 已发布（2026-12-31）；当前开发版本 v0.1.1（未发布修订版）**。功能清单见 [features.md](features.md)，后续版本计划与已知限制见 [roadmap.md](roadmap.md)，验收与性能记录见 [archive/README.md](archive/README.md)。
+> 当前状态：**v0.1.1 已发布（2026-12-31，v0.1.0 的修订版本）**。功能清单见 [features.md](features.md)，后续版本计划与已知限制见 [roadmap.md](roadmap.md)，验收与性能记录见 [archive/README.md](archive/README.md)。
 
 ## 推荐阅读路径
 
