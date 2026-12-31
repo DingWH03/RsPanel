@@ -232,27 +232,50 @@ impl Store {
             if applied.contains(&version) {
                 continue;
             }
-            // Execute statement by statement for maximum driver compatibility.
-            for stmt in sql.split(';') {
-                let trimmed = stmt.trim();
-                if trimmed.is_empty() {
-                    continue;
-                }
-                sqlx::query(trimmed)
-                    .execute(&self.pool)
-                    .await
-                    .map_err(|e| {
+            let statements: Vec<&str> = sql
+                .split(';')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect();
+            // SQLite and PostgreSQL support transactional DDL: keep the migration and
+            // its schema_migrations marker atomic so a terminated startup cannot leave
+            // a partially applied migration behind.
+            if matches!(self.kind, DbKind::Sqlite | DbKind::Postgres) {
+                let mut tx = self.pool.begin().await?;
+                for trimmed in &statements {
+                    sqlx::query(trimmed).execute(&mut *tx).await.map_err(|e| {
                         StorageError::Invalid(format!(
                             "migration {version} failed: {e}: {}",
                             trimmed.chars().take(80).collect::<String>()
                         ))
                     })?;
+                }
+                sqlx::query("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)")
+                    .bind(version)
+                    .bind(now_ms())
+                    .execute(&mut *tx)
+                    .await?;
+                tx.commit().await?;
+            } else {
+                // MySQL DDL implicitly commits; execute statements sequentially and
+                // record the version only after all statements succeed.
+                for trimmed in &statements {
+                    sqlx::query(trimmed)
+                        .execute(&self.pool)
+                        .await
+                        .map_err(|e| {
+                            StorageError::Invalid(format!(
+                                "migration {version} failed: {e}: {}",
+                                trimmed.chars().take(80).collect::<String>()
+                            ))
+                        })?;
+                }
+                sqlx::query("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)")
+                    .bind(version)
+                    .bind(now_ms())
+                    .execute(&self.pool)
+                    .await?;
             }
-            sqlx::query("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)")
-                .bind(version)
-                .bind(now_ms())
-                .execute(&self.pool)
-                .await?;
         }
         self.seed().await
     }
