@@ -12,3 +12,4 @@
 
 - [2026-12-31-v0.1.0-performance.md](2026-12-31-v0.1.0-performance.md)：v0.1.0 性能基线记录（Debian 12 arm64 本地采样）。
 - [2026-12-31-v0.1.0-release.md](2026-12-31-v0.1.0-release.md)：v0.1.0 发布验收记录（Release Actions、产物、跨发行版/架构 E2E 与未覆盖项）。
+- [2026-12-31-v0.1.1-release.md](2026-12-31-v0.1.1-release.md)：v0.1.1 修订版发布验收记录（登录 CSRF 修复与重新验证）。

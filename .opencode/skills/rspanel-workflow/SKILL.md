@@ -118,7 +118,7 @@ pnpm run generate-api -- --check
 
 ## 6. 当前状态与下一步（续作先读）
 
-- 版本：`0.1.1` 已发布（2026-12-31，v0.1.0 的修订版本）；此前 `v0.1.0` tag 指向 `master` 提交 `5117a86`，Release Actions run `52997613658` 全绿。`v0.1.1` 修复首次登录/初始化 CSRF 预取问题并重新执行发布流水线；后续开发从 `develop` 继续。
+- 版本：`0.1.1` 已发布（2026-12-31，v0.1.0 的修订版本，tag `v0.1.1` 指向 `master` 提交 `fbec90c`，Release Actions run `53018839470` 全绿）；此前 `v0.1.0` tag 指向 `master` 提交 `5117a86`。`v0.1.1` 修复首次登录/初始化 CSRF 预取问题；后续开发从 `develop` 继续。
 - 已实现：单机主机监控、终端/文件、站点/证书/ACME、数据库、容器/Compose/应用商店、安全中心、用户/RBAC/TOTP/API Token、日志/审计/告警、Job/SSE/幂等/fencing、WASM 插件、系统工具箱与三格式安装包；详细清单见 `docs/features.md`，性能/发布记录见 `docs/archive/2026-12-31-v0.1.0-performance.md` 与 `docs/archive/2026-12-31-v0.1.0-release.md`。
 - 活跃计划唯一入口：`docs/roadmap.md`（v0.2/v0.3：多机 Agent Gateway、计划任务/备份、运行环境、扩展通知渠道等）；未覆盖/限制见 `docs/roadmap.md` 与用户手册。
 - 下一步：按用户优先级推进 v0.2 多机基础与计划任务/备份；发布修复遵循 `v0.1.x` patch 版本与 Actions 验证。
