@@ -139,6 +139,7 @@ export const API_PATHS = [
   "/api/v1/settings",
   "/api/v1/sites",
   "/api/v1/sites/{id}",
+  "/api/v1/sites/{id}/health",
   "/api/v1/sites/{id}/logs",
   "/api/v1/sites/{id}/reapply",
   "/api/v1/sites/{id}/rollback",

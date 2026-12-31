@@ -3779,6 +3779,28 @@
         "x-required-permission": "sites:manage"
       }
     },
+    "/api/v1/sites/{id}/health": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Site HTTP/HTTPS health probe via Agent (reachability/status/latency; read-only)",
+        "x-required-permission": "sites:read"
+      }
+    },
     "/api/v1/sites/{id}/logs": {
       "get": {
         "responses": {
