@@ -141,8 +141,13 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Alert evaluation helper library (compare/host match/target validation/fingerprint) and 5-field cron parser foundation
 
 ## 12. Plugin System
-- [x] Plugin manifest parse/validate, permission vocabulary validation, signature policy foundation
-- [x] Plugin UI ticket HMAC sign/verify; plugin list and UI ticket API/page
+- [x] WASM Component Model (`wasmtime 52`) plugin runtime: `rspanel:plugin@1.0.0` WIT (`init`/`handle` exports; KV/log/HTTP/notify/capability imports); fuel+epoch timeout (default 5s, lowerable) and StoreLimits memory cap (default 64MiB, lowerable); minimal default-deny WASI context (no preopens/env/args/sockets); traps/limits captured with auto-unload to `error`, system audit and SSE
+- [x] `.rspanel-plugin` package (zstd+tar): 32MiB/1000 entries/16MiB per-file, regular files only, traversal/link/unknown-directory rejection, manifest/ABI/semver/limits/UI entry/permission vocabulary validation; canonical content hash `sha256` and Ed25519 signature policy (unsigned allowed with `confirm_unsigned=true` only when no trust roots; mandatory verification once roots configured)
+- [x] Plugin lifecycle API/storage/audit: list (manifest/declared vs granted permissions/status/error/timestamps), inspect, install, upgrade (same id, newer version, new permissions must be explicitly granted; load+init new instance before atomic write/swap, old version kept on failure), enable/disable/reload, PATCH permissions, uninstall (`confirm=true`, KV kept unless `purge_data=true`); SSE `plugin.status`/`plugin.notification`; enabled plugins auto-loaded on server startup
+- [x] Host ABI proxies: KV quota (1MiB/10k keys/key-value limits) via SQL `plugin_kv`; notify SSE with per-context rate limit; outbound HTTP (HTTPS only, origin grant, SSRF/private/loopback/metadata rejection + IP pinning, 5s, 512KiB, no redirects, dangerous header denial, curl argument array); capability allowlist (`rspanel-proto::capability`: host.metrics.read/containers.read/sites.read/databases.read) checking plugin scope + calling user permission intersection, Agent proxy with `plugins.capability_call` plugin-actor audit (no params logged)
+- [x] Plugin RPC and audit: `POST /api/v1/plugins/{id}/rpc` checks enabled/loaded/CSRF/user permission and returns `{status, payload}`; guest errors 422, runtime traps/limits 422 with auto-disable; `plugins.rpc` audit
+- [x] Sandboxed plugin UI: 5-minute HMAC `ui-ticket`; `GET /plugin-ui/{id}/{version}/{*path}` cookie-free validation of ticket + active user/permission + enabled plugin/version, only `ui/**`/`assets/**`, strict CSP (`frame-ancestors 'self'`), HTML no-store, ETag/304; security header middleware allows same-origin iframe; `PluginsPage` full install/upgrade/grant/edit/enable/disable/reload/uninstall and `PluginFrame` (sandbox=allow-scripts, postMessage source/pluginId/requestId/size validation)
+- [x] Tooling and example: `rspanel-ctl plugin pack|verify|keygen`; `examples/plugins/hello` example plugin (manifest/WIT impl/plugin.wasm/UI: ping/KV/notify/host metrics/timeout trap methods) and packaged artifact; unit tests, `plugins_it` integration test, OpenAPI and frontend generated artifacts in sync
 - [x] Plugin list empty state and navigation entry
 
 ## 13. System Settings & Operations
@@ -159,7 +164,7 @@ This file records **implemented and locally verified** user-facing capabilities.
 
 ## 14. Packaging, Installation & Engineering Foundation
 - [x] 19-crate Rust workspace and dependency boundaries; three-backend migration SQL (SQLite verified, PG/MySQL schema ready)
-- [x] OpenAPI 3.1 export (`docs/api/openapi.json`, 115 paths) and frontend generation drift check
+- [x] OpenAPI 3.1 export (`docs/api/openapi.json`) and frontend generation drift check
 - [x] React + TypeScript + Vite SPA embedded in `rspanel-server`, SPA fallback and static cache headers
 - [x] systemd units, `rspanel` system user/group (sysusers), tmpfiles (including `/var/log/rspanel`), config templates
 - [x] deb/rpm/pacman packaging scripts; local Debian arm64 `.deb` install/upgrade, systemd startup, component install, log center and API smoke verification
@@ -167,4 +172,4 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Local quality gates: cargo fmt/clippy/test, frontend lint/typecheck/test/build, OpenAPI generation check, docs link check, version consistency check
 
 ## Notes
-Unimplemented capabilities (database management, WASM plugins, system toolbox, multi-host M7/M8, etc.) are tracked in [roadmap.md](roadmap.md) under the same feature domains and N1–N4 tasks, and move here only after acceptance.
+Unimplemented capabilities (system toolbox, scheduler/backups, plugin SDK/repository, multi-host M7/M8, etc.) are tracked in [roadmap.md](roadmap.md) under the same feature domains and N1–N4 tasks, and move here only after acceptance.

@@ -36,12 +36,14 @@ fn hash_password(password: &str) -> Result<String> {
 struct Args {
     config: PathBuf,
     command: Option<String>,
+    subcommand: Option<String>,
     options: std::collections::HashMap<String, String>,
 }
 
 fn parse_args() -> Args {
     let mut config = PathBuf::from("/etc/rspanel/server.toml");
     let mut command = None;
+    let mut subcommand = None;
     let mut options = std::collections::HashMap::new();
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
@@ -61,11 +63,14 @@ fn parse_args() -> Args {
             }
         } else if command.is_none() {
             command = Some(a);
+        } else if command.as_deref() == Some("plugin") && subcommand.is_none() {
+            subcommand = Some(a);
         }
     }
     Args {
         config,
         command,
+        subcommand,
         options,
     }
 }
@@ -405,6 +410,113 @@ async fn run() -> Result<()> {
             );
             Ok(())
         }
+        Some("plugin") => match args.subcommand.as_deref() {
+            Some("pack") => {
+                let dir = PathBuf::from(
+                    args.options
+                        .get("dir")
+                        .ok_or_else(|| anyhow!("plugin pack requires --dir <directory>"))?,
+                );
+                let out =
+                    PathBuf::from(args.options.get("out").ok_or_else(|| {
+                        anyhow!("plugin pack requires --out <file.rspanel-plugin>")
+                    })?);
+                let key = args
+                    .options
+                    .get("key")
+                    .map(PathBuf::from)
+                    .map(|p| {
+                        let bytes = std::fs::read(&p)
+                            .with_context(|| format!("read signing key {}", p.display()))?;
+                        rspanel_plugin::package::parse_signing_key_bytes(&bytes)
+                            .map_err(|e| anyhow!(e.to_string()))
+                    })
+                    .transpose()?;
+                let size =
+                    rspanel_plugin::package::pack_directory_to_file(&dir, &out, key.as_ref())
+                        .map_err(|e| anyhow!(e.to_string()))?;
+                println!("packed {} ({} bytes)", out.display(), size);
+                Ok(())
+            }
+            Some("verify") => {
+                let package = PathBuf::from(
+                    args.options
+                        .get("package")
+                        .ok_or_else(|| anyhow!("plugin verify requires --package <file>"))?,
+                );
+                let bytes = std::fs::read(&package)
+                    .with_context(|| format!("read package {}", package.display()))?;
+                let mut keys = Vec::new();
+                if let Some(list) = args.options.get("trusted-key") {
+                    for item in list.split(',').filter(|s| !s.trim().is_empty()) {
+                        let p = PathBuf::from(item.trim());
+                        keys.push(
+                            rspanel_plugin::package::load_verifying_key_file(&p)
+                                .map_err(|e| anyhow!(e.to_string()))?,
+                        );
+                    }
+                }
+                let pkg = rspanel_plugin::package::unpack_package(
+                    &bytes,
+                    &keys,
+                    &rspanel_plugin::package::PackageLimits::default(),
+                )
+                .map_err(|e| anyhow!(e.to_string()))?;
+                println!("id: {}", pkg.manifest.id);
+                println!("name: {}", pkg.manifest.name);
+                println!("version: {}", pkg.manifest.version);
+                println!("abi: {}", pkg.manifest.abi);
+                println!("package_hash: {}", pkg.package_hash);
+                println!("signature_status: {:?}", pkg.signature_status);
+                println!("permissions: {}", pkg.manifest.permissions.join(", "));
+                println!("files: {}", pkg.files.len());
+                Ok(())
+            }
+            Some("keygen") => {
+                use rand::RngCore;
+                let dir = PathBuf::from(
+                    args.options
+                        .get("out-dir")
+                        .ok_or_else(|| anyhow!("plugin keygen requires --out-dir <directory>"))?,
+                );
+                let name = args
+                    .options
+                    .get("name")
+                    .cloned()
+                    .unwrap_or_else(|| "plugin-signing".into());
+                std::fs::create_dir_all(&dir)?;
+                let mut seed = [0u8; 32];
+                rand::thread_rng().fill_bytes(&mut seed);
+                let signing = rspanel_plugin::package::signing_key_from_seed(seed);
+                let priv_path = dir.join(format!("{name}.key"));
+                let pub_path = dir.join(format!("{name}.pub"));
+                std::fs::write(&priv_path, format!("{}\n", hex::encode(seed)))?;
+                std::fs::write(
+                    &pub_path,
+                    format!("{}\n", hex::encode(signing.verifying_key().to_bytes())),
+                )?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(
+                        &priv_path,
+                        std::fs::Permissions::from_mode(0o600),
+                    );
+                    let _ =
+                        std::fs::set_permissions(&pub_path, std::fs::Permissions::from_mode(0o644));
+                }
+                println!("private key: {} (0600)", priv_path.display());
+                println!("public key: {} (0644)", pub_path.display());
+                Ok(())
+            }
+            other => {
+                eprintln!("unknown plugin subcommand: {}", other.unwrap_or("(none)"));
+                eprintln!(
+                    "Usage: rspanel-ctl plugin <pack --dir DIR --out FILE [--key KEY]|verify --package FILE [--trusted-key PUB]|keygen --out-dir DIR [--name NAME]>"
+                );
+                std::process::exit(2);
+            }
+        },
         Some("doctor") => {
             let config = load_server_config(&args.config).context("load server config")?;
             let mut ok = true;

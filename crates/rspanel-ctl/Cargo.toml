@@ -13,6 +13,7 @@ rspanel-core.workspace = true
 rspanel-proto.workspace = true
 rspanel-storage.workspace = true
 rspanel-agent-client.workspace = true
+rspanel-plugin.workspace = true
 tokio.workspace = true
 serde_json.workspace = true
 uuid.workspace = true

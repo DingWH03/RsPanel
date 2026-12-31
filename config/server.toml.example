@@ -47,6 +47,7 @@ cookie_secure = "auto" # auto | always | never
 
 [plugin]
 enabled = true
+root = "/var/lib/rspanel/plugins"
 max_memory_mb = 64
 max_execution_ms = 5000
 # trusted_signing_keys = ["/etc/rspanel/plugin-trust/example.ed25519.pub"]

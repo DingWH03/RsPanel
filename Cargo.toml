@@ -1,5 +1,6 @@
 [workspace]
 resolver = "3"
+exclude = ["examples/plugins/hello"]
 members = [
     "crates/rspanel-core",
     "crates/rspanel-proto",
@@ -81,6 +82,10 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 utoipa = { version = "5", features = ["axum_extras", "uuid", "chrono"] }
 uuid = { version = "1", features = ["v7", "v4", "serde"] }
+wasmtime = { version = "52", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "wat"] }
+zstd = "0.14"
+wasmtime-wasi = { version = "52", default-features = false, features = ["p2"] }
+ed25519-dalek = "3"
 
 [profile.release]
 lto = "thin"

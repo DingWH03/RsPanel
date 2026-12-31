@@ -1,6 +1,6 @@
 # RsPanel User Guide
 
-> **Document status: v0.1.0 implementation baseline (unreleased).** The core M1–M5 vertical slice is implemented and verified locally on Debian 12 arm64. Items marked as planned or future (TOTP, API tokens, ACME, managed databases, Compose stacks, alert delivery, WASM plugins, multi-host) are not active yet; see [roadmap.md](../roadmap.md).
+> **Document status: v0.1.0 implementation baseline (unreleased).** The core M1–M5 vertical slice is implemented and verified locally on Debian 12 arm64. Items marked as planned or future (TOTP, API tokens, ACME, managed databases, Compose stacks, alert delivery, multi-host) are not active yet; see [roadmap.md](../roadmap.md).
 
 RsPanel is a self-hosted Linux server operations panel: monitor the host, open a terminal and manage files, deploy websites and reverse proxies, run databases, manage containers and an app store, configure firewall/SSH security, and control users, roles, audit and alerts from a browser. v0.1 manages a single Linux host (`local`); the [multi-host extension design](../multi-host.md) defines how remote hosts will be registered and managed in later releases (v0.2/v0.3).
 

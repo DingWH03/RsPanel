@@ -3215,7 +3215,204 @@
             "bearerAuth": []
           }
         ],
-        "summary": "List plugins",
+        "summary": "List installed plugins with manifest, status, and granted permissions",
+        "x-required-permission": "plugins:read"
+      }
+    },
+    "/api/v1/plugins/inspect": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Validate and inspect an uploaded plugin package (no install)",
+        "x-required-permission": "plugins:manage"
+      }
+    },
+    "/api/v1/plugins/install": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Install an uploaded plugin package (confirm unsigned, grant declared permissions)",
+        "x-required-permission": "plugins:manage"
+      }
+    },
+    "/api/v1/plugins/{id}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Uninstall plugin (confirm=true, optional purge_data=true)",
+        "x-required-permission": "plugins:manage"
+      }
+    },
+    "/api/v1/plugins/{id}/disable": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Disable plugin and unload WASM instance",
+        "x-required-permission": "plugins:manage"
+      }
+    },
+    "/api/v1/plugins/{id}/enable": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Enable plugin (instantiate WASM component and run init within limits)",
+        "x-required-permission": "plugins:manage"
+      }
+    },
+    "/api/v1/plugins/{id}/permissions": {
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Replace granted permissions for an installed plugin",
+        "x-required-permission": "plugins:manage"
+      }
+    },
+    "/api/v1/plugins/{id}/reload": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Reload enabled plugin from disk and re-run init",
+        "x-required-permission": "plugins:manage"
+      }
+    },
+    "/api/v1/plugins/{id}/rpc": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Invoke plugin handle RPC (plugin enabled; current user permissions intersect plugin grants)",
         "x-required-permission": "plugins:read"
       }
     },
@@ -3240,8 +3437,33 @@
             "bearerAuth": []
           }
         ],
-        "summary": "Issue plugin UI ticket",
+        "summary": "Issue short-lived plugin UI ticket for sandboxed iframe",
         "x-required-permission": "plugins:read"
+      }
+    },
+    "/api/v1/plugins/{id}/upgrade": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "202": {
+            "description": "Accepted Job"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Upgrade plugin to a newer package version (confirm unsigned, grant new permissions)",
+        "x-required-permission": "plugins:manage"
       }
     },
     "/api/v1/roles": {
@@ -4004,6 +4226,28 @@
         },
         "security": [],
         "summary": "Liveness"
+      }
+    },
+    "/plugin-ui/{plugin_id}/{version}/{*path}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Serve plugin UI static file using ui_ticket (no Cookie dependency; strict CSP)",
+        "x-required-permission": "ui_ticket"
       }
     },
     "/readyz": {

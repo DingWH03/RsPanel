@@ -120,7 +120,16 @@ export const API_PATHS = [
   "/api/v1/networks",
   "/api/v1/networks/{id}",
   "/api/v1/plugins",
+  "/api/v1/plugins/inspect",
+  "/api/v1/plugins/install",
+  "/api/v1/plugins/{id}",
+  "/api/v1/plugins/{id}/disable",
+  "/api/v1/plugins/{id}/enable",
+  "/api/v1/plugins/{id}/permissions",
+  "/api/v1/plugins/{id}/reload",
+  "/api/v1/plugins/{id}/rpc",
   "/api/v1/plugins/{id}/ui-ticket",
+  "/api/v1/plugins/{id}/upgrade",
   "/api/v1/roles",
   "/api/v1/settings",
   "/api/v1/sites",
@@ -145,6 +154,7 @@ export const API_PATHS = [
   "/api/v1/volumes/{name}",
   "/api/v1/ws/terminal/{session_id}",
   "/healthz",
+  "/plugin-ui/{plugin_id}/{version}/{*path}",
   "/readyz"
 ] as const;
 export type ApiPath = (typeof API_PATHS)[number];

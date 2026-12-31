@@ -154,4 +154,4 @@ sudo target/debug/rspanel-ctl setup-token
 
 ## 安装包冒烟
 
-`scripts/smoke.sh` 在已安装 `.deb` 并运行 `rspanel-server`/`rspanel-agent` 的主机上执行端到端 API 冒烟（认证初始化、Agent、容器 daemon 配置/网络卷列表与确认参数校验、应用商店本地源同步/目录/安装卸载、自定义 Compose 校验与生命周期、ACME 校验、审计）；CI 在 `reusable-build` 打包 job 中通过 `run_smoke=true` 自动执行，需为 server 设置 `RSPANEL_APPSTORE_ALLOW_LOCAL=1` 测试环境变量。
+`scripts/smoke.sh` 在已安装 `.deb` 并运行 `rspanel-server`/`rspanel-agent` 的主机上执行端到端 API 冒烟（认证初始化、Agent、容器 daemon 配置/网络卷列表与确认参数校验、应用商店本地源同步/目录/安装卸载、自定义 Compose 校验与生命周期、ACME 校验、示例插件安装/启用/RPC/UI 托管/卸载、审计）；CI 在 `reusable-build` 打包 job 中通过 `run_smoke=true` 自动执行，需为 server 设置 `RSPANEL_APPSTORE_ALLOW_LOCAL=1` 测试环境变量。

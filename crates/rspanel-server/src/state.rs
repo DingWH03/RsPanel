@@ -89,7 +89,8 @@ pub struct AppState {
     pub store: Store,
     pub agent: AgentClient,
     pub master_key: Arc<Vec<u8>>,
-    pub events: EventBus,
+    pub events: Arc<EventBus>,
+    pub plugins: Arc<crate::plugins::PluginManager>,
     pub terminals: Arc<Mutex<HashMap<String, TerminalSession>>>,
     pub login_limiter: StdMutex<HashMap<String, (u32, i64)>>,
 }

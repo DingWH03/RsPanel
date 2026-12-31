@@ -3,7 +3,6 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use rspanel_core::ids::{new_id, now_ms};
-use rspanel_plugin as plugin;
 use rspanel_proto::*;
 use rspanel_storage::{
     AlertChannelRow, AlertEventRow, AlertRuleRow, AuditRow, CertificateRow, JobRow, SiteRow,
@@ -2227,56 +2226,6 @@ pub async fn alert_deliveries_list(
     };
     let items: Vec<AlertDeliveryDto> = rows.into_iter().map(alert_delivery_dto).collect();
     Ok(Json(json!({"items": items})))
-}
-
-pub async fn plugins_list(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, ApiError> {
-    let auth = authenticate(&state, &headers).await?;
-    require_perm(&auth, "plugins:read")?;
-    let rows = state.store.list_plugins().await.map_err(db_err)?;
-    let items: Vec<PluginDto> = rows
-        .into_iter()
-        .map(|p| PluginDto {
-            id: p.id,
-            name: p.name,
-            version: p.version,
-            status: p.status,
-            signature_status: p.signature_status,
-            permissions: p.permissions,
-            installed_at: p.installed_at,
-        })
-        .collect();
-    Ok(Json(json!({"items": items})))
-}
-
-pub async fn plugin_ui_ticket(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-) -> Result<Json<Value>, ApiError> {
-    let auth = authenticate(&state, &headers).await?;
-    require_perm(&auth, "plugins:read")?;
-    check_csrf(&auth, &headers)?;
-    let plugin = state
-        .store
-        .list_plugins()
-        .await
-        .map_err(db_err)?
-        .into_iter()
-        .find(|p| p.id == id)
-        .ok_or_else(|| ApiError::not_found("plugin not found"))?;
-    let expires_at = now_ms() + 5 * 60_000;
-    let ticket = plugin::issue_ui_ticket(
-        &state.master_key,
-        &auth.user_id,
-        &plugin.id,
-        &plugin.version,
-        "local",
-        expires_at,
-    );
-    Ok(Json(json!({"ticket": ticket, "expires_at": expires_at})))
 }
 
 pub async fn system_info(

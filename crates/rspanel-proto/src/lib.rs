@@ -1,5 +1,6 @@
 #![recursion_limit = "512"]
 //! Wire contracts shared by server, agent, gateway, CLI and frontend generation.
+pub mod capability;
 pub mod container_contract;
 pub mod database_contract;
 use serde::{Deserialize, Serialize};
@@ -789,8 +790,17 @@ pub struct PluginDto {
     pub version: String,
     pub status: String,
     pub signature_status: String,
+    /// Granted permissions currently active for this plugin.
     pub permissions: Vec<String>,
+    /// Permissions declared by the plugin manifest (may exceed granted).
+    pub declared_permissions: Vec<String>,
+    pub manifest: Value,
+    pub package_hash: String,
+    pub last_error: Option<String>,
+    pub source: String,
     pub installed_at: i64,
+    pub enabled_at: Option<i64>,
+    pub updated_at: i64,
 }
 
 // ---------- System / settings ----------
@@ -1096,8 +1106,18 @@ pub fn openapi_document() -> Value {
             "/api/v1/alert-events/{id}/ack": {"post": post("Acknowledge an alert event", "alerts:manage")},
             "/api/v1/alert-events/{id}/resolve": {"post": post("Manually resolve an alert event", "alerts:manage")},
             "/api/v1/alert-deliveries": {"get": op("List alert delivery attempts", "alerts:read")},
-            "/api/v1/plugins": {"get": op("List plugins", "plugins:read")},
-            "/api/v1/plugins/{id}/ui-ticket": {"post": post("Issue plugin UI ticket", "plugins:read")},
+            "/api/v1/plugins": {"get": op("List installed plugins with manifest, status, and granted permissions", "plugins:read")},
+            "/api/v1/plugins/inspect": {"post": post("Validate and inspect an uploaded plugin package (no install)", "plugins:manage")},
+            "/api/v1/plugins/install": {"post": post("Install an uploaded plugin package (confirm unsigned, grant declared permissions)", "plugins:manage")},
+            "/api/v1/plugins/{id}/upgrade": {"post": post("Upgrade plugin to a newer package version (confirm unsigned, grant new permissions)", "plugins:manage")},
+            "/api/v1/plugins/{id}/enable": {"post": post("Enable plugin (instantiate WASM component and run init within limits)", "plugins:manage")},
+            "/api/v1/plugins/{id}/disable": {"post": post("Disable plugin and unload WASM instance", "plugins:manage")},
+            "/api/v1/plugins/{id}/reload": {"post": post("Reload enabled plugin from disk and re-run init", "plugins:manage")},
+            "/api/v1/plugins/{id}/permissions": {"patch": op("Replace granted permissions for an installed plugin", "plugins:manage")},
+            "/api/v1/plugins/{id}/rpc": {"post": post("Invoke plugin handle RPC (plugin enabled; current user permissions intersect plugin grants)", "plugins:read")},
+            "/api/v1/plugins/{id}/ui-ticket": {"post": post("Issue short-lived plugin UI ticket for sandboxed iframe", "plugins:read")},
+            "/api/v1/plugins/{id}": {"delete": post("Uninstall plugin (confirm=true, optional purge_data=true)", "plugins:manage")},
+            "/plugin-ui/{plugin_id}/{version}/{*path}": {"get": op("Serve plugin UI static file using ui_ticket (no Cookie dependency; strict CSP)", "ui_ticket")},
             "/api/v1/system/info": {"get": op("Server info", "authenticated")},
             "/api/v1/system/ops-info": {"get": op("Effective panel operations info (bind/public_url/db/logging/retention)", "settings:read")},
             "/api/v1/system/upgrade-info": {"get": op("Current version and upgrade guidance", "settings:read")},

@@ -1,0 +1,21 @@
+id: com.example.hello
+name: Hello Plugin
+version: 1.0.0
+description: Minimal RsPanel example plugin with KV, notification and host metrics capability.
+author: RsPanel
+license: MIT
+abi: "1.0.0"
+min_rspanel_version: "0.1.0"
+permissions:
+  - kv
+  - log
+  - notify
+  - capability:host.metrics.read@all
+limits:
+  memory_mb: 32
+  timeout_ms: 3000
+ui:
+  entry: ui/index.html
+  pages:
+    - path: /
+      title: Hello Plugin

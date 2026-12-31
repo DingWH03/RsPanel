@@ -245,11 +245,11 @@ erDiagram
 
 ### 3.9 插件
 
-**`plugins`**：`id`（插件 ID，如 `com.example.hello`）、`name`、`version`、`manifest_json`、`package_hash`、`signature_status`（`verified`/`unsigned`/`invalid`）、`status`（`installed`/`enabled`/`disabled`/`error`）、`installed_at`、`updated_at`、`enabled_at` NULL、`last_error` NULL、`source`（`upload`/`repository`）。
+**`plugins`**：`id`（插件 ID，如 `com.example.hello`）、`name`、`version`、`manifest_json`（序列化 `PluginManifest`）、`package_hash`（规范化内容 `sha256:<hex>`）、`signature_status`（`verified`/`unsigned`/`invalid`）、`status`（`installed`/`enabled`/`disabled`/`error`）、`installed_at`、`updated_at`、`enabled_at` NULL、`last_error` NULL、`source`（`upload`/`repository`）；包文件位于 `[plugin] root`（默认 `/var/lib/rspanel/plugins/<id>/<version>/`，0700/0600）。
 
 **`plugin_permissions`**：`plugin_id`（FK CASCADE）、`permission`（规范字符串：`kv`、`notify`、`log`、`http:<origin>`、`http:*`、`capability:<capability-id>@<scope>`，如 `capability:host.metrics.read@all` / `capability:containers.read@host:<id>`）、`granted_by`、`granted_at`；主键 `(plugin_id, permission)`。
 
-**`plugin_kv`**：`plugin_id`（FK CASCADE）、`key`（VARCHAR(255)）、`value_json`、`updated_at`；主键 `(plugin_id, key)`；配额默认 1 MiB / 10k 键。
+**`plugin_kv`**：实际列名 `plugin_id`、`kv_key`（VARCHAR(255)）、`value_json`（字符串值文本）、`updated_at`；主键 `(plugin_id, kv_key)`；配额 1 MiB / 10k 键，写入时校验。
 
 ### 3.10 计划任务与备份（v0.2 预留）
 

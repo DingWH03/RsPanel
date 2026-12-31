@@ -155,8 +155,13 @@
 
 ## 12. 插件系统
 
-- [x] 插件 manifest 解析/校验、权限词法校验、签名策略校验基础库
-- [x] 插件 UI ticket HMAC 签发/校验；插件列表与 UI ticket API/页面
+- [x] WASM Component Model（`wasmtime 52`）插件运行时：`rspanel:plugin@1.0.0` WIT（`init`/`handle` 导出；KV/日志/HTTP/notify/capability 导入）；fuel+epoch 超时（默认 5s/可下调）与 StoreLimits 内存上限（默认 64MiB/可下调）；最小默认拒绝 WASI 上下文（无 preopen/环境/参数/socket）；trap/超限捕获并自动卸载置 error + 系统审计 + SSE
+- [x] 插件包 `.rspanel-plugin`（zstd+tar）：32MiB/1000 条目/16MiB 单文件限制、仅普通文件、路径穿越/链接/未知目录拒绝、manifest/ABI/semver/limits/UI 入口/权限词表校验；规范内容哈希 `sha256` 与 Ed25519 签名策略（信任根为空时 unsigned 必须 `confirm_unsigned=true`；配置信任根后强制验签）
+- [x] 插件生命周期 API/仓储/审计：列表（manifest/declared 与 granted 权限/状态/错误/时间）、inspect、安装、升级（同 id/版本更高/新增权限必须显式授权；先加载初始化新实例再原子写入并替换，失败保留旧版本）、enable/disable/reload、PATCH permissions、卸载（`confirm=true`，默认保留 KV，`purge_data=true` 清理）；SSE `plugin.status`/`plugin.notification`；服务启动自动加载 enabled 插件
+- [x] 插件 host ABI 代理：KV 配额（1MiB/10k 键/键值限制）与 SQL `plugin_kv` 仓储；notify SSE + 单次速率限制；HTTP 出站（仅 HTTPS、origin 授权、SSRF/私网/环回/元数据拒绝+IP 固定、5s、512KiB、无重定向、危险头拒绝、curl 参数数组）；capability 白名单（`rspanel-proto::capability`：host.metrics.read/containers.read/sites.read/databases.read）校验插件 scope 与调用用户权限交集、Agent 代理与 `plugins.capability_call` 插件 actor 审计（不记参数）
+- [x] 插件 RPC 与审计：`POST /api/v1/plugins/{id}/rpc` 校验启用/加载/CSRF/用户权限，返回 `{status, payload}`；插件 guest 错误 422，runtime trap/超限 422 并自动禁用；`plugins.rpc` 审计
+- [x] 插件 UI 沙箱：`POST /api/v1/plugins/{id}/ui-ticket` 签发 5 分钟 HMAC ticket；`GET /plugin-ui/{id}/{version}/{*path}` 无 Cookie 校验 ticket+用户 active/plugins:read+插件 enabled/version，仅托管 `ui/**`/`assets/**`，严格 CSP（frame-ancestors 'self'）、HTML no-store、ETag/304；安全头中间件允许同源 iframe；前端 `PluginsPage` 完整安装/升级/授权/权限编辑/启停/重载/卸载与 `PluginFrame`（sandbox=allow-scripts，postMessage 校验 source/pluginId/requestId/大小）桥
+- [x] 工具与示例：`rspanel-ctl plugin pack|verify|keygen`；`examples/plugins/hello` 示例插件（manifest/WIT 实现/plugin.wasm/UI：ping/KV/notify/host metrics/超时 trap 测试方法）与打包产物；`rspanel-plugin` 单测、`plugins_it` 集成测试、OpenAPI 与前端生成物同步
 - [x] 插件列表空状态与基础入口
 
 ## 13. 系统设置与运维
@@ -184,4 +189,4 @@
 
 ## 说明
 
-- 未实现能力（如数据库纳管、WASM 插件、系统工具箱、多机 M7/M8 等）不在本文件宣称；请按 [roadmap.md](roadmap.md) 的成熟产品功能分解总览与 N1–N4 任务推进，验收通过后移入本文件。
+- 未实现能力（如系统工具箱、计划任务/备份、插件 SDK/仓库、多机 M7/M8 等）不在本文件宣称；请按 [roadmap.md](roadmap.md) 的成熟产品功能分解总览与 N1–N4 任务推进，验收通过后移入本文件。

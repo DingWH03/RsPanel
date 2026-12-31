@@ -345,6 +345,7 @@ pub mod config {
     #[serde(default, deny_unknown_fields)]
     pub struct PluginConfig {
         pub enabled: bool,
+        pub root: String,
         pub max_memory_mb: u64,
         pub max_execution_ms: u64,
         pub trusted_signing_keys: Vec<String>,
@@ -353,6 +354,7 @@ pub mod config {
         fn default() -> Self {
             Self {
                 enabled: true,
+                root: "/var/lib/rspanel/plugins".into(),
                 max_memory_mb: 64,
                 max_execution_ms: 5000,
                 trusted_signing_keys: vec![],

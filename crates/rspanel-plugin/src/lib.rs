@@ -1,4 +1,6 @@
-//! Plugin manifest, permissions and UI ticket helpers (M1 foundation; WASM runtime in M5).
+//! Plugin manifest, permissions, package and WASM runtime helpers.
+pub mod package;
+pub mod runtime;
 use base64::Engine;
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
@@ -17,6 +19,14 @@ pub enum PluginError {
     Signature(String),
     #[error("invalid ticket: {0}")]
     Ticket(String),
+    #[error("package error: {0}")]
+    Package(String),
+    #[error("plugin returned error: {0}")]
+    GuestError(String),
+    #[error("runtime error: {0}")]
+    Runtime(String),
+    #[error("plugin resource limit: {0}")]
+    ResourceLimit(String),
 }
 
 pub const CAPABILITY_IDS: &[&str] = &[
@@ -26,7 +36,39 @@ pub const CAPABILITY_IDS: &[&str] = &[
     "databases.read",
 ];
 
+fn valid_semver(v: &str) -> bool {
+    if v.is_empty() || v.len() > 64 {
+        return false;
+    }
+    let core = v.split(['-', '+']).next().unwrap_or("");
+    let parts: Vec<&str> = core.split('.').collect();
+    if parts.len() != 3 {
+        return false;
+    }
+    if !parts
+        .iter()
+        .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+    {
+        return false;
+    }
+    v.chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))
+}
+
+pub fn version_is_newer(candidate: &str, current: &str) -> bool {
+    fn nums(v: &str) -> Vec<u64> {
+        v.split(['-', '+'])
+            .next()
+            .unwrap_or("")
+            .split('.')
+            .map(|p| p.parse::<u64>().unwrap_or(0))
+            .collect()
+    }
+    nums(candidate).iter().cmp(nums(current).iter()).is_gt()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
 pub struct PluginLimits {
     #[serde(default)]
     pub memory_mb: Option<u64>,
@@ -35,6 +77,7 @@ pub struct PluginLimits {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
 pub struct PluginUi {
     pub entry: Option<String>,
     #[serde(default)]
@@ -42,6 +85,7 @@ pub struct PluginUi {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PluginManifest {
     pub id: String,
     pub name: String,
@@ -63,6 +107,15 @@ pub struct PluginManifest {
     pub ui: Option<PluginUi>,
 }
 
+impl PluginLimits {
+    pub fn effective_memory_mb(&self) -> u64 {
+        self.memory_mb.unwrap_or(64)
+    }
+    pub fn effective_timeout_ms(&self) -> u64 {
+        self.timeout_ms.unwrap_or(5000)
+    }
+}
+
 pub fn parse_manifest(yaml: &str) -> Result<PluginManifest, PluginError> {
     let m: PluginManifest =
         serde_yaml::from_str(yaml).map_err(|e| PluginError::Manifest(e.to_string()))?;
@@ -72,7 +125,7 @@ pub fn parse_manifest(yaml: &str) -> Result<PluginManifest, PluginError> {
 
 pub fn validate_manifest(m: &PluginManifest) -> Result<(), PluginError> {
     if m.id.is_empty()
-        || m.id.len() > 128
+        || m.id.len() > 64
         || !m
             .id
             .chars()
@@ -80,29 +133,71 @@ pub fn validate_manifest(m: &PluginManifest) -> Result<(), PluginError> {
     {
         return Err(PluginError::Manifest("invalid plugin id".into()));
     }
-    if m.name.trim().is_empty() || m.version.trim().is_empty() {
+    if m.name.trim().is_empty() || m.name.len() > 128 {
         return Err(PluginError::Manifest(
-            "name and version are required".into(),
+            "name is required and must be <=128 chars".into(),
         ));
     }
-    if !m.abi.starts_with("1.") {
+    if !valid_semver(&m.version) {
+        return Err(PluginError::Manifest(
+            "version must be semver (e.g. 1.0.0)".into(),
+        ));
+    }
+    if m.description.as_ref().is_some_and(|s| s.len() > 4096)
+        || m.author.as_ref().is_some_and(|s| s.len() > 256)
+        || m.license.as_ref().is_some_and(|s| s.len() > 128)
+    {
+        return Err(PluginError::Manifest(
+            "manifest metadata field too long".into(),
+        ));
+    }
+    if !m.abi.starts_with("1.") || m.abi.len() > 32 {
         return Err(PluginError::Manifest(format!(
             "unsupported ABI version: {}",
             m.abi
         )));
     }
-    if m.limits.memory_mb.unwrap_or(64) > 64 {
+    if m.limits.effective_memory_mb() == 0 || m.limits.effective_memory_mb() > 64 {
         return Err(PluginError::Manifest(
-            "memory limit exceeds host cap 64 MiB".into(),
+            "memory limit must be 1..=64 MiB".into(),
         ));
     }
-    if m.limits.timeout_ms.unwrap_or(5000) > 5000 {
+    if m.limits.effective_timeout_ms() == 0 || m.limits.effective_timeout_ms() > 5000 {
+        return Err(PluginError::Manifest("timeout must be 1..=5000 ms".into()));
+    }
+    if let Some(min) = &m.min_rspanel_version {
+        if !valid_semver(min) {
+            return Err(PluginError::Manifest(
+                "min_rspanel_version must be semver".into(),
+            ));
+        }
+        if version_is_newer(min, env!("CARGO_PKG_VERSION")) {
+            return Err(PluginError::Manifest(format!(
+                "plugin requires RsPanel {min} (current {})",
+                env!("CARGO_PKG_VERSION")
+            )));
+        }
+    }
+    if let Some(ui) = &m.ui
+        && let Some(entry) = &ui.entry
+        && (!entry.starts_with("ui/")
+            || entry.contains("..")
+            || entry.contains('\\')
+            || entry.len() > 200
+            || entry.chars().any(|c| c.is_control()))
+    {
         return Err(PluginError::Manifest(
-            "timeout exceeds host cap 5000 ms".into(),
+            "ui.entry must be a safe path under ui/".into(),
         ));
     }
+    let mut seen = std::collections::BTreeSet::new();
     for p in &m.permissions {
         validate_permission(p)?;
+        if !seen.insert(p.as_str()) {
+            return Err(PluginError::Permission(format!(
+                "duplicate permission: {p}"
+            )));
+        }
     }
     Ok(())
 }
@@ -112,11 +207,24 @@ pub fn validate_permission(p: &str) -> Result<(), PluginError> {
         return Ok(());
     }
     if let Some(origin) = p.strip_prefix("http:") {
-        if origin == "*" || origin.starts_with("https://") {
+        if origin == "*" {
             return Ok(());
         }
+        if let Some(host) = origin.strip_prefix("https://") {
+            let host = host.strip_suffix('/').unwrap_or(host);
+            let valid_host = !host.is_empty()
+                && host.len() <= 255
+                && !host.contains(['/', '?', '#', '@'])
+                && !host.chars().any(|c| c.is_whitespace() || c.is_control())
+                && host
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '-' | '[' | ']'));
+            if valid_host {
+                return Ok(());
+            }
+        }
         return Err(PluginError::Permission(format!(
-            "http permission must use https origin or http:*: {p}"
+            "http permission must be an https origin (scheme://host[:port]) or http:*: {p}"
         )));
     }
     if let Some(rest) = p.strip_prefix("capability:") {
@@ -125,12 +233,15 @@ pub fn validate_permission(p: &str) -> Result<(), PluginError> {
                 "capability permission requires @scope".into(),
             ));
         };
-        if !CAPABILITY_IDS.contains(&cap) {
+        if rspanel_proto::capability::get(cap).is_none() || !CAPABILITY_IDS.contains(&cap) {
             return Err(PluginError::Permission(format!(
                 "unknown capability id: {cap}"
             )));
         }
-        if scope == "all" || scope.starts_with("host:") || scope.starts_with("group:") {
+        if scope == "all"
+            || (scope.starts_with("host:") && scope.len() > "host:".len())
+            || (scope.starts_with("group:") && scope.len() > "group:".len())
+        {
             return Ok(());
         }
         return Err(PluginError::Permission(format!(
@@ -140,7 +251,7 @@ pub fn validate_permission(p: &str) -> Result<(), PluginError> {
     Err(PluginError::Permission(format!("unknown permission: {p}")))
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SignatureStatus {
     Verified,
     Unsigned,
@@ -155,14 +266,8 @@ pub fn check_signature_policy(
     signature_valid: bool,
 ) -> Result<SignatureStatus, PluginError> {
     if trust_roots == 0 {
-        if signature_present && !signature_valid {
-            return Err(PluginError::Signature("invalid plugin signature".into()));
-        }
-        return Ok(if signature_present {
-            SignatureStatus::Verified
-        } else {
-            SignatureStatus::Unsigned
-        });
+        let _ = (signature_present, signature_valid);
+        return Ok(SignatureStatus::Unsigned);
     }
     if !signature_present {
         return Err(PluginError::Signature(
@@ -252,12 +357,24 @@ limits:
         assert_eq!(m.id, "com.example.hello");
         assert!(validate_permission("capability:containers.list.read@all").is_err());
         assert!(validate_permission("http:http://insecure.example").is_err());
-        assert!(parse_manifest("id: BAD\nname: x\nversion: 1\nabi: 1.0.0").is_err());
+        assert!(validate_permission("http:https://api.example.com/path").is_err());
+        assert!(validate_permission("http:https://api.example.com:8443").is_ok());
+        assert!(parse_manifest("id: BAD\nname: x\nversion: 1.0.0\nabi: 1.0.0").is_err());
+        assert!(parse_manifest("id: good\nname: x\nversion: 1\nabi: 1.0.0").is_err());
+        assert!(
+            parse_manifest("id: good\nname: x\nversion: 1.0.0\nabi: 1.0.0\nui:\n  entry: ../x")
+                .is_err()
+        );
+        assert!(version_is_newer("1.2.0", "1.1.9"));
     }
     #[test]
     fn signature_policy_and_tickets() {
         assert_eq!(
             check_signature_policy(0, false, false).unwrap(),
+            SignatureStatus::Unsigned
+        );
+        assert_eq!(
+            check_signature_policy(0, true, true).unwrap(),
             SignatureStatus::Unsigned
         );
         assert!(check_signature_policy(1, false, false).is_err());

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { api, apiUrl, qs, refreshCsrf } from '../api/client';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { api, apiUrl, basePath, qs, refreshCsrf } from '../api/client';
 import { useApp } from '../app/context';
 import { Card, Empty, ErrorBox, PageHeader, Table } from '../components/ui';
 import { formatTs } from '../lib/format';
@@ -467,45 +467,339 @@ export function AlertsPage() {
   );
 }
 
-interface Plugin { id: string; name: string; version: string; status: string; signature_status: string; permissions: string[]; installed_at: number }
+interface PluginManifest {
+  id: string; name: string; version: string; abi: string;
+  description?: string | null; author?: string | null; license?: string | null;
+  permissions: string[];
+  ui?: { entry?: string | null; pages?: Array<{ path?: string; title?: string }> } | null;
+  limits?: { memory_mb?: number | null; timeout_ms?: number | null };
+}
+interface Plugin {
+  id: string; name: string; version: string; status: string; signature_status: string;
+  permissions: string[]; declared_permissions: string[]; manifest: PluginManifest;
+  package_hash: string; last_error?: string | null; source: string;
+  installed_at: number; enabled_at?: number | null; updated_at: number;
+}
+interface PluginInspect {
+  manifest: PluginManifest;
+  declared_permissions: string[];
+  package_hash: string;
+  signature_status: string;
+  ui_entry?: string | null;
+  files: string[];
+}
+
+async function fileToBase64(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function PluginFrame({ plugin, onClose }: { plugin: Plugin; onClose: () => void }) {
+  const { t } = useApp();
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const seenRef = useRef<Set<string>>(new Set());
+  const [ticket, setTicket] = useState('');
+  const [error, setError] = useState<unknown>(null);
+  const [bridgeLog, setBridgeLog] = useState('');
+
+  useEffect(() => {
+    let disposed = false;
+    seenRef.current = new Set();
+    setTicket('');
+    setError(null);
+    async function open() {
+      try {
+        const res = await api<{ ticket: string }>(`/plugins/${plugin.id}/ui-ticket`, { method: 'POST' });
+        if (!disposed) setTicket(res.ticket);
+      } catch (err) { if (!disposed) setError(err); }
+    }
+    void open();
+    return () => { disposed = true; };
+  }, [plugin.id, plugin.version]);
+
+  useEffect(() => {
+    async function onMessage(event: MessageEvent) {
+      const iframe = iframeRef.current;
+      if (!iframe || event.source !== iframe.contentWindow) return;
+      const data = event.data as Record<string, unknown> | null;
+      if (!data || typeof data !== 'object') return;
+      if (data.source !== 'rspanel-plugin' || data.pluginId !== plugin.id) return;
+      let rawSize = 0;
+      try { rawSize = JSON.stringify(data).length; } catch { return; }
+      if (rawSize > 64 * 1024) return;
+      if (data.kind === 'ready') return;
+      if (data.kind !== 'rpc') return;
+      const requestId = typeof data.requestId === 'string' ? data.requestId : '';
+      const method = typeof data.method === 'string' ? data.method.slice(0, 128) : '';
+      if (!requestId || requestId.length > 128 || !method) return;
+      if (seenRef.current.has(requestId)) return;
+      if (seenRef.current.size > 1000) seenRef.current.clear();
+      seenRef.current.add(requestId);
+      const hostId = typeof data.host_id === 'string' && data.host_id ? data.host_id : undefined;
+      const payload = data.payload ?? {};
+      try {
+        const result = await api<{ status: number; payload: unknown }>(`/plugins/${plugin.id}/rpc`, {
+          method: 'POST',
+          body: JSON.stringify({ method, payload, host_id: hostId }),
+        });
+        setBridgeLog(`rpc ${method} -> ${result.status}`);
+        iframe.contentWindow?.postMessage({
+          source: 'rspanel-host', pluginId: plugin.id, requestId, kind: 'rpc-result', ok: true, result,
+        }, '*');
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        setBridgeLog(`rpc ${method} failed`);
+        iframe.contentWindow?.postMessage({
+          source: 'rspanel-host', pluginId: plugin.id, requestId, kind: 'rpc-result', ok: false, error: message,
+        }, '*');
+      }
+    }
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [plugin.id]);
+
+  const entry = plugin.manifest?.ui?.entry || '';
+  const src = ticket && entry
+    ? `${basePath}/plugin-ui/${encodeURIComponent(plugin.id)}/${encodeURIComponent(plugin.version)}/${entry.split('/').map(encodeURIComponent).join('/')}?ticket=${encodeURIComponent(ticket)}`
+    : '';
+  return (
+    <Card
+      title={`${t('plugins.uiTitle')} · ${plugin.name} ${plugin.version}`}
+      actions={(
+        <div className="inline-form">
+          <span className="muted small">{bridgeLog}</span>
+          <button className="btn btn-sm" onClick={onClose}>{t('common.close')}</button>
+        </div>
+      )}
+    >
+      <ErrorBox error={error} />
+      {!entry && <div className="alert alert-warn">{t('plugins.noUi')}</div>}
+      {src && (
+        <iframe
+          ref={iframeRef}
+          title={`${plugin.id} plugin ui`}
+          src={src}
+          sandbox="allow-scripts"
+          style={{ width: '100%', height: 540, border: '1px solid var(--border, #334155)', borderRadius: 8, background: '#fff' }}
+        />
+      )}
+    </Card>
+  );
+}
 
 export function PluginsPage() {
   const { t } = useApp();
   const [plugins, setPlugins] = useState<Plugin[]>([]);
+  const [runtimeEnabled, setRuntimeEnabled] = useState(true);
   const [error, setError] = useState<unknown>(null);
-  const [ticket, setTicket] = useState('');
+  const [message, setMessage] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [packageB64, setPackageB64] = useState('');
+  const [inspect, setInspect] = useState<PluginInspect | null>(null);
+  const [granted, setGranted] = useState<string[]>([]);
+  const [confirmUnsigned, setConfirmUnsigned] = useState(false);
+  const [targetId, setTargetId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [permTarget, setPermTarget] = useState<Plugin | null>(null);
+  const [permDraft, setPermDraft] = useState<string[]>([]);
+  const [framePlugin, setFramePlugin] = useState<Plugin | null>(null);
 
   const load = useCallback(async () => {
-    try { setPlugins((await api<{ items: Plugin[] }>('/plugins')).items); setError(null); } catch (err) { setError(err); }
+    try {
+      const res = await api<{ items: Plugin[]; runtime_enabled: boolean }>('/plugins');
+      setPlugins(res.items);
+      setRuntimeEnabled(res.runtime_enabled);
+      setError(null);
+      setFramePlugin((current) => {
+        if (!current) return null;
+        const fresh = res.items.find((p) => p.id === current.id && p.status === 'enabled' && p.version === current.version);
+        return fresh || null;
+      });
+    } catch (err) { setError(err); }
   }, []);
   useEffect(() => { void load(); }, [load]);
 
-  async function getTicket(id: string) {
-    setError(null);
+  async function inspectFile(selected: File | null) {
+    if (!selected) return;
+    setError(null); setMessage(''); setInspect(null); setPackageB64('');
+    setBusy(true);
     try {
-      const res = await api<{ ticket: string; expires_at: number }>(`/plugins/${id}/ui-ticket`, { method: 'POST' });
-      setTicket(res.ticket);
-    } catch (err) { setError(err); }
+      const b64 = await fileToBase64(selected);
+      const res = await api<PluginInspect>('/plugins/inspect', {
+        method: 'POST',
+        body: JSON.stringify({ package_base64: b64 }),
+      });
+      setPackageB64(b64);
+      setInspect(res);
+      setGranted(res.declared_permissions);
+      setConfirmUnsigned(false);
+    } catch (err) { setError(err); } finally { setBusy(false); }
+  }
+
+  async function submitPackage(e: FormEvent) {
+    e.preventDefault();
+    if (!packageB64 || !inspect) return;
+    setError(null); setMessage(''); setBusy(true);
+    try {
+      const body = JSON.stringify({
+        package_base64: packageB64,
+        confirm_unsigned: confirmUnsigned,
+        granted_permissions: granted,
+      });
+      const res = targetId
+        ? await api<Plugin>(`/plugins/${targetId}/upgrade`, { method: 'POST', body })
+        : await api<Plugin>('/plugins/install', { method: 'POST', body });
+      setMessage(`${modifyLabel(targetId) || t('plugins.install')} ${res.name} ${res.version} ✓`);
+      setInspect(null); setPackageB64(''); setFile(null); setTargetId('');
+      await load();
+    } catch (err) { setError(err); } finally { setBusy(false); }
+  }
+
+  function modifyLabel(id: string) { return id ? t('plugins.upgrade') : ''; }
+
+  async function action(plugin: Plugin, act: 'enable' | 'disable' | 'reload') {
+    setError(null); setMessage(''); setBusy(true);
+    try {
+      await api(`/plugins/${plugin.id}/${act}`, { method: 'POST' });
+      setMessage(`${plugin.name}: ${act} ✓`);
+      await load();
+    } catch (err) { setError(err); } finally { setBusy(false); }
+  }
+
+  async function savePermissions(e: FormEvent) {
+    e.preventDefault();
+    if (!permTarget) return;
+    setError(null); setMessage(''); setBusy(true);
+    try {
+      await api(`/plugins/${permTarget.id}/permissions`, {
+        method: 'PATCH',
+        body: JSON.stringify({ permissions: permDraft }),
+      });
+      setMessage(`${permTarget.name}: ${t('plugins.permissionsSaved')}`);
+      setPermTarget(null);
+      await load();
+    } catch (err) { setError(err); } finally { setBusy(false); }
+  }
+
+  async function uninstall(plugin: Plugin) {
+    if (!window.confirm(`${t('plugins.uninstallConfirm')} ${plugin.name} (${plugin.id})?`)) return;
+    setError(null); setMessage(''); setBusy(true);
+    try {
+      await api(`/plugins/${plugin.id}?confirm=true`, { method: 'DELETE' });
+      setMessage(`${plugin.name} ${t('plugins.uninstalled')}`);
+      if (framePlugin?.id === plugin.id) setFramePlugin(null);
+      await load();
+    } catch (err) { setError(err); } finally { setBusy(false); }
   }
 
   return (
     <>
       <PageHeader title={t('plugins.title')} actions={<button className="btn" onClick={() => void load()}>{t('common.refresh')}</button>} />
-      <div className="alert alert-info">{t('plugins.manifestOnly')}</div>
       <ErrorBox error={error} />
-      <Card>
-        <Table head={[t('common.name'), 'Version', 'Status', 'Signature', 'Permissions', t('common.time'), '']}>
-          {plugins.length === 0 && <tr><td colSpan={7}><Empty /></td></tr>}
+      {message && <div className="alert alert-info">{message}</div>}
+      {!runtimeEnabled && <div className="alert alert-warn">{t('plugins.runtimeDisabled')}</div>}
+
+      <Card title={t('plugins.installTitle')}>
+        <form className="form-grid" onSubmit={submitPackage}>
+          <label>{t('plugins.target')}
+            <select value={targetId} onChange={(e) => { setTargetId(e.target.value); setInspect(null); setPackageB64(''); }}>
+              <option value="">{t('plugins.newInstall')}</option>
+              {plugins.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.version})</option>)}
+            </select>
+          </label>
+          <label>{t('plugins.packageFile')}
+            <input
+              type="file"
+              accept=".rspanel-plugin,application/octet-stream"
+              onChange={(e) => { const f = e.target.files?.[0] || null; setFile(f); void inspectFile(f); }}
+            />
+          </label>
+          {busy && <span className="muted">{t('plugins.working')}</span>}
+          {inspect && (
+            <div className="alert alert-info" style={{ gridColumn: '1 / -1' }}>
+              <div><strong>{inspect.manifest.name}</strong> <span className="mono">{inspect.manifest.id}</span> v{inspect.manifest.version} · ABI {inspect.manifest.abi}</div>
+              <div className="muted small mono">{inspect.package_hash} · {inspect.signature_status}</div>
+              <div style={{ marginTop: 8 }}>
+                <strong>{t('plugins.permissions')}</strong>
+                {inspect.declared_permissions.length === 0 && <span className="muted"> ({t('plugins.noPermissions')})</span>}
+                <div className="inline-form" style={{ marginTop: 4 }}>
+                  {inspect.declared_permissions.map((perm) => (
+                    <label key={perm} className="checkbox">
+                      <input
+                        type="checkbox"
+                        checked={granted.includes(perm)}
+                        onChange={(e) => setGranted(e.target.checked ? [...granted, perm] : granted.filter((x) => x !== perm))}
+                      /> <span className="mono">{perm}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              {inspect.signature_status !== 'verified' && (
+                <label className="checkbox" style={{ marginTop: 8 }}>
+                  <input type="checkbox" checked={confirmUnsigned} onChange={(e) => setConfirmUnsigned(e.target.checked)} />
+                  {t('plugins.confirmUnsigned')}
+                </label>
+              )}
+              <div style={{ marginTop: 8 }}>
+                <button className="btn btn-primary" disabled={busy || !packageB64}>
+                  {targetId ? t('plugins.upgrade') : t('plugins.install')}
+                </button>
+                {file && <span className="muted small"> · {file.name}</span>}
+              </div>
+            </div>
+          )}
+        </form>
+      </Card>
+
+      {permTarget && (
+        <Card title={`${t('plugins.editPermissions')} · ${permTarget.name}`} actions={<button className="btn btn-sm" onClick={() => setPermTarget(null)}>{t('common.cancel')}</button>}>
+          <form className="form-grid" onSubmit={savePermissions}>
+            <div className="inline-form" style={{ gridColumn: '1 / -1' }}>
+              {permTarget.declared_permissions.map((perm) => (
+                <label key={perm} className="checkbox">
+                  <input
+                    type="checkbox"
+                    checked={permDraft.includes(perm)}
+                    onChange={(e) => setPermDraft(e.target.checked ? [...permDraft, perm] : permDraft.filter((x) => x !== perm))}
+                  /> <span className="mono">{perm}</span>
+                </label>
+              ))}
+              {permTarget.declared_permissions.length === 0 && <span className="muted">{t('plugins.noPermissions')}</span>}
+            </div>
+            <div><button className="btn btn-primary" disabled={busy}>{t('common.save')}</button></div>
+          </form>
+        </Card>
+      )}
+
+      <Card title={t('plugins.installedTitle')}>
+        <Table head={[t('common.name'), 'Version', t('common.status'), 'Signature', t('plugins.permissions'), t('common.actions')]}>
+          {plugins.length === 0 && <tr><td colSpan={6}><Empty /></td></tr>}
           {plugins.map((p) => (
             <tr key={p.id}>
-              <td>{p.name}<div className="muted mono">{p.id}</div></td><td>{p.version}</td><td>{p.status}</td>
-              <td>{p.signature_status}</td><td className="mono">{p.permissions.join(', ')}</td><td>{formatTs(p.installed_at)}</td>
-              <td><button className="btn btn-sm" onClick={() => void getTicket(p.id)}>UI ticket</button></td>
+              <td>{p.name}<div className="muted mono small">{p.id}</div></td>
+              <td>{p.version}</td>
+              <td>{p.status}{p.last_error && <div className="muted small" title={p.last_error}>{p.last_error.slice(0, 80)}</div>}</td>
+              <td>{p.signature_status}</td>
+              <td className="mono small">{p.permissions.join(', ') || '—'}<div className="muted">{p.declared_permissions.join(', ')}</div></td>
+              <td className="row-actions">
+                {p.status !== 'enabled' && <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => void action(p, 'enable')}>{t('plugins.enable')}</button>}
+                {p.status === 'enabled' && <button className="btn btn-sm" disabled={busy} onClick={() => void action(p, 'disable')}>{t('plugins.disable')}</button>}
+                {p.status === 'enabled' && <button className="btn btn-sm" disabled={busy} onClick={() => void action(p, 'reload')}>{t('plugins.reload')}</button>}
+                <button className="btn btn-sm" disabled={busy} onClick={() => { setPermTarget(p); setPermDraft(p.permissions); }}>{t('plugins.permissions')}</button>
+                {p.status === 'enabled' && p.manifest?.ui?.entry && <button className="btn btn-sm btn-primary" onClick={() => setFramePlugin(p)}>{t('plugins.openUi')}</button>}
+                <button className="btn btn-sm btn-danger" disabled={busy} onClick={() => void uninstall(p)}>{t('common.delete')}</button>
+              </td>
             </tr>
           ))}
         </Table>
-        {ticket && <div className="muted mono">ticket: {ticket}</div>}
       </Card>
+
+      {framePlugin && <PluginFrame plugin={framePlugin} onClose={() => setFramePlugin(null)} />}
     </>
   );
 }

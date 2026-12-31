@@ -201,7 +201,7 @@ SQLite / PostgreSQL / MySQL   UnixSocketTransport（本地）
 | 站点/证书/数据库/应用栈登记 | server | 元数据库 | 按 `host_id` 作用域与复合唯一；只存逻辑 ID/期望配置/观察摘要，不存受管宿主绝对路径 |
 | 加密凭据/私钥/CA | server | 元数据库密文 + 主密钥文件 + Gateway CA 文件 | 主密钥 `/var/lib/rspanel/server/master.key`（0600 `rspanel`）；CA 私钥 `/etc/rspanel/gateway/ca.key`（0600 root，最小权限访问） |
 | 主机指标 | server | 内存环形缓冲 + `metric_rollups`（按 `host_id`） | 只存有语义的 gauge/rate 聚合；保留策略见 data-model |
-| 插件包、manifest、权限/主机范围、KV | server | 文件（`/var/lib/rspanel/server/plugins`）+ 元数据库 | 插件不进入 Agent 进程 |
+| 插件包、manifest、权限/主机范围、KV | server | 文件（`[plugin] root`，默认 `/var/lib/rspanel/plugins`）+ 元数据库 | 插件不进入 Agent 进程；WASM Component 在非特权 server 内受 fuel/epoch/内存限制运行，最小默认拒绝 WASI + 受控 host imports |
 | 宿主配置（Nginx、sshd、防火墙规则等） | 宿主 | 宿主标准路径（受管片段/规则） | Agent 负责读/写/校验/回滚/漂移检测 |
 | 容器/Compose 状态 | 宿主 | Docker daemon | Agent 通过 Docker API/CLI 操作 |
 | Agent 操作日志/待确认事务/输出缓冲 | agent | `/var/lib/rspanel/agent/{operations,pending}`（root 0600）+ 内存 | 仅最小恢复状态；重启后对账/回滚 |

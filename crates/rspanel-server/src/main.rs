@@ -7,6 +7,7 @@ mod databases;
 mod handlers;
 mod http_util;
 mod jobs;
+mod plugins;
 mod state;
 mod totp;
 
@@ -160,6 +161,8 @@ async fn main() {
         .flatten()
         .and_then(|v| v.as_str().map(str::to_string))
         .unwrap_or_default();
+    let plugin_max_memory_mb = config.plugin.max_memory_mb;
+    let plugin_max_execution_ms = config.plugin.max_execution_ms;
     let state = Arc::new(AppState {
         config: Arc::new(config),
         config_path,
@@ -167,12 +170,25 @@ async fn main() {
         store,
         agent,
         master_key: Arc::new(master_key),
-        events: state::EventBus::new(1024),
+        events: Arc::new(state::EventBus::new(1024)),
+        plugins: match plugins::PluginManager::new(plugin_max_memory_mb, plugin_max_execution_ms) {
+            Ok(m) => Arc::new(m),
+            Err(e) => {
+                error!("plugin runtime init failed: {e}");
+                std::process::exit(1);
+            }
+        },
         terminals: Arc::new(Mutex::new(HashMap::new())),
         login_limiter: std::sync::Mutex::new(HashMap::new()),
     });
     if let Err(e) = appstore::seed_official_source(&state).await {
         tracing::warn!("failed to seed official app store source: {e}");
+    }
+    {
+        let plugin_state = state.clone();
+        tokio::spawn(async move {
+            plugins::reload_enabled_on_startup(plugin_state).await;
+        });
     }
     jobs::spawn(state.clone());
     alerts::spawn(state.clone());
@@ -622,9 +638,39 @@ async fn main() {
             post(handlers::appstore_upgrade),
         )
         .route("/api/v1/plugins", get(handlers::plugins_list))
+        .route("/api/v1/plugins/inspect", post(handlers::plugin_inspect))
+        .route(
+            "/api/v1/plugins/install",
+            post(handlers::plugin_install)
+                .layer(axum::extract::DefaultBodyLimit::max(48 * 1024 * 1024)),
+        )
+        .route(
+            "/api/v1/plugins/{id}/upgrade",
+            post(handlers::plugin_upgrade)
+                .layer(axum::extract::DefaultBodyLimit::max(48 * 1024 * 1024)),
+        )
+        .route("/api/v1/plugins/{id}/enable", post(handlers::plugin_enable))
+        .route(
+            "/api/v1/plugins/{id}/disable",
+            post(handlers::plugin_disable),
+        )
+        .route("/api/v1/plugins/{id}/reload", post(handlers::plugin_reload))
+        .route(
+            "/api/v1/plugins/{id}/permissions",
+            patch(handlers::plugin_permissions_update),
+        )
+        .route("/api/v1/plugins/{id}/rpc", post(handlers::plugin_rpc))
         .route(
             "/api/v1/plugins/{id}/ui-ticket",
             post(handlers::plugin_ui_ticket),
+        )
+        .route(
+            "/api/v1/plugins/{id}",
+            axum::routing::delete(handlers::plugin_uninstall),
+        )
+        .route(
+            "/plugin-ui/{plugin_id}/{version}/{*path}",
+            get(handlers::plugin_ui_file),
         )
         .route("/api/v1/system/info", get(handlers::system_info))
         .route("/api/v1/system/ops-info", get(handlers::system_ops_info))
@@ -734,9 +780,21 @@ async fn security_headers(req: Request, next: Next) -> Response {
         "x-content-type-options",
         HeaderValue::from_static("nosniff"),
     );
-    h.insert("x-frame-options", HeaderValue::from_static("DENY"));
-    h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
-    h.insert("content-security-policy", HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'"));
+    if path.starts_with("/plugin-ui/") {
+        // Plugin UI runs in a sandboxed same-origin-hosted iframe with strict
+        // per-response CSP set by the handler; never deny same-origin framing here.
+        h.insert("x-frame-options", HeaderValue::from_static("SAMEORIGIN"));
+        h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    } else {
+        h.insert("x-frame-options", HeaderValue::from_static("DENY"));
+        h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+        h.insert(
+            "content-security-policy",
+            HeaderValue::from_static(
+                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'",
+            ),
+        );
+    }
     if is_api {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }

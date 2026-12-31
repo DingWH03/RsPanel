@@ -12,7 +12,7 @@
 | 托管凭据 | 数据库管理员口令、TLS 私钥、ACME 账户密钥、通知渠道凭据、应用变量、Gateway CA/服务端密钥 | 高：横向影响被托管服务/主机 |
 | 元数据库 | 用户、角色/主机范围、设置、审计、主机/站点/数据库/应用登记 | 高：完整性与机密性 |
 | 审计日志 | 操作记录与责任追踪 | 中高：完整性与不可抵赖 |
-| 插件代码与数据 | WASM 插件、授权（含主机范围）与 KV | 中高：沙箱逃逸/权限滥用/跨主机越权 |
+| 插件代码与数据 | WASM Component（wasmtime）插件、最小默认拒绝 WASI 上下文、授权（含主机范围）与 KV、签名策略、插件 UI sandbox iframe | 中高：沙箱逃逸/资源耗尽/权限滥用/跨主机越权/签名绕过/SSRF |
 | 面板可用性 | Web 服务、Agent、Agent Gateway | 中：拒绝服务影响运维 |
 
 ## 2. 信任边界与假设
@@ -73,7 +73,7 @@ flowchart LR
 | 凭据泄露 | Argon2id（随机盐、合理 m/t/p）；登录/改密响应与日志不含口令；TOTP secret 加密存储；密码/Token 只存哈希 |
 | 会话劫持 | 随机会话 token（≥256 bit），DB 仅存哈希；Cookie `HttpOnly`/`SameSite=Strict`/HTTPS `Secure`；空闲/绝对超时；支持撤销全部会话 |
 | CSRF | `SameSite=Strict` + `X-Rspanel-CSRF` + 同源 `Origin/Referer` 校验；Bearer Token 无 Cookie 不要求 CSRF |
-| XSS | React 默认转义；禁止未净化 `dangerouslySetInnerHTML`；CSP 限制脚本源；插件 UI 在无 `allow-same-origin` 的 sandbox iframe 中运行并通过 `event.source`+requestId 校验的桥通信 |
+| XSS | React 默认转义；禁止未净化 `dangerouslySetInnerHTML`；CSP 限制脚本源；插件 UI 在无 `allow-same-origin` 的 sandbox iframe 中运行（严格插件 CSP `frame-ancestors self`、HTML no-store、静态 ETag、仅托管 `ui/**`/`assets/**`）并通过 `event.source`+pluginId+requestId+大小校验的 postMessage 桥通信；UI ticket 绑定 user/plugin/version/host/5 分钟过期且访问时复核用户权限与插件状态 |
 | 点击劫持 | `X-Frame-Options: DENY` / CSP `frame-ancestors 'none'`（插件页面由独立 iframe 隔离） |
 | 开放重定向/缓存泄露 | API `Cache-Control: no-store`；不使用未校验跳转；插件 UI 带 `no-store` + 短时 ticket |
 | 首次初始化被抢注 | 必须由本机 root 生成一次性 setup token；无有效 token 不可创建首个用户；初始化后永久关闭 |
@@ -140,11 +140,12 @@ flowchart LR
 
 ### 3.6 WASM 插件安全
 
-- 运行时：`wasmtime` Component Model；禁用 WASI 文件系统/环境/网络；仅暴露受控 host imports（kv/log/http/notify/capability）。
-- 权限：manifest 声明权限，安装/升级时管理员逐项授权；默认无权限；`capability:<id>@<scope>` 带主机范围，Server 逐次校验插件授权范围与用户主机权限交集；高风险写入/终端/文件/包管理不开放。
-- 资源限制：fuel/epoch 超时（默认 5s）、内存上限（默认 64 MiB）、响应/KV 配额、并发/队列上限；超限/trap 返回 `plugin_error`/`plugin_resource_limit`/`plugin_timeout`，可自动禁用并告警。
-- 包完整性：`.rspanel-plugin`（tar+zstd）解压限制（大小/条目/路径穿越/符号链接拒绝）；manifest schema 严格校验；ABI 版本兼容；签名策略——未配置信任根时允许未签名但标记 `unsigned` 并要求管理员显式确认，配置信任根后强制验签并拒绝无效/未知签名；包哈希记录。
-- UI 隔离：唯一静态路径 `/plugin-ui/<plugin_id>/<version>/...`，**不依赖 Cookie**，通过短期 `ui_ticket`（HMAC 绑定 user+plugin+version+过期）校验；iframe `sandbox="allow-scripts"`（无 `allow-same-origin`/`allow-top-navigation`/`allow-forms` 默认，opaque origin）；父页面校验 `event.source === iframe.contentWindow`、`pluginId`、`requestId`（不依赖 opaque origin 的 `event.origin`）；桥消息携带 `host_id`；所有 RPC 经 server 权限/插件授权/主机范围校验；不暴露 Cookie/父页面 DOM/本地存储。
+- 运行时（已实现）：`wasmtime 52` Component Model，仅在非特权 `rspanel-server` 进程内运行，不进入 Agent/root；无宿主文件/环境/原始网络，WASI 仅提供最小默认拒绝上下文（无 preopen/环境/参数/stdio，socket 地址与 DNS 默认全部拒绝）；仅暴露受控 host imports（kv/log/http/notify/capability）。
+- 权限：manifest 声明权限，安装/升级时管理员逐项授权（`granted_permissions` 必须是声明子集）；默认无权限；`capability:<id>@<scope>` 带主机范围，Server 逐次校验插件 scope 与调用用户权限交集（`host:read/containers:read/sites:read/databases:read`）；高风险写入/终端/文件/包管理不开放；capability 调用以 plugin actor 写 `plugins.capability_call` 审计（不记录参数）。
+- 资源限制（已实现）：fuel+epoch 超时（默认 5s，manifest 可下调，10ms epoch tick）、StoreLimits 内存上限（默认 64 MiB，manifest 可下调）、实例/内存/表限制；响应 ≤256KiB、KV 1MiB/10k 键与键值长度、notify 单次 20 条速率、HTTP 5s/512KiB；超限/trap 返回 `plugin_error`/`plugin_resource_limit` 并自动卸载置 `error`（系统 `plugins.disable` 审计 + SSE），插件 Store Mutex 串行且 trap 后需重建实例。
+- 包完整性（已实现）：`.rspanel-plugin`（tar+zstd）解压限制（32MiB/1000 条目/16MiB 单文件、仅普通文件、路径穿越/链接/未知目录拒绝）；manifest schema/标识符/semver/ABI/limits/UI 入口/权限词表严格校验；签名策略——未配置信任根时允许未签名但标记 `unsigned` 并要求管理员显式 `confirm_unsigned=true`，配置信任根后强制 Ed25519 验签并拒绝无效/未知/缺失签名；规范内容哈希 `sha256` 记录。
+- HTTP 出站（已实现）：仅 HTTPS、origin 必须匹配 `http:<origin>` 或显式高风险 `http:*`、DNS 解析后拒绝私网/环回/链路本地/元数据并固定解析 IP（`curl --resolve` 防 rebinding）、禁止重定向、危险头（Host/Content-Length/Transfer-Encoding/Connection/Authorization 等）拒绝、无 shell 参数数组、不记录请求体。
+- UI 隔离（已实现）：唯一静态路径 `/plugin-ui/<plugin_id>/<version>/<path>?ticket=...`（无 Cookie 认证；安全入口下加 `<basePath>`），通过短期 `ui_ticket`（HMAC 绑定 user+plugin+version+host_id+5 分钟过期）校验，访问时复核用户 active/`plugins:read`、插件 enabled/version、仅允许 `ui/**`/`assets/**`；严格 CSP（`frame-ancestors 'self'`、`connect-src 'none'` 等）、HTML `no-store`、静态 ETag/304；iframe `sandbox="allow-scripts"`（无 `allow-same-origin`/`allow-top-navigation`/`allow-forms`，opaque origin）；父页面校验 `event.source === iframe.contentWindow`、`pluginId`、`requestId` 唯一与消息 ≤64KiB（不依赖 opaque origin 的 `event.origin`）；桥消息可携带 `host_id`；所有 RPC 经 server 权限/插件授权/主机范围校验；不暴露 Cookie/父页面 DOM/本地存储。
 - 风险表述：同进程 wasmtime 依赖其隔离性；server 本身为非特权用户，逃逸不直接获 root；仍可读元数据库/主密钥（§7）。M7+ 评估独立插件宿主进程。
 
 ### 3.7 依赖与供应链

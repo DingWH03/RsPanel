@@ -12,6 +12,8 @@
 set -euo pipefail
 
 BASE_URL="${RSPANEL_BASE_URL:-http://127.0.0.1:7080}"
+SCRIPT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export RSPANEL_SMOKE_EXAMPLE_PLUGIN="${RSPANEL_SMOKE_EXAMPLE_PLUGIN:-$SCRIPT_ROOT/examples/plugins/hello/dist/com.example.hello-1.0.0.rspanel-plugin}"
 echo "smoke: base=$BASE_URL"
 
 if [ -d /var/www/rspanel-acme ] && [ "$(stat -c '%a %U:%G' /var/www/rspanel-acme)" != "755 root:root" ]; then
@@ -32,6 +34,7 @@ if command -v dpkg >/dev/null 2>&1 && dpkg -s rspanel >/dev/null 2>&1; then
 fi
 
 python3 - "$BASE_URL" <<'PY'
+import base64
 import hashlib
 import http.client
 import json
@@ -53,7 +56,7 @@ base_path = parsed.path.rstrip("/")
 
 
 def raw_request(method, path, body=None, headers=None):
-    conn = http.client.HTTPConnection(host, port, timeout=30)
+    conn = http.client.HTTPConnection(host, port, timeout=60)
     hdrs = {"Accept": "application/json"}
     if headers:
         hdrs.update(headers)
@@ -303,6 +306,86 @@ c.request("DELETE", "/api/v1/containers/smoke-no-such", expect=400)
 c.request("POST", "/api/v1/images/prune", {"confirm": False}, expect=400)
 c.request("POST", "/api/v1/images/pull", {"image": "bad image"}, expect=400)
 print("smoke: container resources validation ok")
+
+# Plugin package inspect/install/enable/RPC/UI/uninstall.
+plugin_path = os.environ.get("RSPANEL_SMOKE_EXAMPLE_PLUGIN", "")
+assert plugin_path and os.path.isfile(plugin_path), f"example plugin package missing: {plugin_path}"
+with open(plugin_path, "rb") as fh:
+    plugin_b64 = base64.b64encode(fh.read()).decode()
+inspect = c.request(
+    "POST", "/api/v1/plugins/inspect", {"package_base64": plugin_b64}, expect=200
+)[2]
+assert inspect.get("manifest", {}).get("id") == "com.example.hello", inspect
+c.request(
+    "POST",
+    "/api/v1/plugins/install",
+    {"package_base64": plugin_b64, "granted_permissions": ["kv"]},
+    expect=400,
+)
+installed = c.request(
+    "POST",
+    "/api/v1/plugins/install",
+    {
+        "package_base64": plugin_b64,
+        "confirm_unsigned": True,
+        "granted_permissions": [
+            "kv",
+            "log",
+            "notify",
+            "capability:host.metrics.read@all",
+        ],
+    },
+    expect=201,
+)[2]
+assert installed.get("status") == "installed", installed
+enabled = c.request(
+    "POST", "/api/v1/plugins/com.example.hello/enable", expect=200
+)[2]
+assert enabled.get("status") == "enabled", enabled
+ping = c.request(
+    "POST",
+    "/api/v1/plugins/com.example.hello/rpc",
+    {"method": "ping"},
+    expect=200,
+)[2]
+assert ping["payload"]["plugin"] == "com.example.hello", ping
+kv_set = c.request(
+    "POST",
+    "/api/v1/plugins/com.example.hello/rpc",
+    {"method": "kv.set", "payload": {"key": "smoke", "value": "ok"}},
+    expect=200,
+)[2]
+assert kv_set["payload"]["data"]["saved"] is True, kv_set
+kv_get = c.request(
+    "POST",
+    "/api/v1/plugins/com.example.hello/rpc",
+    {"method": "kv.get", "payload": {"key": "smoke"}},
+    expect=200,
+)[2]
+assert kv_get["payload"]["data"]["value"] == "ok", kv_get
+metrics = c.request(
+    "POST",
+    "/api/v1/plugins/com.example.hello/rpc",
+    {"method": "metrics", "host_id": "local"},
+    expect=200,
+)[2]
+assert metrics["payload"]["ok"] is True, metrics
+ticket = c.request(
+    "POST", "/api/v1/plugins/com.example.hello/ui-ticket", expect=200
+)[2]["ticket"]
+status, hdrs, _, _, plugin_ui = c.request(
+    "GET",
+    f"/plugin-ui/com.example.hello/1.0.0/ui/index.html?ticket={urllib.parse.quote(ticket)}",
+    auth=False,
+    expect=200,
+)
+assert "Hello Plugin" in plugin_ui, plugin_ui[:200]
+assert "frame-ancestors 'self'" in hdrs.get("content-security-policy", ""), hdrs
+c.request("POST", "/api/v1/plugins/com.example.hello/disable", expect=200)
+c.request(
+    "DELETE", "/api/v1/plugins/com.example.hello?confirm=true", expect=204
+)
+print("smoke: plugin inspect/install/rpc/ui/uninstall ok")
 status, _, sources, _, _ = c.request("GET", "/api/v1/app-store/sources", expect=200)
 official = [s for s in sources.get("items", []) if s.get("kind") == "official"]
 assert official, sources
@@ -487,7 +570,7 @@ print("smoke: ACME validation and agent RPC ok")
 status, _, audits, _, text = c.request("GET", "/api/v1/audit-logs?limit=200", expect=200)
 assert secret_value not in text
 actions = {i.get("action") for i in audits.get("items", [])}
-for expected in ("apps.install", "apps.uninstall", "stacks.apply", "stacks.remove"):
+for expected in ("apps.install", "apps.uninstall", "stacks.apply", "stacks.remove", "plugins.install", "plugins.enable", "plugins.rpc", "plugins.capability_call", "plugins.uninstall"):
     assert expected in actions, f"missing audit action {expected}: {sorted(actions)}"
 run_root(["rm", "-rf", repo])
 print("smoke: audit checks ok")
