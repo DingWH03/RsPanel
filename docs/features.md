@@ -86,7 +86,8 @@
 - [x] 应用安装闭环：锁定已信任 active 快照与模板哈希 → 校验变量/min_rspanel_version → secret 加密存 `secrets`（AAD 绑定 stack/key，Job 参数/日志不含明文）→ 渲染 Compose（secret 仅写 Agent `.env` 0600，Compose 使用 `${RSPANEL_SECRET_<key>}`）→ `app-stack.apply` Job → 登记 `app_stacks`/`app_stack_variables`；支持安装、升级（仅同源同应用更高 semver，保留已有变量/secret，新必填变量补填，失败自动回滚旧版本/变量）与卸载（默认保留数据，删除卷需确认名称）
 - [x] 应用商店多源基础：官方源种子（`DingWH03/rspanel-appstore` + 固定 Ed25519 指纹）；自定义 Git HTTPS 源增删改/启停；`app-store.sync` Job（受限 Git 拉取、固定 commit 快照、索引/文件 SHA-256、Ed25519 签名或 TOFU 待信任、allow_unsigned 显式模式，失败保留旧快照）；源缓存目录与不可变快照
 - [x] 应用商店增强：私有 Git HTTPS 源凭据（用户名/密码或 token 加密存 `secrets`，AAD `app_source:<id>:auth`，同步时临时 0700 askpass 脚本只通过受限环境注入，禁用 credential helper/终端提示，错误信息脱敏，审计/DTO/日志不回显）；`auto_sync` 后台调度器按源间隔（`RSPANEL_APPSTORE_AUTO_SYNC_TICK_SECS` 默认 300s，环境可调）创建 `app-store.sync` Job、防同源并发重复；旧快照/目录保留清理（每源保留 active/awaiting_trust/被 stack 引用及最近 `RSPANEL_APPSTORE_SNAPSHOT_KEEP` 个，默认 2，清理 DB 与缓存目录）；前端源表单/凭据设置与清除
-- [x] 应用商店目录 API/页面：跨已信任源查询/搜索/分类、应用详情（版本/manifest/README）、来源/签名状态展示；源管理/同步/TOFU 指纹确认/安装/升级界面
+- [x] 应用商店目录 API/页面：跨已信任源查询/搜索/分类、应用详情（版本/manifest/README）、来源/签名状态展示；源管理/同步/TOFU 指纹确认/安装/升级界面；目录卡片展示校验快照图标（Agent 无关，仅白名单 `icon.*`，`apps:read`、失败回退首字母）、deprecated 标记与按签名状态分级风险边框；卡片为键盘可达按钮
+- [x] 前端统一对话框：`confirmDialog`/`promptDialog` 替换全部浏览器原生 `confirm`/`prompt`（删除/卸载/重置密码/危险配置等），支持焦点陷阱、Esc/遮罩关闭与焦点恢复、`aria-modal`、危险操作默认聚焦取消、`focus-visible` 与 `prefers-reduced-motion`
 - [x] 应用商店数据库：`app_sources`、`app_source_snapshots`、`app_catalog_cache`、`app_stacks` 扩展与 `app_stack_variables` 三后端迁移；`schema_migrations` 版本化幂等迁移；审计 `app_sources.*`、`apps.install/upgrade/uninstall`、`stacks.apply/down/restart/remove`
 
 ## 7. 安全与防火墙
@@ -186,7 +187,7 @@
 ## 14. 打包、安装与工程基础（工程交付）
 
 - [x] 19 个 Rust workspace crate 与依赖边界；三后端迁移 SQL（SQLite 已实测，PG/MySQL schema 就绪）
-- [x] OpenAPI 3.1 导出（`docs/api/openapi.json`，当前 115 条路径）与前端生成物漂移检查
+- [x] OpenAPI 3.1 导出（`docs/api/openapi.json`，当前 162 条路径）与前端生成物漂移检查
 - [x] React + TypeScript + Vite SPA，内嵌于 `rspanel-server`，SPA fallback 与静态缓存头
 - [x] systemd 单元、`rspanel` 系统用户/组（sysusers）、tmpfiles（含 `/var/log/rspanel`）、配置模板
 - [x] deb/rpm/pacman 打包脚本；本机 Debian arm64 `.deb` 安装/升级、systemd 启动、组件安装、日志中心与接口冒烟验证

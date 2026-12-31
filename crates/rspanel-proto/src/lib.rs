@@ -1088,6 +1088,7 @@ pub fn openapi_document() -> Value {
             "/api/v1/app-store/sources/{id}/trust": {"post": post("Confirm TOFU source fingerprint", "apps:manage")},
             "/api/v1/app-store/catalog": {"get": op("Query active app catalog across sources", "apps:read")},
             "/api/v1/app-store/catalog/{source_id}/{app_id}": {"get": op("App detail with versions/readme", "apps:read")},
+            "/api/v1/app-store/snapshots/{snapshot_id}/apps/{app_id}/{version}/icon": {"get": op("Fetch verified app icon from a snapshot cache (image/svg+xml|png|webp|jpeg, read-only)", "apps:read")},
             "/api/v1/hosts/{host_id}/security": {"get": op("Firewall/SSH/fail2ban/baseline overview", "security:read")},
             "/api/v1/hosts/{host_id}/security/firewall": {"get": op("Firewall backend status and structured rules", "security:read")},
             "/api/v1/hosts/{host_id}/security/firewall/apply": {"post": post("Apply desired firewall spec with snapshot/rollback", "security:manage")},

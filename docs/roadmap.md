@@ -231,7 +231,7 @@
 | A7 | 站点健康检查探测细化尚未完成 | 站点健康检查闭环待补 | ✅ 已处理（2026-12-31）：新增按需 `sites.health_check`/`GET /sites/{id}/health`（curl 本机回环 + Host/SNI resolve、wildcard 映射 www、状态码/延迟/错误/总体 ok），前端站点页健康检查按钮、host 单测与 `sites_it`；ACME 真实域名验收留待 ISSUE-024 |
 | A8 | 迁移/旧数据未做升级兼容验证（新增表以外） | 老版本升级需确认 | 发布前升级/回滚 smoke 与矩阵验证（ISSUE-024） |
 | A9 | 依赖安全告警临时忽略：`rsa` Marvin（sqlx-mysql 传递）、`libsqlite3-sys 0.30.1` 捆绑 SQLite CVE-2026-119375（sqlx-sqlite 版本约束）、`chrono` 不再维护 | CI `cargo deny`/`cargo audit` 阻塞 | 已在 `deny.toml` 与 security workflow 明确记录并临时忽略；跟踪 sqlx 升级以替换 libsqlite3-sys、评估替换 rsa/chrono；本地 SQLite 文件为 root/rspanel 受信路径，降低 CVE 可利用面 |
-| G1 | GUI 偏工程后台风格，应用商店卡片缺图标/截图/风险高亮，窄屏侧栏未抽屉化 | 视觉层次与移动端体验待提升 | 进行中（2026-12-31）：移动端侧栏改固定抽屉 + 遮罩/aria 标签；应用商店信任模式与签名状态按 verified/unsigned/invalid 分级徽标高亮；剩余卡片图标/截图、统一确认弹窗/视觉层次与无障碍检查 |
+| G1 | GUI 偏工程后台风格，应用商店卡片缺图标/截图/风险高亮，窄屏侧栏未抽屉化 | 视觉层次与移动端体验待提升 | ✅ 已处理（2026-12-31）：移动端侧栏固定抽屉 + 遮罩/aria 标签；应用商店卡片图标（`GET /api/v1/app-store/snapshots/{snapshot}/apps/{app}/{version}/icon` 仅服务校验快照内白名单 icon，`apps:read`、nosniff/CSP/私有缓存，失败回退首字母）、deprecated 与签名/信任分级徽标及风险色边框；统一可访问确认/输入弹窗替换全部 `window.confirm`/`window.prompt`（焦点陷阱、Esc/遮罩关闭、焦点恢复、`aria-modal`/labelledby、危险操作默认聚焦取消、Enter 提交、`prefers-reduced-motion` 与 `focus-visible`）；截图展示留待仓库格式扩展（v0.2 可选） |
 | G2 | 前端 bundle 主 chunk >500 KiB 警告 | 首屏性能与缓存粒度一般 | ✅ 已处理（2026-12-31）：全部页面路由 React.lazy/Suspense 懒加载 + Vite manualChunks 拆分 react/router/xterm；构建主 chunk 约 54 KiB、xterm 约 292 KiB 独立懒加载，无 >500 KiB 警告（vendor 空 chunk 已移除） |
 
 ### 执行环境事件记录（2026-12-30，已恢复）

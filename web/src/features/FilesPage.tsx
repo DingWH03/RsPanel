@@ -3,6 +3,7 @@ import { api, apiUrl, qs } from '../api/client';
 import { useApp } from '../app/context';
 import { Card, Empty, ErrorBox, PageHeader, Table } from '../components/ui';
 import { formatBytes, formatTs } from '../lib/format';
+import { promptDialog } from '../components/confirm';
 
 interface FileEntry { name: string; path: string; kind: string; size: number; mode: number; mtime_ms: number; symlink_target?: string | null }
 interface FileList { path: string; items: FileEntry[]; truncated: boolean }
@@ -100,7 +101,14 @@ export function FilesPage() {
   }
 
   async function remove(entry: FileEntry) {
-    const confirmName = window.prompt(`Type "${entry.name}" to confirm deletion`);
+    const confirmName = await promptDialog({
+      title: t('files.remove'),
+      message: t('files.deleteConfirmPrompt'),
+      label: entry.name,
+      placeholder: entry.name,
+      danger: true,
+      confirmLabel: t('files.remove'),
+    });
     if (!confirmName) return;
     try {
       await api('/files/remove', { method: 'POST', body: JSON.stringify({ path: entry.path, recursive: entry.kind === 'dir', confirm_name: confirmName }) });

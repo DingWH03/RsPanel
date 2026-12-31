@@ -158,3 +158,46 @@ tr:last-child td { border-bottom: none; }
 .stack-form .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .stack-form .field input[type="checkbox"] { align-self: flex-start; }
 .stack-form .field small { font-size: 12px; }
+
+/* Unified dialogs, keyboard focus and reduced-motion accessibility */
+button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--primary) 60%, transparent);
+  outline-offset: 2px;
+}
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 100; display: grid; place-items: center;
+  padding: 16px; background: rgba(2, 6, 23, 0.55); backdrop-filter: blur(2px);
+}
+.modal-card {
+  width: min(460px, 100%); max-height: 90vh; overflow: auto;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 10px;
+  box-shadow: 0 20px 60px rgba(2, 6, 23, 0.35);
+}
+.modal-card h2 { font-size: 16px; }
+.modal-message { margin: 0; line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.tile-button {
+  width: 100%; text-align: left; color: inherit; cursor: pointer; display: flex;
+  flex-direction: column; gap: 8px; font: inherit;
+}
+.tile-button:hover { border-color: color-mix(in srgb, var(--primary) 45%, var(--border)); }
+.tile-button p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.tile-app-head { display: flex; align-items: center; gap: 10px; }
+.tile-app-title { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.tile-app-title strong { overflow-wrap: anywhere; }
+.app-icon {
+  width: 42px; height: 42px; flex: 0 0 42px; border-radius: 10px; object-fit: contain;
+  background: var(--surface); border: 1px solid var(--border); padding: 4px;
+}
+.app-icon-fallback {
+  display: inline-flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--primary) 14%, var(--surface));
+  color: var(--primary); font-weight: 700; font-size: 18px; padding: 0;
+}
+.tile-risk-danger { border-color: color-mix(in srgb, var(--danger) 55%, var(--border)); }
+.tile-risk-warn { border-color: color-mix(in srgb, var(--warn) 55%, var(--border)); }
+.tile-risk-ok { border-color: color-mix(in srgb, var(--ok) 40%, var(--border)); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

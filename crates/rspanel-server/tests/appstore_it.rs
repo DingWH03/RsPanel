@@ -86,18 +86,21 @@ fn appstore_sources_sync_catalog_and_trust_it() {
     let repo = dir.join("store-repo");
     let ver = repo.join("templates/demo/1.0.0");
     std::fs::create_dir_all(&ver).unwrap();
-    let manifest = "schema_version: 1\nid: demo\nname: Demo App\nversion: 1.0.0\nsummary: Demo template\ncategories: [tools]\nmin_rspanel_version: \"0.1.0\"\nvariables:\n  - key: port\n    label: Port\n    type: port\n    default: 8080\ncompose:\n  template: compose.yaml.tmpl\n  primary_service: web\n";
+    let manifest = "schema_version: 1\nid: demo\nname: Demo App\nversion: 1.0.0\nsummary: Demo template\ncategories: [tools]\nmin_rspanel_version: \"0.1.0\"\nicon: icon.svg\nvariables:\n  - key: port\n    label: Port\n    type: port\n    default: 8080\ncompose:\n  template: compose.yaml.tmpl\n  primary_service: web\n";
+    let icon = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\"><rect width=\"16\" height=\"16\"/></svg>";
     let compose =
         "services:\n  web:\n    image: nginx:1.25-alpine\n    ports:\n      - \"{{ port }}:80\"\n";
     std::fs::write(ver.join("manifest.yaml"), manifest).unwrap();
     std::fs::write(ver.join("compose.yaml.tmpl"), compose).unwrap();
+    std::fs::write(ver.join("icon.svg"), icon).unwrap();
     let index = json!({
         "schema_version": 1, "store_id": "teststore", "generated_at": "2026-12-30T00:00:00Z",
         "apps": [{"id":"demo","name":"Demo App","summary":"Demo template","categories":["tools"],"latest_version":"1.0.0",
           "versions":[{"version":"1.0.0","min_rspanel_version":"0.1.0",
             "manifest":"templates/demo/1.0.0/manifest.yaml",
             "compose_template":"templates/demo/1.0.0/compose.yaml.tmpl",
-            "files":{"manifest.yaml": sha(manifest.as_bytes()), "compose.yaml.tmpl": sha(compose.as_bytes())},
+            "icon":"templates/demo/1.0.0/icon.svg",
+            "files":{"manifest.yaml": sha(manifest.as_bytes()), "compose.yaml.tmpl": sha(compose.as_bytes()), "icon.svg": sha(icon.as_bytes())},
             "manifest_sha256": sha(manifest.as_bytes()), "compose_sha256": sha(compose.as_bytes()), "deprecated": false}]}]
     });
     std::fs::write(
@@ -300,6 +303,37 @@ fn appstore_sources_sync_catalog_and_trust_it() {
         json(&detail)["versions"][0]["manifest"]["variables"][0]["key"],
         "port"
     );
+    assert_eq!(items[0]["icon_path"], "templates/demo/1.0.0/icon.svg");
+    let snapshot = items[0]["latest_snapshot_id"].as_str().unwrap().to_string();
+    let icon_resp = http(
+        port,
+        "GET",
+        &format!("/api/v1/app-store/snapshots/{snapshot}/apps/demo/1.0.0/icon"),
+        &[("Cookie", cookie.clone())],
+        None,
+    );
+    assert_eq!(icon_resp.status, 200, "icon: {}", icon_resp.body);
+    assert!(icon_resp.body.contains("<svg"));
+    assert!(
+        icon_resp
+            .headers
+            .iter()
+            .any(|(k, v)| k == "content-type" && v == "image/svg+xml")
+    );
+    assert!(
+        icon_resp
+            .headers
+            .iter()
+            .any(|(k, v)| k == "x-content-type-options" && v == "nosniff")
+    );
+    let icon_unauth = http(
+        port,
+        "GET",
+        &format!("/api/v1/app-store/snapshots/{snapshot}/apps/demo/1.0.0/icon"),
+        &[],
+        None,
+    );
+    assert_eq!(icon_unauth.status, 401);
 
     // TOFU source without signature must fail sync and record error without losing old/source.
     let tofu = http(

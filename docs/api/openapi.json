@@ -640,6 +640,28 @@
         "x-required-permission": "apps:manage"
       }
     },
+    "/api/v1/app-store/snapshots/{snapshot_id}/apps/{app_id}/{version}/icon": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Fetch verified app icon from a snapshot cache (image/svg+xml|png|webp|jpeg, read-only)",
+        "x-required-permission": "apps:read"
+      }
+    },
     "/api/v1/app-store/sources": {
       "get": {
         "responses": {

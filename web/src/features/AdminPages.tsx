@@ -3,6 +3,7 @@ import { api, apiUrl, refreshCsrf } from '../api/client';
 import { useApp } from '../app/context';
 import { Card, Empty, ErrorBox, PageHeader, Table } from '../components/ui';
 import { formatDuration, formatTs, hasPermission } from '../lib/format';
+import { confirmDialog } from '../components/confirm';
 
 interface UserDto { id: string; username: string; display_name: string; email?: string | null; status: string; totp_enabled: boolean; last_login_at?: number | null; created_at: number; roles: string[] }
 interface RoleDto { id: string; name: string; description: string; built_in: boolean; permissions: string[] }
@@ -51,7 +52,7 @@ export function UsersPage() {
   }
 
   async function resetPassword(id: string) {
-    if (!window.confirm('Reset password for this user?')) return;
+    if (!(await confirmDialog({ message: 'Reset password for this user?', danger: true }))) return;
     try {
       const res = await api<{ password: string }>(`/users/${id}/reset-password`, { method: 'POST', body: JSON.stringify({}) });
       setMessage(`New password: ${res.password}`);
@@ -488,7 +489,7 @@ export function ProfilePage() {
   }
 
   async function logoutAll() {
-    if (!window.confirm(t('profile.logoutAllConfirm'))) return;
+    if (!(await confirmDialog({ message: t('profile.logoutAllConfirm'), danger: true }))) return;
     setError(null);
     try {
       await api('/auth/logout-all', { method: 'POST' });
@@ -513,7 +514,7 @@ export function ProfilePage() {
   }
 
   async function revokeToken(id: string) {
-    if (!window.confirm(t('profile.revokeTokenConfirm'))) return;
+    if (!(await confirmDialog({ message: t('profile.revokeTokenConfirm'), danger: true }))) return;
     setError(null);
     try {
       await api(`/tokens/${id}`, { method: 'DELETE' });

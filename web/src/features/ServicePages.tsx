@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
-import { api, basePath } from '../api/client';
+import { api, apiUrl, basePath } from '../api/client';
 import { useApp } from '../app/context';
 import { Badge, Card, Empty, ErrorBox, PageHeader, Table } from '../components/ui';
 import { InstallComponentButton } from '../components/InstallComponentButton';
 import { formatTs } from '../lib/format';
+import { confirmDialog, promptDialog } from '../components/confirm';
 
 interface DatabaseCapability {
   engine: string; installed: boolean; version?: string | null; client?: string | null; service?: string | null;
@@ -135,7 +136,7 @@ export function DatabasesPage() {
   }
 
   async function forget(inst: DatabaseInstance) {
-    if (!window.confirm(`${t('databases.forgetConfirm')} ${inst.name}?`)) return;
+    if (!(await confirmDialog({ message: `${t('databases.forgetConfirm')} ${inst.name}?`, danger: true }))) return;
     setError(null); setMessage('');
     try {
       await api(`/database-instances/${inst.id}?forget=true`, { method: 'DELETE' });
@@ -187,7 +188,7 @@ export function DatabasesPage() {
   }
 
   async function dropDb(name: string) {
-    if (!detail || !window.confirm(`${t('databases.dropConfirm')} ${name}?`)) return;
+    if (!detail || !(await confirmDialog({ message: `${t('databases.dropConfirm')} ${name}?`, danger: true }))) return;
     setError(null); setMessage('');
     try {
       await api(`/database-instances/${detail.id}/databases/${encodeURIComponent(name)}?confirm_name=${encodeURIComponent(name)}`, { method: 'DELETE' });
@@ -228,7 +229,13 @@ export function DatabasesPage() {
   }
 
   async function resetUserPassword(username: string, host: string) {
-    const pw = window.prompt(`${t('databases.resetPassword')} ${username}@${host}`);
+    const pw = await promptDialog({
+      message: `${t('databases.resetPassword')} ${username}@${host}`,
+      label: t('auth.password'),
+      title: t('databases.resetPassword'),
+      inputType: 'password',
+      danger: true,
+    });
     if (!pw) return;
     setError(null); setMessage('');
     try {
@@ -239,7 +246,7 @@ export function DatabasesPage() {
   }
 
   async function deleteUser(username: string, host: string) {
-    if (!detail || !window.confirm(`${t('databases.deleteUserConfirm')} ${username}@${host}?`)) return;
+    if (!detail || !(await confirmDialog({ message: `${t('databases.deleteUserConfirm')} ${username}@${host}?`, danger: true }))) return;
     setError(null); setMessage('');
     try {
       await api(`/database-instances/${detail.id}/users/${encodeURIComponent(username)}?confirm=true&host=${encodeURIComponent(host)}`, { method: 'DELETE' });
@@ -639,7 +646,7 @@ export function ContainersPage() {
   }
 
   async function removeContainer(c: ContainerSummary) {
-    if (!window.confirm(`${t('containers.removeConfirm')} ${c.name || c.id}?`)) return;
+    if (!(await confirmDialog({ message: `${t('containers.removeConfirm')} ${c.name || c.id}?`, danger: true }))) return;
     setError(null); setMessage('');
     try {
       await api(`/containers/${encodeURIComponent(c.id)}?confirm=true`, { method: 'DELETE' });
@@ -687,7 +694,7 @@ export function ContainersPage() {
 
   async function removeImage(i: ImageSummary) {
     const ref = i.repository === '<none>' ? i.id : `${i.repository}:${i.tag}`;
-    if (!window.confirm(`${t('containers.removeImageConfirm')} ${ref}?`)) return;
+    if (!(await confirmDialog({ message: `${t('containers.removeImageConfirm')} ${ref}?`, danger: true }))) return;
     setError(null); setMessage('');
     try {
       await api(`/images/${encodeURIComponent(ref)}?confirm=true`, { method: 'DELETE' });
@@ -697,7 +704,7 @@ export function ContainersPage() {
   }
 
   async function pruneImages() {
-    if (!window.confirm(t('containers.pruneConfirm'))) return;
+    if (!(await confirmDialog({ message: t('containers.pruneConfirm'), danger: true }))) return;
     setError(null); setMessage('');
     try {
       const res = await api<{ output: string }>('/images/prune', { method: 'POST', body: JSON.stringify({ confirm: true }) });
@@ -718,7 +725,7 @@ export function ContainersPage() {
   }
 
   async function removeNetwork(n: NetworkItem) {
-    if (!window.confirm(`${t('containers.removeNetworkConfirm')} ${n.name}?`)) return;
+    if (!(await confirmDialog({ message: `${t('containers.removeNetworkConfirm')} ${n.name}?`, danger: true }))) return;
     setError(null); setMessage('');
     try {
       await api(`/networks/${encodeURIComponent(n.id)}?confirm=true`, { method: 'DELETE' });
@@ -738,7 +745,7 @@ export function ContainersPage() {
   }
 
   async function removeVolume(v: VolumeItem) {
-    if (!window.confirm(`${t('containers.removeVolumeConfirm')} ${v.name}?`)) return;
+    if (!(await confirmDialog({ message: `${t('containers.removeVolumeConfirm')} ${v.name}?`, danger: true }))) return;
     setError(null); setMessage('');
     try {
       await api(`/volumes/${encodeURIComponent(v.name)}?confirm=true`, { method: 'DELETE' });
@@ -921,6 +928,7 @@ interface CatalogItem {
   summary?: string | null; categories: string[]; latest_version: string;
   versions: Array<{ version: string; deprecated: boolean; signature_status: string }>;
   signature_status: string; deprecated: boolean;
+  icon_path?: string | null; latest_snapshot_id?: string | null;
 }
 interface CatalogDetail {
   source_id: string; id: string; name: string; summary?: string | null; latest_version: string;
@@ -963,6 +971,17 @@ function trustTone(mode: string): 'ok' | 'warn' | 'default' {
   if (mode === 'pinned_key') return 'ok';
   if (mode === 'allow_unsigned') return 'warn';
   return 'default';
+}
+
+function CatalogIcon({ item }: { item: CatalogItem }) {
+  const [failed, setFailed] = useState(false);
+  const src = item.latest_snapshot_id && item.icon_path
+    ? apiUrl(`/app-store/snapshots/${encodeURIComponent(item.latest_snapshot_id)}/apps/${encodeURIComponent(item.id)}/${encodeURIComponent(item.latest_version)}/icon`)
+    : '';
+  if (!src || failed) {
+    return <span className="app-icon app-icon-fallback" aria-hidden="true">{item.name.slice(0, 1).toUpperCase()}</span>;
+  }
+  return <img className="app-icon" src={src} alt="" loading="lazy" onError={() => setFailed(true)} />;
 }
 
 export function AppsPage() {
@@ -1054,7 +1073,7 @@ export function AppsPage() {
 
   async function trustSource(s: Source) {
     if (!s.pending_fingerprint) return;
-    if (!window.confirm(`${t('apps.trustConfirm')}\n${s.pending_fingerprint}`)) return;
+    if (!(await confirmDialog({ message: `${t('apps.trustConfirm')}\n${s.pending_fingerprint}`, danger: true }))) return;
     setError(null);
     try {
       await api(`/app-store/sources/${s.id}/trust`, { method: 'POST', body: JSON.stringify({ fingerprint: s.pending_fingerprint }) });
@@ -1072,9 +1091,18 @@ export function AppsPage() {
   }
 
   async function setSourceAuth(s: Source) {
-    const username = window.prompt(t('apps.authUsername'));
+    const username = await promptDialog({
+      message: `${t('apps.setAuth')} · ${s.name}`,
+      label: t('apps.authUsername'),
+      title: t('apps.setAuth'),
+    });
     if (username === null) return;
-    const password = window.prompt(t('apps.authPassword'));
+    const password = await promptDialog({
+      message: `${t('apps.setAuth')} · ${s.name}`,
+      label: t('apps.authPassword'),
+      title: t('apps.setAuth'),
+      inputType: 'password',
+    });
     if (password === null) return;
     setError(null); setNotice('');
     try {
@@ -1088,7 +1116,7 @@ export function AppsPage() {
   }
 
   async function clearSourceAuth(s: Source) {
-    if (!window.confirm(t('apps.clearAuthConfirm'))) return;
+    if (!(await confirmDialog({ message: t('apps.clearAuthConfirm'), danger: true }))) return;
     setError(null); setNotice('');
     try {
       await api(`/app-store/sources/${s.id}`, { method: 'PATCH', body: JSON.stringify({ clear_auth: true }) });
@@ -1098,7 +1126,7 @@ export function AppsPage() {
   }
 
   async function deleteSource(s: Source) {
-    if (!window.confirm(`${t('apps.deleteSourceConfirm')} ${s.name}?`)) return;
+    if (!(await confirmDialog({ message: `${t('apps.deleteSourceConfirm')} ${s.name}?`, danger: true }))) return;
     setError(null);
     try {
       await api(`/app-store/sources/${s.id}`, { method: 'DELETE' });
@@ -1248,7 +1276,7 @@ export function AppsPage() {
   }
 
   async function deleteStack(stack: AppStack) {
-    if (!window.confirm(`${t('apps.uninstallConfirm')} ${stack.name}?`)) return;
+    if (!(await confirmDialog({ message: `${t('apps.uninstallConfirm')} ${stack.name}?`, danger: true }))) return;
     setError(null); setNotice('');
     try {
       await api(`/app-stacks/${stack.id}`, { method: 'DELETE' });
@@ -1370,13 +1398,32 @@ export function AppsPage() {
       }>
         {catalog.length === 0 ? <div className="muted">{t('apps.catalogEmpty')}</div> : (
           <div className="tile-grid">
-            {catalog.map((item) => (
-              <div className="tile" key={`${item.source_id}/${item.id}`} onClick={() => void openDetail(item)} style={{ cursor: 'pointer' }}>
-                <div className="tile-head"><strong>{item.name}</strong><span className="badge">{item.categories[0] || 'app'}</span></div>
-                <div className="muted small">{item.source_name} · v{item.latest_version} · <Badge tone={signatureTone(item.signature_status)}>{item.signature_status}</Badge></div>
-                <p>{item.summary || '-'}</p>
-              </div>
-            ))}
+            {catalog.map((item) => {
+              const tone = signatureTone(item.signature_status);
+              return (
+                <button
+                  type="button"
+                  className={`tile tile-button tile-risk-${tone}`}
+                  key={`${item.source_id}/${item.id}`}
+                  onClick={() => void openDetail(item)}
+                  aria-label={`${item.name} v${item.latest_version}`}
+                >
+                  <div className="tile-app-head">
+                    <CatalogIcon item={item} />
+                    <div className="tile-app-title">
+                      <strong>{item.name}</strong>
+                      <div className="tag-list">
+                        <Badge>{item.categories[0] || 'app'}</Badge>
+                        <Badge tone={tone}>{item.signature_status}</Badge>
+                        {item.deprecated && <Badge tone="danger">deprecated</Badge>}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="muted small">{item.source_name} · v{item.latest_version}</div>
+                  <p>{item.summary || '-'}</p>
+                </button>
+              );
+            })}
           </div>
         )}
       </Card>

@@ -4,6 +4,7 @@ import { useApp } from '../app/context';
 import { Card, Empty, ErrorBox, PageHeader, Table } from '../components/ui';
 import { formatTs } from '../lib/format';
 import { parsePluginBridgeMessage } from './pluginBridge';
+import { confirmDialog } from '../components/confirm';
 
 interface Job { id: string; host_id: string; kind: string; target_type?: string | null; target_id?: string | null; status: string; progress?: number | null; message?: string | null; error?: unknown; result?: unknown; created_at: number; finished_at?: number | null }
 interface JobLog { seq: number; ts: number; stream: string; line: string }
@@ -66,7 +67,7 @@ export function JobsPage() {
   }
 
   async function cancel(job: Job) {
-    if (!window.confirm(t('jobs.cancelConfirm'))) return;
+    if (!(await confirmDialog({ message: t('jobs.cancelConfirm'), danger: true }))) return;
     setError(null);
     try {
       await api(`/jobs/${job.id}/cancel`, { method: 'POST' });
@@ -261,7 +262,7 @@ export function AlertsPage() {
   }
 
   async function deleteRule(r: AlertRule) {
-    if (!window.confirm(t('alerts.deleteConfirm'))) return;
+    if (!(await confirmDialog({ message: t('alerts.deleteConfirm'), danger: true }))) return;
     setError(null);
     try { await api(`/alert-rules/${r.id}`, { method: 'DELETE' }); void load(); }
     catch (err) { setError(err); }
@@ -305,7 +306,7 @@ export function AlertsPage() {
   }
 
   async function deleteChannel(c: AlertChannel) {
-    if (!window.confirm(t('alerts.deleteConfirm'))) return;
+    if (!(await confirmDialog({ message: t('alerts.deleteConfirm'), danger: true }))) return;
     setError(null);
     try { await api(`/alert-channels/${c.id}`, { method: 'DELETE' }); void load(); }
     catch (err) { setError(err); }
@@ -711,7 +712,7 @@ export function PluginsPage() {
   }
 
   async function uninstall(plugin: Plugin) {
-    if (!window.confirm(`${t('plugins.uninstallConfirm')} ${plugin.name} (${plugin.id})?`)) return;
+    if (!(await confirmDialog({ message: `${t('plugins.uninstallConfirm')} ${plugin.name} (${plugin.id})?`, danger: true }))) return;
     setError(null); setMessage(''); setBusy(true);
     try {
       await api(`/plugins/${plugin.id}?confirm=true`, { method: 'DELETE' });

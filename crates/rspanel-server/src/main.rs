@@ -637,6 +637,10 @@ async fn main() {
             get(handlers::catalog_detail),
         )
         .route(
+            "/api/v1/app-store/snapshots/{snapshot_id}/apps/{app_id}/{version}/icon",
+            get(handlers::catalog_icon),
+        )
+        .route(
             "/api/v1/app-store/sources",
             get(handlers::sources_list).post(handlers::sources_create),
         )

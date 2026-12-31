@@ -4,6 +4,7 @@ import { useApp } from '../app/context';
 import { Card, Empty, ErrorBox, PageHeader, Table } from '../components/ui';
 import { InstallComponentButton } from '../components/InstallComponentButton';
 import { formatTs } from '../lib/format';
+import { confirmDialog } from '../components/confirm';
 
 interface SiteDto {
   id: string; host_id: string; name: string; kind: string; domains: string[];
@@ -137,7 +138,7 @@ export function SitesPage() {
   }
 
   async function remove(id: string) {
-    if (!window.confirm(t('sites.deleteConfirm'))) return;
+    if (!(await confirmDialog({ message: t('sites.deleteConfirm'), danger: true }))) return;
     try {
       await api(`/sites/${id}`, { method: 'DELETE' });
       void load();
@@ -181,7 +182,7 @@ export function SitesPage() {
   }
 
   async function rollback(siteId: string, version: number) {
-    if (!window.confirm(`${t('sites.rollbackConfirm')} v${version}?`)) return;
+    if (!(await confirmDialog({ message: `${t('sites.rollbackConfirm')} v${version}?`, danger: true }))) return;
     setError(null);
     try {
       await api(`/sites/${siteId}/rollback`, { method: 'POST', body: JSON.stringify({ version }) });
@@ -391,7 +392,7 @@ export function CertificatesPage() {
   }
 
   async function remove(c: CertificateDto) {
-    if (!window.confirm(t('certificates.deleteConfirm'))) return;
+    if (!(await confirmDialog({ message: t('certificates.deleteConfirm'), danger: true }))) return;
     setError(null);
     try {
       await api(`/certificates/${c.id}`, { method: 'DELETE' });

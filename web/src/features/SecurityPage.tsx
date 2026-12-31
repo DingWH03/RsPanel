@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, apiUrl } from '../api/client';
 import { useApp } from '../app/context';
 import { Card, Empty, ErrorBox, PageHeader, Table } from '../components/ui';
+import { confirmDialog } from '../components/confirm';
 
 interface FirewallRule { action: string; protocol: string; port?: string; source?: string; interface?: string; comment?: string }
 interface FirewallStatus { backend?: string | null; available: boolean; active: boolean; default_inbound: string; rules: FirewallRule[]; version?: string; summary?: string }
@@ -76,7 +77,7 @@ export function SecurityPage() {
 
   async function applyFirewall() {
     if (!firewall) return;
-    if (!window.confirm(t('security.firewallConfirm'))) return;
+    if (!(await confirmDialog({ message: t('security.firewallConfirm'), danger: true }))) return;
     setError(null); setNotice('');
     try {
       const cleaned = fwRules.map((r) => ({
@@ -97,7 +98,7 @@ export function SecurityPage() {
   }
 
   async function toggleFirewall(enabled: boolean) {
-    if (!window.confirm(enabled ? t('security.enableConfirm') : t('security.disableConfirm'))) return;
+    if (!(await confirmDialog({ message: enabled ? t('security.enableConfirm') : t('security.disableConfirm'), danger: true }))) return;
     setError(null); setNotice('');
     try {
       await api(`/hosts/local/security/firewall/${enabled ? 'enable' : 'disable'}`, {
@@ -138,7 +139,7 @@ export function SecurityPage() {
       setNotice(t('security.sshNoOptions'));
       return;
     }
-    if (!window.confirm(t('security.sshApplyConfirm'))) return;
+    if (!(await confirmDialog({ message: t('security.sshApplyConfirm'), danger: true }))) return;
     try {
       const res = await api<SshApplyResult>('/hosts/local/security/ssh/apply', {
         method: 'POST',

@@ -3,6 +3,7 @@ import { api, apiUrl, qs } from '../api/client';
 import { useApp } from '../app/context';
 import { Card, Empty, ErrorBox, PageHeader, Table } from '../components/ui';
 import { formatBytes, formatTs } from '../lib/format';
+import { confirmDialog } from '../components/confirm';
 
 type TabKey = 'panel' | 'services' | 'sites' | 'containers' | 'stacks' | 'access';
 
@@ -353,7 +354,7 @@ export function LogsPage() {
   ]);
 
   async function cleanupLogs(target: 'panel_archive' | 'site_logs') {
-    if (!window.confirm(t('logs.cleanupConfirm'))) return;
+    if (!(await confirmDialog({ message: t('logs.cleanupConfirm'), danger: true }))) return;
     setError(null);
     try {
       await api('/hosts/local/logs/cleanup', {

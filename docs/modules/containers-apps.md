@@ -143,6 +143,7 @@ healthcheck:
 | `POST /api/v1/app-store/sources/{id}/trust` | `apps:manage` | TOFU 模式确认待信任指纹并激活快照 |
 | `GET /api/v1/app-store/catalog` | `apps:read` | 查询已启用/已信任源的目录（支持 source_id/q/category；含来源、签名状态、版本） |
 | `GET /api/v1/app-store/catalog/{source_id}/{app_id}` | `apps:read` | 应用详情（版本/manifest 变量/README/哈希与快照信息） |
+| `GET /api/v1/app-store/snapshots/{snapshot_id}/apps/{app_id}/{version}/icon` | `apps:read` | 读取校验快照缓存内的白名单应用图标（`icon.svg/png/webp/jpg`，拒绝符号链接/超 512 KiB，`nosniff` + 只允许样式的最小 CSP + 私有缓存 300s；无图标/不存在返回 404） |
 | `POST /api/v1/app-store/install` | `apps:manage` | 安装应用（`host_id`、`source_id`、`app_id`、可选 `version`/`name`、`variables`；secret 不入 Job 参数；202 Job） |
 | `POST /api/v1/app-store/install/{stack_id}/upgrade` | `apps:manage` | 升级到同一源/应用更高版本（可选 `version`/`variables`；失败回滚旧版本/变量；202 Job） |
 

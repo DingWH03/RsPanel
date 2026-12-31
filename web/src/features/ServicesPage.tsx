@@ -3,6 +3,7 @@ import { api, qs } from '../api/client';
 import { useApp } from '../app/context';
 import { Card, Empty, ErrorBox, PageHeader, Table } from '../components/ui';
 import { formatBytes } from '../lib/format';
+import { confirmDialog } from '../components/confirm';
 
 interface ServiceInfo { unit: string; load_state: string; active_state: string; sub_state: string; description: string }
 interface ProcessInfo { pid: number; ppid: number; name: string; user?: string | null; state: string; cpu_pct: number; mem_rss_bytes: number }
@@ -49,7 +50,7 @@ export function ServicesPage() {
   }
 
   async function killProcess(pid: number) {
-    if (!window.confirm(`Kill process ${pid}?`)) return;
+    if (!(await confirmDialog({ message: `Kill process ${pid}?`, danger: true }))) return;
     try {
       await api(`/hosts/local/processes/${pid}/kill`, { method: 'POST', body: JSON.stringify({ signal: 'TERM', confirm: true }) });
       void loadProcesses();

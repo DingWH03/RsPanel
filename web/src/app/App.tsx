@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from '../components/Layout';
 import { Loading } from '../components/ui';
+import { ConfirmHost } from '../components/confirm';
 import { useApp } from './context';
 import { LoginPage, SetupPage } from '../features/AuthPages';
 
@@ -37,6 +38,7 @@ function PageFallback() {
 
 export function App() {
   return (
+    <>
     <Suspense fallback={<PageFallback />}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
@@ -71,5 +73,7 @@ export function App() {
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
     </Suspense>
+    <ConfirmHost />
+    </>
   );
 }

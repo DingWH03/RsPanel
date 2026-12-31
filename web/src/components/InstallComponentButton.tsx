@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { useApp } from '../app/context';
 import { ErrorBox } from './ui';
+import { confirmDialog } from '../components/confirm';
 
 interface Job {
   id: string;
@@ -65,7 +66,7 @@ export function InstallComponentButton({
   }, [jobId]);
 
   async function start() {
-    if (!window.confirm(`${label}?`)) return;
+    if (!(await confirmDialog({ message: `${label}?`, danger: true }))) return;
     setError(null);
     setBusy(true);
     try {

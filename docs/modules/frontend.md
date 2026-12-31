@@ -5,6 +5,7 @@
 ## 1. 定位与技术栈
 
 - 单页应用（SPA），由 `rspanel-server` 托管（构建产物内嵌或 `--web-root`）；与后端同源，API 前缀 `/api/v1`。前端从第一天具备主机上下文（`HostContext`，v0.1 固定 `local`；多机 M7+ 由顶部主机选择器切换）。
+- 统一对话框：`ConfirmHost` + `confirmDialog`/`promptDialog`（Promise 式），焦点陷阱/Esc/遮罩关闭/焦点恢复、`aria-modal`、危险操作默认聚焦取消；所有页面禁止直接使用原生 `confirm`/`prompt`（统一弹窗无障碍与样式）。
 - 技术选型（版本以 `web/package.json` + 锁文件为准）：React + TypeScript + Vite；React Router（数据路由）；TanStack Query（服务端状态/缓存/重试）；Zustand（本地 UI 状态）；react-hook-form + zod（表单与校验）；Tailwind CSS + 基于 Radix 的自有组件；ECharts（监控图表）；xterm.js（终端）；CodeMirror 6（文本/代码编辑）；i18next（i18n，zh-CN/en）；Vitest + Testing Library（单测）；Playwright（E2E，后续）。
 - 包管理器：pnpm；Node LTS（版本在 `web/package.json` engines 与开发文档固定）。
 

@@ -80,6 +80,8 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] App store multi-source foundation: seeded official source (`DingWH03/rspanel-appstore` + pinned Ed25519 fingerprint); custom Git HTTPS source CRUD/enable; `app-store.sync` Job (restricted Git fetch, pinned commit snapshot, index/file SHA-256, Ed25519 or TOFU awaiting-trust, explicit allow_unsigned, old snapshot kept on failure); immutable cache snapshots
 - [x] App store enhancements: private Git HTTPS source credentials (username/password or token encrypted in `secrets` with AAD `app_source:<id>:auth`; sync injects via temporary 0700 askpass script and restricted environment, disables credential helpers/terminal prompts and redacts errors; never returned in DTO/audit/logs); `auto_sync` background scheduler creates `app-store.sync` Jobs per source interval (`RSPANEL_APPSTORE_AUTO_SYNC_TICK_SECS`, default 300s; adjustable) without duplicate in-flight jobs; superseded snapshot/cache retention (keep active, awaiting-trust, stack-referenced and latest `RSPANEL_APPSTORE_SNAPSHOT_KEEP` per source, default 2; removes DB rows and directories); frontend source form credential inputs plus set/clear credential actions
 - [x] App catalog API/page: cross-trusted source catalog with search/category, app detail (versions/manifest/README), source/signature badges; source management/sync/TOFU fingerprint confirmation/install/upgrade UI
+- [x] App catalog cards show verified snapshot icons (`GET /api/v1/app-store/snapshots/{snapshot}/apps/{app}/{version}/icon`, `apps:read`, whitelisted `icon.*` only, nosniff/CSP/private cache, first-letter fallback), deprecated badges, signature-risk borders, and keyboard-accessible card buttons
+- [x] Unified accessible frontend dialogs: `confirmDialog`/`promptDialog` replace all native `window.confirm`/`window.prompt` (deletions, uninstall, password reset, dangerous config); focus trap, Esc/backdrop close, focus restore, `aria-modal`, danger default focus on cancel, `focus-visible`, and `prefers-reduced-motion`
 - [x] App store schema: `app_sources`, `app_source_snapshots`, `app_catalog_cache`, extended `app_stacks` and `app_stack_variables` migrations for all backends; versioned idempotent `schema_migrations`; audit `app_sources.*`, `apps.install/upgrade/uninstall`, `stacks.apply/down/restart/remove`
 
 ## 7. Security & Firewall
@@ -170,7 +172,7 @@ This file records **implemented and locally verified** user-facing capabilities.
 
 ## 14. Packaging, Installation & Engineering Foundation
 - [x] 19-crate Rust workspace and dependency boundaries; three-backend migration SQL (SQLite verified, PG/MySQL schema ready)
-- [x] OpenAPI 3.1 export (`docs/api/openapi.json`) and frontend generation drift check
+- [x] OpenAPI 3.1 export (`docs/api/openapi.json`, currently 162 paths) and frontend generation drift check
 - [x] React + TypeScript + Vite SPA embedded in `rspanel-server`, SPA fallback and static cache headers
 - [x] systemd units, `rspanel` system user/group (sysusers), tmpfiles (including `/var/log/rspanel`), config templates
 - [x] deb/rpm/pacman packaging scripts; local Debian arm64 `.deb` install/upgrade, systemd startup, component install, log center and API smoke verification

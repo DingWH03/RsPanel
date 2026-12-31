@@ -1,7 +1,8 @@
 //! App store source management, sync jobs, trust confirmation and catalog APIs.
 use axum::Json;
+use axum::body::Body;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use rspanel_core::ids::{new_id, now_ms};
 use rspanel_proto::*;
@@ -665,6 +666,7 @@ pub async fn catalog_list(
             })).collect::<Vec<_>>(),
             "signature_status": latest.signature_status,
             "icon_path": latest.icon_path,
+            "latest_snapshot_id": latest.snapshot_id,
             "deprecated": latest.deprecated
         }));
     }
@@ -728,4 +730,77 @@ pub async fn catalog_detail(
         "latest_version": latest.version,
         "versions": version_items
     })))
+}
+
+pub async fn catalog_icon(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path((snapshot_id, app_id, version)): Path<(String, String, String)>,
+) -> Result<Response, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "apps:read")?;
+    let safe_id = |v: &str| {
+        !v.is_empty()
+            && v.len() <= 128
+            && v.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    };
+    if !safe_id(&snapshot_id) || !safe_id(&app_id) || !safe_id(&version) || app_id.contains("..") {
+        return Err(ApiError::bad_request("invalid catalog icon parameters"));
+    }
+    let row = state
+        .store
+        .get_catalog_cache_row(&snapshot_id, &app_id, &version)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| ApiError::not_found("app catalog entry not found"))?;
+    let Some(icon) = row.icon_path.as_deref() else {
+        return Err(ApiError::not_found("app has no icon"));
+    };
+    let file_name = match icon {
+        "icon.svg" => "icon.svg",
+        "icon.png" => "icon.png",
+        "icon.webp" => "icon.webp",
+        "icon.jpg" => "icon.jpg",
+        other => {
+            let prefix = format!("templates/{}/{}/", row.app_id, row.version);
+            match other.strip_prefix(&prefix) {
+                Some("icon.svg") => "icon.svg",
+                Some("icon.png") => "icon.png",
+                Some("icon.webp") => "icon.webp",
+                Some("icon.jpg") => "icon.jpg",
+                _ => return Err(ApiError::not_found("app icon unavailable")),
+            }
+        }
+    };
+    let path = PathBuf::from(&state.config.app_store.cache_dir)
+        .join("snapshots")
+        .join(&snapshot_id)
+        .join("templates")
+        .join(&row.app_id)
+        .join(&row.version)
+        .join(file_name);
+    let meta = std::fs::symlink_metadata(&path)
+        .map_err(|_| ApiError::not_found("app icon unavailable"))?;
+    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > 512 * 1024 {
+        return Err(ApiError::not_found("app icon unavailable"));
+    }
+    let bytes = std::fs::read(&path).map_err(|_| ApiError::not_found("app icon unavailable"))?;
+    let content_type = match file_name {
+        "icon.svg" => "image/svg+xml",
+        "icon.png" => "image/png",
+        "icon.webp" => "image/webp",
+        _ => "image/jpeg",
+    };
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CACHE_CONTROL, "private, max-age=300")
+        .header("x-content-type-options", "nosniff")
+        .header(
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'none'; style-src 'unsafe-inline'",
+        )
+        .body(Body::from(bytes))
+        .map_err(|e| ApiError::internal(e.to_string()))
 }

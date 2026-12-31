@@ -19,6 +19,7 @@ export const API_PATHS = [
   "/api/v1/app-store/catalog/{source_id}/{app_id}",
   "/api/v1/app-store/install",
   "/api/v1/app-store/install/{stack_id}/upgrade",
+  "/api/v1/app-store/snapshots/{snapshot_id}/apps/{app_id}/{version}/icon",
   "/api/v1/app-store/sources",
   "/api/v1/app-store/sources/{id}",
   "/api/v1/app-store/sources/{id}/sync",
