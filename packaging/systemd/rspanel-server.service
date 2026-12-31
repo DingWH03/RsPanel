@@ -1,8 +1,8 @@
 [Unit]
 Description=RsPanel Control Plane Server
 Documentation=https://github.com/DingWH03/RsPanel
-After=network-online.target rspanel-agent.service
-Wants=network-online.target rspanel-agent.service
+After=network.target rspanel-agent.service
+Wants=rspanel-agent.service
 ConditionPathExists=/etc/rspanel/server.toml
 
 [Service]
