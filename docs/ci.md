@@ -7,10 +7,10 @@
 | 工作流文件 | 触发 | 作用 | 产物/门禁 |
 |------------|------|------|-----------|
 | `.github/workflows/reusable-quality.yml` | `workflow_call` | 文档/版本检查；有 `Cargo.toml` 时执行 Rust 门禁；有 `web/package.json` 时执行前端门禁与 OpenAPI 漂移检查 | 可由三个分支 CI 与 Release 复用 |
-| `.github/workflows/reusable-build.yml` | `workflow_call` | Linux 打包矩阵（x86_64 / aarch64；deb/rpm/pacman）；M5 前检测不到 `packaging/build-*.sh` 时输出 notice 并成功跳过；启用 `run_smoke` 且构建 deb 时在 runner 安装包并运行 `scripts/smoke.sh` | 打包产物 artifact `rspanel-<arch>`；输出 `built=true/false` |
-| `.github/workflows/develop-ci.yml` | push/PR `develop`、手动 | 日常验证：quality + 完整 build（含 deb 与 smoke） | PR 进入 develop 前检查 |
-| `.github/workflows/rc-ci.yml` | PR 到 `RC`、手动 | 发布候选验证：quality + 完整 build（含 deb 与 smoke） | promotion PR `develop → RC` |
-| `.github/workflows/master-ci.yml` | push/PR `master`、手动 | 最终合入门禁：quality + 完整 build（含 deb/smoke）+ 产物校验（存在打包时）+ `gate` | promotion PR `RC → master`；`gate` 作为 Required Check |
+| `.github/workflows/reusable-build.yml` | `workflow_call` | Linux 打包矩阵（x86_64 / aarch64；deb/rpm/pacman）；M5 前检测不到 `packaging/build-*.sh` 时输出 notice 并成功跳过；仅当调用方显式启用 `run_smoke` 且构建 deb 时在 runner 安装包并运行 `scripts/smoke.sh`（发布流水线启用，develop/RC/master 不启用） | 打包产物 artifact `rspanel-<arch>`；输出 `built=true/false` |
+| `.github/workflows/develop-ci.yml` | push/PR `develop`、手动 | 日常验证：quality + 完整 build（含 deb，不跑安装冒烟） | PR 进入 develop 前检查 |
+| `.github/workflows/rc-ci.yml` | PR 到 `RC`、手动 | 发布候选验证：quality + 完整 build（含 deb，不跑安装冒烟） | promotion PR `develop → RC` |
+| `.github/workflows/master-ci.yml` | push/PR `master`、手动 | 最终合入门禁：quality + 完整 build（含 deb，不跑安装冒烟）+ 产物校验（存在打包时）+ `gate` | promotion PR `RC → master`；`gate` 作为 Required Check |
 | `.github/workflows/release.yml` | push tag `v*` | 校验稳定 tag 在 master 上且与 `VERSION`/CHANGELOG 一致；quality + build；生成 SHA256SUMS、可选 GPG 签名、CHANGELOG release notes，创建 GitHub Release draft | 正式发布产物 |
 | `.github/workflows/security.yml` | 每周一 06:00 UTC、push/PR `develop/RC/master`、手动 | `detect` 后按需执行 cargo audit、CodeQL（Rust）、pnpm audit | 安全扫描 |
 | `.github/dependabot.yml` | 每周一 | cargo / npm(`/web`) / github-actions 依赖更新 PR（分组 minor/patch） | 自动 PR |
@@ -52,7 +52,7 @@
 ### 3.4 打包与发布
 - `packaging/build-deb.sh <arch>`（当 `build_deb` 为 true 且脚本存在）、`build-rpm.sh`、`build-pacman.sh`；产物输出到 `dist/`；CI 验证 `scripts/check-release-assets.sh dist`。
 - 构建矩阵：`x86_64`（`ubuntu-24.04`）、`aarch64`（`ubuntu-24.04-arm`）。
-- 安装冒烟（`scripts/smoke.sh`，`run_smoke=true` 且 `build_deb=true` 时在 build job 内执行）：安装 `.deb`，临时为 `rspanel-server` 添加 `RSPANEL_APPSTORE_ALLOW_LOCAL=1` systemd drop-in 并重启服务；通过真实 HTTP API 初始化管理员/登录、校验 health/readyz/Agent 概览/安全状态/容器/daemon 配置摘要/网络卷列表/应用源列表、容器删除/镜像清理/拉取确认与参数校验、创建本地 Git 应用源同步/目录/安装（校验 secret 不泄漏）/卸载、自定义 Compose 安全拒绝/生命周期、ACME 请求校验与 Agent `sites.cert_issue` RPC、示例插件包 inspect/安装（unsigned 确认）/启用/RPC/KV/notify/capability/UI ticket+静态 iframe/卸载、审计动作；失败使打包 job 失败。
+- 安装冒烟（`scripts/smoke.sh`，目前仅 `release.yml` 在 `run_smoke=true` 且 `build_deb=true` 时于 build job 内执行；develop/RC/master 流水线不执行）：安装 `.deb`，临时为 `rspanel-server` 添加 `RSPANEL_APPSTORE_ALLOW_LOCAL=1` systemd drop-in 并重启服务；通过真实 HTTP API 初始化管理员/登录、校验 health/readyz/Agent 概览/安全状态/容器/daemon 配置摘要/网络卷列表/应用源列表、容器删除/镜像清理/拉取确认与参数校验、创建本地 Git 应用源同步/目录/安装（校验 secret 不泄漏）/卸载、自定义 Compose 安全拒绝/生命周期、ACME 请求校验与 Agent `sites.cert_issue` RPC、示例插件包 inspect/安装（unsigned 确认）/启用/RPC/KV/notify/capability/UI ticket+静态 iframe/卸载、审计动作；失败使打包 job 失败。
 - `release.yml` 只在 `vMAJOR.MINOR.PATCH` tag 且位于 `master` 上运行；校验 `scripts/check-version.sh vX.Y.Z`；发布为 draft release，由维护者复核后发布；GPG 签名取决于 `GPG_PRIVATE_KEY` secret 是否存在（未配置时在 release notes/步骤摘要中明确说明）。
 
 ## 4. 权限、缓存与安全
