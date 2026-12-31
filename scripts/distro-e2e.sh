@@ -47,6 +47,22 @@ PACKAGE="${PACKAGES[0]}"
 PACKAGE_NAME="$(basename "$PACKAGE")"
 echo "distro-e2e: image=$IMAGE family=$FAMILY arch=$ARCH package=$PACKAGE_NAME"
 
+if [[ "$IMAGE" == "archlinuxarm-rootfs" ]]; then
+  if [[ "$ARCH" != "aarch64" ]]; then
+    echo "error: archlinuxarm-rootfs is only supported for aarch64" >&2
+    exit 2
+  fi
+  LOCAL_IMAGE="rspanel-e2e-archlinuxarm:local"
+  if ! docker image inspect "$LOCAL_IMAGE" >/dev/null 2>&1; then
+    echo "distro-e2e: preparing Arch Linux ARM rootfs image"
+    ROOTFS_WORK="$(mktemp -d)"
+    curl -fsSL --retry 3 --retry-delay 2 http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz | tar -xz -C "$ROOTFS_WORK"
+    tar -C "$ROOTFS_WORK" -c . | docker import - "$LOCAL_IMAGE" >/dev/null
+    rm -rf "$ROOTFS_WORK"
+  fi
+  IMAGE="$LOCAL_IMAGE"
+fi
+
 CONTAINER="rspanel-e2e-${FAMILY}-$$"
 cleanup() {
   docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
@@ -62,7 +78,7 @@ case "$FAMILY" in
   rpm)
     BOOTSTRAP='dnf install -y -q systemd python3 git curl ca-certificates openssl >/dev/null'
     INSTALL_CMD="dnf install -y -q /artifacts/$PACKAGE_NAME"
-    REINSTALL_CMD="rpm -Uvh --replacepkgs /artifacts/$PACKAGE_NAME"
+    REINSTALL_CMD="rpm -Uvh --replacepkgs --nosignature --nodigest /artifacts/$PACKAGE_NAME"
     ;;
   pacman)
     BOOTSTRAP='pacman -Syu --noconfirm --needed systemd python git curl openssl >/dev/null'
@@ -85,7 +101,13 @@ cleanup_on_error() {
   local rc=$?
   if [[ $rc -ne 0 ]]; then
     echo "distro-e2e: FAILED on $IMAGE ($FAMILY/$ARCH), rc=$rc" >&2
-    docker logs "$CONTAINER" >&2 || true
+    if docker ps -a --format '{{.Names}}' | grep -qx "$CONTAINER"; then
+      docker exec "$CONTAINER" /bin/bash -lc '
+        systemctl --no-pager --full status rspanel-agent.service rspanel-server.service || true
+        journalctl --no-pager -u rspanel-agent.service -u rspanel-server.service -n 100 || true
+      ' >&2 || true
+      docker logs "$CONTAINER" >&2 || true
+    fi
   fi
   cleanup
   exit $rc
@@ -106,12 +128,19 @@ docker exec "$CONTAINER" /bin/bash -lc '
 echo "distro-e2e: installing $PACKAGE_NAME"
 docker exec "$CONTAINER" /bin/bash -lc "$INSTALL_CMD"
 docker exec "$CONTAINER" /bin/bash -lc '
+  set -euo pipefail
   mkdir -p /etc/systemd/system/rspanel-server.service.d
   printf "[Service]\nEnvironment=RSPANEL_APPSTORE_ALLOW_LOCAL=1\n" > /etc/systemd/system/rspanel-server.service.d/appstore-local.conf
   systemctl daemon-reload
   systemctl restart rspanel-agent.service rspanel-server.service
   systemctl is-enabled --quiet rspanel-agent.service rspanel-server.service
   systemctl is-active --quiet rspanel-agent.service rspanel-server.service
+  for _ in $(seq 1 90); do
+    if curl -fsS http://127.0.0.1:7080/healthz >/dev/null 2>&1; then exit 0; fi
+    sleep 1
+  done
+  echo "healthz did not become ready after install" >&2
+  exit 1
 '
 
 echo "distro-e2e: running smoke test"

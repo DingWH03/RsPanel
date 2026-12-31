@@ -13,7 +13,7 @@
 | 契约测试 | `rspanel-proto` 序列化 golden、OpenAPI 导出漂移、Agent JSON-RPC/事件模型、插件 manifest、前端生成类型一致 | 快照/JSON Schema/生成 diff | PR |
 | 集成测试 | Server API 全链路（真实 SQLite/临时目录/假 Agent 或测试 Agent）、三数据库后端、Agent 模块（临时目录/受控环境）、SSE/WS | `#[tokio::test]` + 测试夹具、TestServer | PR/CI |
 | 前端测试 | 组件单测、表单/权限/错误映射、路由守卫、关键页面交互 | Vitest + Testing Library、Playwright（后续） | PR |
-| 系统/特权集成测试 | systemd/apt/dnf/pacman/Ufw/firewalld/Nginx/Docker/sshd 真实操作 | 一次性 systemd 容器或 VM（Debian/Ubuntu、Fedora、Arch；x86_64/arm64）；`release.yml` 的 `distro-e2e` 矩阵运行 `scripts/distro-e2e.sh` | 夜间/发布前 |
+| 系统/特权集成测试 | systemd/apt/dnf/pacman/Ufw/firewalld/Nginx/Docker/sshd 真实操作 | 一次性 systemd 容器或 VM（Debian/Ubuntu、Fedora、Arch；x86_64/arm64）；`release.yml` 的 `distro-e2e` 矩阵运行 `scripts/distro-e2e.sh`（aarch64 Arch 使用 Arch Linux ARM 官方 rootfs） | 夜间/发布前 |
 | 安全测试 | 路径穿越/符号链接/归档攻击/CSRF/越权/SSRF/插件沙箱/注入 | 集成测试用例 + 人工审查清单 | PR + 发布前 |
 | 性能基准 | API 延迟、采样开销、流式内存、前端构建体积 | `cargo bench`、压测脚本、构建分析 | 里程碑/发布前 |
 

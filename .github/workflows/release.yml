@@ -86,7 +86,7 @@ jobs:
             family: rpm
           - arch: aarch64
             runner: ubuntu-24.04-arm
-            image: archlinux:latest
+            image: archlinuxarm-rootfs
             family: pacman
     runs-on: ${{ matrix.runner }}
     steps:
