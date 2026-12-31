@@ -83,6 +83,7 @@
 - [x] Stack API/页面：`GET/POST /api/v1/app-stacks`、`GET/DELETE /api/v1/app-stacks/{id}`、`actions`（up/down/restart/reapply Job）、`logs`；自定义 Compose 部署校验（拒绝危险配置）；前端 Stack 列表/状态/操作/日志/卸载
 - [x] 应用安装闭环：锁定已信任 active 快照与模板哈希 → 校验变量/min_rspanel_version → secret 加密存 `secrets`（AAD 绑定 stack/key，Job 参数/日志不含明文）→ 渲染 Compose（secret 仅写 Agent `.env` 0600，Compose 使用 `${RSPANEL_SECRET_<key>}`）→ `app-stack.apply` Job → 登记 `app_stacks`/`app_stack_variables`；支持安装、升级（仅同源同应用更高 semver，保留已有变量/secret，新必填变量补填，失败自动回滚旧版本/变量）与卸载（默认保留数据，删除卷需确认名称）
 - [x] 应用商店多源基础：官方源种子（`DingWH03/rspanel-appstore` + 固定 Ed25519 指纹）；自定义 Git HTTPS 源增删改/启停；`app-store.sync` Job（受限 Git 拉取、固定 commit 快照、索引/文件 SHA-256、Ed25519 签名或 TOFU 待信任、allow_unsigned 显式模式，失败保留旧快照）；源缓存目录与不可变快照
+- [x] 应用商店增强：私有 Git HTTPS 源凭据（用户名/密码或 token 加密存 `secrets`，AAD `app_source:<id>:auth`，同步时临时 0700 askpass 脚本只通过受限环境注入，禁用 credential helper/终端提示，错误信息脱敏，审计/DTO/日志不回显）；`auto_sync` 后台调度器按源间隔（`RSPANEL_APPSTORE_AUTO_SYNC_TICK_SECS` 默认 300s，环境可调）创建 `app-store.sync` Job、防同源并发重复；旧快照/目录保留清理（每源保留 active/awaiting_trust/被 stack 引用及最近 `RSPANEL_APPSTORE_SNAPSHOT_KEEP` 个，默认 2，清理 DB 与缓存目录）；前端源表单/凭据设置与清除
 - [x] 应用商店目录 API/页面：跨已信任源查询/搜索/分类、应用详情（版本/manifest/README）、来源/签名状态展示；源管理/同步/TOFU 指纹确认/安装/升级界面
 - [x] 应用商店数据库：`app_sources`、`app_source_snapshots`、`app_catalog_cache`、`app_stacks` 扩展与 `app_stack_variables` 三后端迁移；`schema_migrations` 版本化幂等迁移；审计 `app_sources.*`、`apps.install/upgrade/uninstall`、`stacks.apply/down/restart/remove`
 

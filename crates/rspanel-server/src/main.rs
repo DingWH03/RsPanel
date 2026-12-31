@@ -193,6 +193,7 @@ async fn main() {
     jobs::spawn(state.clone());
     alerts::spawn(state.clone());
     acme::spawn_renewal_scheduler(state.clone());
+    appstore::spawn_auto_sync_scheduler(state.clone());
     tokio::spawn(handlers::run_metrics_collector(state.clone()));
     tokio::spawn(handlers::run_terminal_reaper(state.clone()));
 

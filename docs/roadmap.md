@@ -39,7 +39,7 @@
 | 网站与反向代理/证书 | Nginx/OpenResty 探测/安装引导、站点 CRUD/PATCH/reapply、版本备份/回滚、漂移检测、受控选项、TLS/ACME 路径渲染、固定日志路径、证书上传解析/存储/绑定/删除保护、站点与证书页面 | 健康检查探测细化；ACME HTTP-01 账户/签发/续期/到期告警 → ISSUE-015 剩余（N3-2）；DNS-01/证书导出/WAF/重定向/缓存等 → v0.2+ |
 | 数据库 | 引擎能力探测、TCP 连通性测试；安装 Job/纳管/启停/数据库/用户/授权/回收/重置密码/凭据加密与揭示审计/前端页面；Redis 信息/密码修改；`database_accounts` 迁移 0006 | 真实三发行版/三引擎适配验收记录 → ISSUE-024；备份恢复/phpMyAdmin/pgAdmin/慢查询/远程纳管/Redis ACL → v0.2+ |
 | 容器与镜像 | Docker 探测/安装引导/默认日志轮转、容器列表/启停重启/详情/统计/删除/exec、日志查询、镜像列表/拉取 Job/删除/清理、网络/卷 CRUD、Docker daemon.json 受控配置（镜像加速/日志轮转/live-restore，备份重启回滚）、registry 登录/退出、容器页面完整管理 | Podman 适配、容器创建表单、日志实时流 → v0.2+；真实 Docker 宿主端到端验收 → ISSUE-024 |
-| 应用商店与 Compose | 独立仓库格式/多源/签名（ADR-0014）、官方源/自定义源同步与目录；Compose Stack 受管目录与 apply/up/down/restart/remove/logs、漂移检测、共享 `rspanel-stack` 校验/渲染；应用变量/secret 加密存储、安装/升级/回滚/卸载、前端页面与日志中心 Tab | 私有源凭据/定时自动同步/快照清理 → ISSUE-045/A4/A5；真实 Docker 宿主端到端验收 → ISSUE-024 |
+| 应用商店与 Compose | 独立仓库格式/多源/签名（ADR-0014）、官方源/自定义源同步与目录、私有源凭据、auto_sync 调度与旧快照清理；Compose Stack 受管目录与 apply/up/down/restart/remove/logs、漂移检测、共享 `rspanel-stack` 校验/渲染；应用变量/secret 加密存储、安装/升级/回滚/卸载、前端页面与日志中心 Tab | 真实 Docker 宿主端到端验收 → ISSUE-024；插件生态/更多仓库能力 → v0.2+ |
 | 安全与防火墙 | 防火墙/SSH/fail2ban 只读状态、安全基线检查、页面；登录/SSH 事件监视；UFW/firewalld 统一规则/快照/apply/启停回滚；SSH 白名单片段+确认窗口持久化自动回滚；fail2ban 受管 jail/解封/组件安装；7 项基线与修复建议；安全审计与 SSE | SSH 公钥/基线自动修复/系统更新/SELinux/nftables 独立后端 → v0.2+；ISSUE-017 进入 review |
 | 用户/认证/RBAC | setup token、登录/登出/会话/CSRF、Argon2id、内置/自定义角色、用户 CRUD/禁用/重置密码、`reset-admin`、日志权限、登录事件、API Token（默认只读/撤销/Bearer）、登录限速/账户锁定、密码修改/个人资料、会话列表/撤销/全部退出、TOTP+恢复码（加密存储/防重放/一次性） | OIDC/Passkey/细粒度 ACL/登录通知/密码过期策略 → v0.3+；ISSUE-005 进入 review |
 | 审计、日志中心与连接监视 | 审计查询/页面、审计 CSV/NDJSON 导出、SQL 保留清理、固定路径面板 JSON 日志、20MiB/每日轮转+gzip 归档、日志中心（面板/服务/站点/容器/登录与连接）、归档下载/清理、`access_events` 面板/SSH 登录/失败/断开事件、当前 SSH 活跃会话、ctl 日志与审计、SSE 实时跟随、站点日志清理联动、7 天失败统计图 | Compose Stack 日志 → N3-4（ISSUE-013）；审计哈希链/转发/Prometheus → v0.3+；ISSUE-036 进入 review |
@@ -98,7 +98,7 @@
 |----|------|--------|------|------|----------|
 | ISSUE-012 | Docker 引擎探测与安装引导、容器/镜像/网络/卷管理 | P1 | review | containers-apps | 已落地并含 UT/IT：`components.install` 引导安装/启用/校验；容器列表/详情/统计/删除/exec（`terminal.open` 容器 PTY）/日志；镜像拉取 Job/删除/清理（确认、引用冲突 409）；网络/卷列表创建删除（内置网络保护、使用中冲突 409、确认）；Docker daemon.json 受控配置（仅镜像加速/json-file 日志轮转/live-restore、读取脱敏、备份/保留权限/重启/失败回滚）；registry 登录/退出（stdin 密码、不泄漏审计/日志）；共享 `container_contract` 校验；前端完整容器页与审计；剩余真实 Docker 宿主端到端验收 → ISSUE-024 |
 | ISSUE-013 | Compose Stack 与声明式应用商店 | P1 | review | containers-apps | 已落地并含 UT/IT：共享 `rspanel-stack` 变量 schema/受限模板渲染/Compose 安全校验；Agent 受管 stack 目录（`[stacks] root`）apply/up/down/restart/remove/logs 与失败回滚/漂移；Server/app 安装（secret 加密入 `secrets`、Compose 仅 `${RSPANEL_SECRET_*}`、`.env` 0600）、升级（新必填变量/复用旧 secret/失败回滚）、卸载（保留数据默认、删卷确认名称）与 Job/审计/SSE；自定义 Compose API；前端安装/升级/栈操作/日志与日志中心栈 Tab；官方仓库 3 模板；剩余真实 Docker 宿主端到端验收记录 → ISSUE-024 |
-| ISSUE-045 | 应用商店独立仓库格式、多源同步与签名信任 | P1 | review | appstore/containers-apps/server | 已落地：官方公开仓库 `DingWH03/rspanel-appstore`、私有密钥仓库 `DingWH03/keys/rspanel-appstore`（key `official-2026`）、schema/脚本/索引签名/3 模板；RsPanel 侧源种子/CRUD、`app-store.sync` Job（受限 Git、固定 commit、哈希/Ed25519/TOFU/unsigned、快照缓存）、目录/详情 API 与源管理/目录页面、迁移与 UT/IT；已与 ISSUE-013 安装/升级/卸载闭环联动；剩余私有源凭据（A5）、定时自动同步与快照清理（A4） |
+| ISSUE-045 | 应用商店独立仓库格式、多源同步与签名信任 | P1 | review | appstore/containers-apps/server | 已落地：官方公开仓库 `DingWH03/rspanel-appstore`、私有密钥仓库 `DingWH03/keys/rspanel-appstore`（key `official-2026`）、schema/脚本/索引签名/3 模板；RsPanel 侧源种子/CRUD、`app-store.sync` Job（受限 Git、固定 commit、哈希/Ed25519/TOFU/unsigned、快照缓存）、目录/详情 API 与源管理/目录页面、迁移与 UT/IT；已与 ISSUE-013 安装/升级/卸载闭环联动；A4/A5 已实现（私有源凭据、定时自动同步与快照清理） |
 
 ### M4 网站、数据库与安全
 
@@ -154,7 +154,7 @@
 | N3-1 | ISSUE-010 / ISSUE-011 | 终端与文件收尾 | P1 | review | terminal-files/frontend | 已实现并含 UT/IT/IT：终端 shell/cwd 白名单、并发上限、双端超时、Origin 校验、帧上限、stream_id 清理；流式上传会话、Range/ETag 下载、归档/解压 API 与 UI；剩余跨发行版 E2E 与 openat2/cap-std 强化 |
 | N3-2 | ISSUE-014 / ISSUE-015 | 站点配置生命周期与证书 ACME | P1 | review | sites-proxy/frontend | 已实现并含 UT/IT：站点 PATCH/reapply/版本备份/回滚/漂移/受控选项、证书上传解析/匹配/存储/绑定/删除保护；ACME HTTP-01 签发/手动续期/绑定站点/定时自动续期/挑战清理与证书页面已落地，到期告警复用 `cert_expiry`；剩余站点健康检查探测细化与真实 ACME 域名验收记录 |
 | N3-3 | ISSUE-016 | 数据库引擎管理完整化 | P1 | review | databases/frontend | 已实现并含 UT/IT：安装 Job/纳管/启停/状态、数据库与用户/授权/回收/重置密码/凭据揭示审计、连通性测试、前端页面；剩余真实三发行版/三引擎适配验收记录；数据库备份恢复对接 v0.2 |
-| N3-4 | ISSUE-012 / ISSUE-013 / ISSUE-045 | 容器完整化与 Compose/应用商店 | P1 | review | containers-apps/appstore/frontend | 容器统计/详情/exec/删除、镜像拉取 Job/删除/清理（确认/冲突）、网络/卷 CRUD、Docker daemon 受控配置/加速/registry 凭据、共享校验与前端管理页已实现并通过 UT/IT（真实 Docker 端到端归 ISSUE-024）；Compose Stack apply/up/down/restart/remove/logs、模板 manifest/变量 schema/渲染/部署升级/失败回滚/卸载与前端日志中心已实现并通过 UT/IT；独立官方应用商店仓库 + 用户 Git 仓库源、签名/TOFU、固定快照缓存与源 API/页面已实现；剩余私有源认证（A5）、auto_sync 调度/快照清理（A4）与真实 Docker 宿主端到端验收记录（ISSUE-024） |
+| N3-4 | ISSUE-012 / ISSUE-013 / ISSUE-045 | 容器完整化与 Compose/应用商店 | P1 | review | containers-apps/appstore/frontend | 容器统计/详情/exec/删除、镜像拉取 Job/删除/清理（确认/冲突）、网络/卷 CRUD、Docker daemon 受控配置/加速/registry 凭据、共享校验与前端管理页已实现并通过 UT/IT（真实 Docker 端到端归 ISSUE-024）；Compose Stack apply/up/down/restart/remove/logs、模板 manifest/变量 schema/渲染/部署升级/失败回滚/卸载与前端日志中心已实现并通过 UT/IT；独立官方应用商店仓库 + 用户 Git 仓库源、签名/TOFU、固定快照缓存与源 API/页面已实现；A4/A5 已实现（自动同步调度与快照清理、私有源凭据）；剩余真实 Docker 宿主端到端验收记录（ISSUE-024） |
 
 ### N4 插件、发布与硬化
 
@@ -225,8 +225,8 @@
 | A1 | 数据库迁移无版本记录，启动时重复执行全部 SQL（当前仅兼容 `CREATE IF NOT EXISTS`） | 后续 ALTER/索引变更风险高，PG/MySQL 迁移难以演进 | ✅ 已处理（2026-12-30）：新增 `schema_migrations` 版本表与增量执行器（旧库自动基线 0001–0004，`migrate()` 幂等单测与 `0005_app_stacks.sql` 已使用 ALTER） |
 | A2 | 应用仓库/模板校验逻辑在 `scripts/storelib.py` 与 server `appstore.rs` 重复实现 | 规则易漂移，安全边界不一致 | 进行中：已新增共享 `rspanel-stack`（manifest 变量 schema、受限模板渲染、Compose 安全校验，供 server 预校验与 Agent apply 复用）；剩余将 `appstore.rs` 同步校验与 `storelib.py` 模板/Compose 规则收敛到共享 crate/共享夹具 |
 | A3 | 应用源同步依赖 `git`/`openssl`/`timeout` 外部命令；HTTPS 远程仅校验 scheme，缺 DNS 后私网/链路本地/元数据 IP 拦截与重定向限制 | 运行环境依赖与 SSRF/供应链风险 | 已处理（2026-12-31）：HTTPS 源解析并拒绝私网/环回/链路本地/元数据地址，`http.curloptResolve` 固定解析地址防 rebinding、`http.followRedirects=false`、`GIT_ALLOW_PROTOCOL` 白名单、拒绝 userinfo、校验 git ref，并加单测；剩余外部 `git`/`openssl` 依赖与纯 Rust 实现评估保留后续 |
-| A4 | 应用源 `auto_sync` 已入库但无定时调度；旧快照/缓存目录无保留清理 | 目录不会自动更新，长期占用磁盘 | 接入后台调度器按间隔触发 `app-store.sync`，实现快照保留与清理 |
-| A5 | 私有应用源凭据（`auth_secret_id`）预留但未实现，同步会返回未实现错误 | 私有 Git 仓库无法作为应用源 | 使用 `secrets` 表 + 临时 askpass 注入 HTTPS 凭据，日志/参数脱敏测试 |
+| A4 | 应用源 `auto_sync` 已入库但无定时调度；旧快照/缓存目录无保留清理 | 目录不会自动更新，长期占用磁盘 | ✅ 已处理（2026-12-31）：后台调度器按源 `sync_interval_hours` 创建 `app-store.sync` Job（默认 300s tick，防同源活跃任务重复）；按保留策略清理旧快照 DB/缓存目录（active/awaiting_trust/被 stack 引用 + 最近 N 个 superseded，默认 2；`RSPANEL_APPSTORE_SNAPSHOT_KEEP`）；`auto_sync` 调度/清理与 IT 单测 |
+| A5 | 私有应用源凭据（`auth_secret_id`）预留但未实现，同步会返回未实现错误 | 私有 Git 仓库无法作为应用源 | ✅ 已处理（2026-12-31）：`secrets` 表加密存储用户名/密码（AAD `app_source:<id>:auth`），创建/更新/清除/删除源联动清理；同步时临时 0700 askpass 脚本 + 受限环境注入、禁 credential helper/终端提示、错误脱敏；DTO/审计/日志不泄漏；API/IT 覆盖 |
 | A6 | 服务端 `handlers/modules.rs` 过大（sites/certs、alerts、audit 等混杂） | 维护/评审成本高 | 拆分独立 handler 文件并保持路由兼容 |
 | A7 | 站点健康检查探测细化尚未完成 | 站点健康检查闭环待补 | ACME HTTP-01 签发/续期/到期告警已落地（✅ 2026-12-30，mock ACME 单测 + 服务端 IT；真实 staging/生产域名验收记录留待 ISSUE-024）；剩余站点健康检查探测细化 |
 | A8 | 迁移/旧数据未做升级兼容验证（新增表以外） | 老版本升级需确认 | 发布前升级/回滚 smoke 与矩阵验证（ISSUE-024） |

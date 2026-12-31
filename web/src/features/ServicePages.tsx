@@ -956,7 +956,7 @@ export function AppsPage() {
   const { t } = useApp();
   interface Source {
     id: string; name: string; kind: string; url: string; ref?: string | null; trust_mode: string;
-    pinned_fingerprint?: string | null; pending_fingerprint?: string | null; enabled: boolean; auto_sync: boolean;
+    pinned_fingerprint?: string | null; pending_fingerprint?: string | null; enabled: boolean; auto_sync: boolean; has_auth?: boolean;
     last_sync_at?: number | null; last_commit?: string | null; last_error?: string | null;
     snapshot?: { commit: string; signature_status: string; status: string; fetched_at: number } | null;
   }
@@ -968,7 +968,7 @@ export function AppsPage() {
   const [notice, setNotice] = useState('');
   const [search, setSearch] = useState('');
   const [detail, setDetail] = useState<CatalogDetail | null>(null);
-  const [sourceForm, setSourceForm] = useState({ name: '', url: '', ref: 'main', trust_mode: 'tofu', pinned_fingerprint: '', auto_sync: false });
+  const [sourceForm, setSourceForm] = useState({ name: '', url: '', ref: 'main', trust_mode: 'tofu', pinned_fingerprint: '', auto_sync: false, auth_username: '', auth_password: '' });
   const [installName, setInstallName] = useState('');
   const [installVersion, setInstallVersion] = useState('');
   const [installVars, setInstallVars] = useState<Record<string, string | boolean>>({});
@@ -1012,15 +1012,20 @@ export function AppsPage() {
     e.preventDefault();
     setError(null); setNotice('');
     try {
+      const addBody: Record<string, unknown> = {
+        name: sourceForm.name, url: sourceForm.url, ref: sourceForm.ref || null,
+        trust_mode: sourceForm.trust_mode, pinned_fingerprint: sourceForm.pinned_fingerprint || null,
+        auto_sync: sourceForm.auto_sync,
+      };
+      if (sourceForm.auth_username || sourceForm.auth_password) {
+        addBody.auth_username = sourceForm.auth_username;
+        addBody.auth_password = sourceForm.auth_password;
+      }
       await api('/app-store/sources', {
         method: 'POST',
-        body: JSON.stringify({
-          name: sourceForm.name, url: sourceForm.url, ref: sourceForm.ref || null,
-          trust_mode: sourceForm.trust_mode, pinned_fingerprint: sourceForm.pinned_fingerprint || null,
-          auto_sync: sourceForm.auto_sync,
-        }),
+        body: JSON.stringify(addBody),
       });
-      setSourceForm({ name: '', url: '', ref: 'main', trust_mode: 'tofu', pinned_fingerprint: '', auto_sync: false });
+      setSourceForm({ name: '', url: '', ref: 'main', trust_mode: 'tofu', pinned_fingerprint: '', auto_sync: false, auth_username: '', auth_password: '' });
       setNotice(t('apps.sourceAdded'));
       void load();
     } catch (err) { setError(err); }
@@ -1049,6 +1054,32 @@ export function AppsPage() {
     setError(null);
     try {
       await api(`/app-store/sources/${s.id}`, { method: 'PATCH', body: JSON.stringify({ enabled: !s.enabled }) });
+      void load();
+    } catch (err) { setError(err); }
+  }
+
+  async function setSourceAuth(s: Source) {
+    const username = window.prompt(t('apps.authUsername'));
+    if (username === null) return;
+    const password = window.prompt(t('apps.authPassword'));
+    if (password === null) return;
+    setError(null); setNotice('');
+    try {
+      await api(`/app-store/sources/${s.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ auth_username: username, auth_password: password }),
+      });
+      setNotice(t('apps.authUpdated'));
+      void load();
+    } catch (err) { setError(err); }
+  }
+
+  async function clearSourceAuth(s: Source) {
+    if (!window.confirm(t('apps.clearAuthConfirm'))) return;
+    setError(null); setNotice('');
+    try {
+      await api(`/app-store/sources/${s.id}`, { method: 'PATCH', body: JSON.stringify({ clear_auth: true }) });
+      setNotice(t('apps.authCleared'));
       void load();
     } catch (err) { setError(err); }
   }
@@ -1278,6 +1309,8 @@ export function AppsPage() {
           {sourceForm.trust_mode === 'pinned_key' && (
             <input placeholder="sha256:..." value={sourceForm.pinned_fingerprint} onChange={(e) => setSourceForm({ ...sourceForm, pinned_fingerprint: e.target.value })} />
           )}
+          <input placeholder={t('apps.authUsername')} value={sourceForm.auth_username} onChange={(e) => setSourceForm({ ...sourceForm, auth_username: e.target.value })} autoComplete="off" />
+          <input type="password" placeholder={t('apps.authPassword')} value={sourceForm.auth_password} onChange={(e) => setSourceForm({ ...sourceForm, auth_password: e.target.value })} autoComplete="new-password" />
           <label className="checkbox"><input type="checkbox" checked={sourceForm.auto_sync} onChange={(e) => setSourceForm({ ...sourceForm, auto_sync: e.target.checked })} /> auto</label>
           <button className="btn btn-primary">{t('apps.addSource')}</button>
         </form>
@@ -1286,7 +1319,7 @@ export function AppsPage() {
           {sources.map((s) => (
             <tr key={s.id}>
               <td>
-                {s.name} <span className="badge">{s.kind}</span>
+                {s.name} <span className="badge">{s.kind}</span>{s.has_auth && <span className="badge">{t('apps.authConfigured')}</span>}
                 <div className="muted small mono">{s.url}{s.ref ? `#${s.ref}` : ''}</div>
               </td>
               <td>
@@ -1308,6 +1341,8 @@ export function AppsPage() {
               <td className="row-actions">
                 <button className="btn btn-sm btn-primary" onClick={() => void syncSource(s)} disabled={!s.enabled}>{t('apps.sync')}</button>
                 <button className="btn btn-sm" onClick={() => void toggleSource(s)}>{s.enabled ? t('alerts.disable') : t('alerts.enable')}</button>
+                {s.kind !== 'official' && <button className="btn btn-sm" onClick={() => void setSourceAuth(s)}>{t('apps.setAuth')}</button>}
+                {s.kind !== 'official' && s.has_auth && <button className="btn btn-sm" onClick={() => void clearSourceAuth(s)}>{t('apps.clearAuth')}</button>}
                 {s.kind !== 'official' && <button className="btn btn-sm btn-danger" onClick={() => void deleteSource(s)}>{t('common.delete')}</button>}
               </td>
             </tr>

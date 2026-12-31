@@ -2985,6 +2985,27 @@ impl Store {
         .await?;
         Ok(())
     }
+    pub async fn delete_app_snapshot(&self, id: &str) -> Result<bool> {
+        sqlx::query("DELETE FROM app_catalog_cache WHERE snapshot_id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        let res = sqlx::query("DELETE FROM app_source_snapshots WHERE id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected() > 0)
+    }
+
+    pub async fn has_active_app_sync_job(&self, source_id: &str) -> Result<bool> {
+        let row = sqlx::query("SELECT COUNT(*) AS cnt FROM jobs WHERE kind = 'app-store.sync' AND target_id = ? AND status IN ('queued', 'running', 'reconciling', 'cancelling')")
+            .bind(source_id)
+            .fetch_one(&self.pool)
+            .await?;
+        let cnt: i64 = row.try_get("cnt")?;
+        Ok(cnt > 0)
+    }
+
     pub async fn insert_app_catalog_row(&self, r: &AppCatalogCacheRow) -> Result<()> {
         sqlx::query("INSERT INTO app_catalog_cache (snapshot_id, source_id, app_id, version, name, summary, categories_json, icon_path, manifest_json, manifest_sha256, compose_sha256, min_rspanel_version, deprecated, signature_status, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
             .bind(&r.snapshot_id)

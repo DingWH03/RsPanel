@@ -172,6 +172,8 @@ fn appstore_sources_sync_catalog_and_trust_it() {
         .arg("--config")
         .arg(&config_path)
         .env("RSPANEL_APPSTORE_ALLOW_LOCAL", "1")
+        .env("RSPANEL_APPSTORE_AUTO_SYNC_TICK_SECS", "2")
+        .env("RSPANEL_APPSTORE_SNAPSHOT_KEEP", "1")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -198,6 +200,18 @@ fn appstore_sources_sync_catalog_and_trust_it() {
         .unwrap();
     let csrf = json(&login)["csrf_token"].as_str().unwrap().to_string();
     let auth = [("Cookie", cookie.clone()), ("X-Rspanel-CSRF", csrf)];
+    let official_patch = http(
+        port,
+        "PATCH",
+        "/api/v1/app-store/sources/official",
+        &auth,
+        Some("{\"auto_sync\":false}"),
+    );
+    assert_eq!(
+        official_patch.status, 200,
+        "patch official: {}",
+        official_patch.body
+    );
 
     let sources = http(
         port,
@@ -361,6 +375,161 @@ fn appstore_sources_sync_catalog_and_trust_it() {
         None,
     );
     assert!(json(&catalog_after)["items"].as_array().unwrap().is_empty());
+
+    // Private source credentials: encrypted at rest, never returned or audited in clear.
+    let auth_username = "git-user";
+    let auth_password = "SuperSecretSource!234";
+    let auth_src = http(
+        port,
+        "POST",
+        "/api/v1/app-store/sources",
+        &auth,
+        Some(
+            &serde_json::json!({
+                "name": "auth-test",
+                "url": format!("file://{}", repo.display()),
+                "ref": "main",
+                "trust_mode": "allow_unsigned",
+                "auth_username": auth_username,
+                "auth_password": auth_password
+            })
+            .to_string(),
+        ),
+    );
+    assert_eq!(auth_src.status, 201, "auth source: {}", auth_src.body);
+    assert!(!auth_src.body.contains(auth_password));
+    assert_eq!(json(&auth_src)["has_auth"], true);
+    let auth_src_id = json(&auth_src)["id"].as_str().unwrap().to_string();
+    let bad_auth = http(
+        port,
+        "POST",
+        "/api/v1/app-store/sources",
+        &auth,
+        Some(&format!(
+            "{{\"name\":\"auth-bad\",\"url\":\"file://{}\",\"trust_mode\":\"allow_unsigned\",\"auth_username\":\"only-user\"}}",
+            repo.display()
+        )),
+    );
+    assert_eq!(bad_auth.status, 400, "bad auth: {}", bad_auth.body);
+    let auth_update = http(
+        port,
+        "PATCH",
+        &format!("/api/v1/app-store/sources/{auth_src_id}"),
+        &auth,
+        Some(
+            &serde_json::json!({"auth_username":"git-user2","auth_password":"AnotherSecret!456"})
+                .to_string(),
+        ),
+    );
+    assert_eq!(auth_update.status, 200, "auth update: {}", auth_update.body);
+    assert!(!auth_update.body.contains("AnotherSecret!456"));
+    let auth_clear = http(
+        port,
+        "PATCH",
+        &format!("/api/v1/app-store/sources/{auth_src_id}"),
+        &auth,
+        Some("{\"clear_auth\":true}"),
+    );
+    assert_eq!(auth_clear.status, 200, "auth clear: {}", auth_clear.body);
+    assert_eq!(json(&auth_clear)["has_auth"], false);
+    let auth_del = http(
+        port,
+        "DELETE",
+        &format!("/api/v1/app-store/sources/{auth_src_id}"),
+        &auth,
+        None,
+    );
+    assert_eq!(auth_del.status, 204);
+
+    // Auto-sync scheduler plus superseded snapshot retention (keep=1).
+    let auto_src = http(
+        port,
+        "POST",
+        "/api/v1/app-store/sources",
+        &auth,
+        Some(&format!(
+            "{{\"name\":\"auto-test\",\"url\":\"file://{}\",\"ref\":\"main\",\"trust_mode\":\"allow_unsigned\",\"auto_sync\":true,\"sync_interval_hours\":1}}",
+            repo.display()
+        )),
+    );
+    assert_eq!(auto_src.status, 201, "auto source: {}", auto_src.body);
+    let auto_id = json(&auto_src)["id"].as_str().unwrap().to_string();
+    let mut auto_synced = false;
+    for _ in 0..30 {
+        let list = http(
+            port,
+            "GET",
+            "/api/v1/app-store/sources",
+            &[("Cookie", cookie.clone())],
+            None,
+        );
+        let item = json(&list)["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == auto_id.as_str())
+            .cloned()
+            .unwrap();
+        if item["last_sync_at"].is_number() && item["last_error"].is_null() {
+            auto_synced = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    assert!(auto_synced, "auto-sync scheduler did not sync source");
+    for _ in 0..2 {
+        let sync = http(
+            port,
+            "POST",
+            &format!("/api/v1/app-store/sources/{auto_id}/sync"),
+            &auth,
+            None,
+        );
+        assert_eq!(sync.status, 202);
+        let jid = json(&sync)["id"].as_str().unwrap().to_string();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let job = http(
+                port,
+                "GET",
+                &format!("/api/v1/jobs/{jid}"),
+                &[("Cookie", cookie.clone())],
+                None,
+            );
+            let st = json(&job)["status"].as_str().unwrap_or("").to_string();
+            if st == "succeeded" {
+                break;
+            }
+            assert_ne!(st, "failed", "manual sync failed: {}", job.body);
+            assert!(Instant::now() < deadline, "sync timeout");
+            std::thread::sleep(Duration::from_millis(150));
+        }
+    }
+    let snapshots_root = cache_dir.join("snapshots");
+    let mut cleaned = false;
+    for _ in 0..40 {
+        let count = std::fs::read_dir(&snapshots_root)
+            .map(|it| it.count())
+            .unwrap_or(0);
+        if count <= 2 {
+            cleaned = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    assert!(
+        cleaned,
+        "snapshot cleanup did not retain active + 1 superseded"
+    );
+    let auto_del = http(
+        port,
+        "DELETE",
+        &format!("/api/v1/app-store/sources/{auto_id}"),
+        &auth,
+        None,
+    );
+    assert_eq!(auto_del.status, 204);
+
     let audits = http(
         port,
         "GET",
@@ -369,6 +538,8 @@ fn appstore_sources_sync_catalog_and_trust_it() {
         None,
     );
     let aj = json(&audits);
+    assert!(!audits.body.contains(auth_password));
+    assert!(!audits.body.contains("AnotherSecret!456"));
     let actions: Vec<&str> = aj["items"]
         .as_array()
         .unwrap()

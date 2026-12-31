@@ -41,8 +41,37 @@ fn ensure_official_update_allowed(
                 "official source trust settings are managed by server configuration",
             ));
         }
+        if req.auth_username.is_some() || req.auth_password.is_some() || req.clear_auth {
+            return Err(ApiError::bad_request(
+                "official source auth settings are managed by server configuration",
+            ));
+        }
     }
     Ok(())
+}
+
+fn parse_auth_request(
+    username: Option<String>,
+    password: Option<String>,
+) -> Result<Option<(String, String)>, ApiError> {
+    let username = username
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let password = password.filter(|s| !s.is_empty());
+    match (username, password) {
+        (None, None) => Ok(None),
+        (Some(u), Some(p)) => {
+            if !appstore::valid_source_auth(&u, &p) {
+                return Err(ApiError::bad_request(
+                    "invalid source auth username/password",
+                ));
+            }
+            Ok(Some((u, p)))
+        }
+        _ => Err(ApiError::bad_request(
+            "auth_username and auth_password must be provided together",
+        )),
+    }
 }
 
 pub async fn sources_list(
@@ -84,6 +113,10 @@ pub struct CreateSourceRequest {
     pub auto_sync: Option<bool>,
     #[serde(default)]
     pub sync_interval_hours: Option<i64>,
+    #[serde(default)]
+    pub auth_username: Option<String>,
+    #[serde(default)]
+    pub auth_password: Option<String>,
 }
 
 pub async fn sources_create(
@@ -110,13 +143,13 @@ pub async fn sources_create(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
-    if git_ref.as_ref().is_some_and(|r| {
-        r.len() > 255
-            || r.chars()
-                .any(|c| c.is_whitespace() || c.is_control() || c == ';')
-    }) {
+    if git_ref
+        .as_ref()
+        .is_some_and(|r| !appstore::valid_git_ref(r))
+    {
         return Err(ApiError::bad_request("invalid source ref"));
     }
+    let auth_pair = parse_auth_request(req.auth_username, req.auth_password)?;
     let trust_mode = req.trust_mode.unwrap_or_else(|| "tofu".into());
     if !valid_trust_mode(&trust_mode) {
         return Err(ApiError::bad_request(
@@ -158,8 +191,15 @@ pub async fn sources_create(
         ));
     }
     let now = now_ms();
+    let source_id = new_id();
+    let auth_secret_id = match &auth_pair {
+        Some((u, p)) => {
+            Some(appstore::store_source_auth(&state, &source_id, u, p, Some(&auth.user_id)).await?)
+        }
+        None => None,
+    };
     let row = AppSourceRow {
-        id: new_id(),
+        id: source_id,
         name,
         kind: "custom".into(),
         url,
@@ -167,7 +207,7 @@ pub async fn sources_create(
         trust_mode,
         pinned_fingerprint: pinned,
         pending_fingerprint: None,
-        auth_secret_id: None,
+        auth_secret_id: auth_secret_id.clone(),
         enabled: req.enabled.unwrap_or(true),
         auto_sync: req.auto_sync.unwrap_or(false),
         sync_interval_hours: req.sync_interval_hours.unwrap_or(24).clamp(1, 720),
@@ -179,7 +219,12 @@ pub async fn sources_create(
         created_at: now,
         updated_at: now,
     };
-    state.store.insert_app_source(&row).await.map_err(db_err)?;
+    if let Err(e) = state.store.insert_app_source(&row).await {
+        if let Some(sid) = &auth_secret_id {
+            let _ = state.store.delete_secret(sid).await;
+        }
+        return Err(db_err(e));
+    }
     audit(
         &state,
         Some(&auth),
@@ -189,7 +234,12 @@ pub async fn sources_create(
         Some(&row.id),
         "success",
         None,
-        Some(json!({"name": row.name, "url": row.url, "trust_mode": row.trust_mode})),
+        Some(json!({
+            "name": row.name,
+            "url": row.url,
+            "trust_mode": row.trust_mode,
+            "has_auth": row.auth_secret_id.is_some()
+        })),
         Some(&headers),
     )
     .await;
@@ -207,6 +257,12 @@ pub struct UpdateSourceRequest {
     pub enabled: Option<bool>,
     pub auto_sync: Option<bool>,
     pub sync_interval_hours: Option<i64>,
+    #[serde(default)]
+    pub auth_username: Option<String>,
+    #[serde(default)]
+    pub auth_password: Option<String>,
+    #[serde(default)]
+    pub clear_auth: bool,
 }
 
 pub async fn sources_update(
@@ -271,7 +327,25 @@ pub async fn sources_update(
     }
     if let Some(r) = req.git_ref {
         let r = r.trim().to_string();
+        if !r.is_empty() && !appstore::valid_git_ref(&r) {
+            return Err(ApiError::bad_request("invalid source ref"));
+        }
         row.git_ref = if r.is_empty() { None } else { Some(r) };
+    }
+    let auth_pair = parse_auth_request(req.auth_username.clone(), req.auth_password.clone())?;
+    if req.clear_auth && auth_pair.is_some() {
+        return Err(ApiError::bad_request(
+            "clear_auth cannot be combined with new credentials",
+        ));
+    }
+    let old_secret = row.auth_secret_id.clone();
+    let mut new_secret = None;
+    if let Some((u, p)) = &auth_pair {
+        let sid = appstore::store_source_auth(&state, &row.id, u, p, Some(&auth.user_id)).await?;
+        new_secret = Some(sid.clone());
+        row.auth_secret_id = Some(sid);
+    } else if req.clear_auth {
+        row.auth_secret_id = None;
     }
     if trust_mode != row.trust_mode {
         row.pending_fingerprint = None;
@@ -288,7 +362,17 @@ pub async fn sources_update(
         row.sync_interval_hours = v.clamp(1, 720);
     }
     row.updated_at = now_ms();
-    state.store.update_app_source(&row).await.map_err(db_err)?;
+    if let Err(e) = state.store.update_app_source(&row).await {
+        if let Some(sid) = &new_secret {
+            let _ = state.store.delete_secret(sid).await;
+        }
+        return Err(db_err(e));
+    }
+    if old_secret != row.auth_secret_id
+        && let Some(old) = old_secret
+    {
+        let _ = state.store.delete_secret(&old).await;
+    }
     audit(
         &state,
         Some(&auth),
@@ -298,7 +382,12 @@ pub async fn sources_update(
         Some(&row.id),
         "success",
         None,
-        Some(json!({"name": row.name, "enabled": row.enabled, "trust_mode": row.trust_mode})),
+        Some(json!({
+            "name": row.name,
+            "enabled": row.enabled,
+            "trust_mode": row.trust_mode,
+            "has_auth": row.auth_secret_id.is_some()
+        })),
         Some(&headers),
     )
     .await;
@@ -336,6 +425,9 @@ pub async fn sources_delete(
     }
     let snaps = state.store.list_app_snapshots(&id).await.map_err(db_err)?;
     state.store.delete_app_source(&id).await.map_err(db_err)?;
+    if let Some(secret_id) = &row.auth_secret_id {
+        let _ = state.store.delete_secret(secret_id).await;
+    }
     let root = PathBuf::from(&state.config.app_store.cache_dir).join("snapshots");
     for snap in snaps {
         let _ = std::fs::remove_dir_all(root.join(&snap.id));

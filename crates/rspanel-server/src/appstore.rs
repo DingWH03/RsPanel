@@ -2,7 +2,7 @@
 use crate::state::AppState;
 use rspanel_core::ids::{new_id, now_ms};
 use rspanel_proto::EventEnvelope;
-use rspanel_storage::{AppCatalogCacheRow, AppSourceRow, AppSourceSnapshotRow, JobRow};
+use rspanel_storage::{AppCatalogCacheRow, AppSourceRow, AppSourceSnapshotRow, AuditRow, JobRow};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
@@ -11,8 +11,11 @@ use std::net::{IpAddr, ToSocketAddrs};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 
 use crate::alerts::{ip_blocked, parse_http_url};
+use crate::http_util::ApiError;
+use crate::totp;
 
 const ALLOWED_TEMPLATE_FILES: &[&str] = &[
     "manifest.yaml",
@@ -81,6 +84,92 @@ pub fn valid_git_ref(r: &str) -> bool {
         && !r.contains("//")
         && r.chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-'))
+}
+
+pub fn source_auth_aad(source_id: &str) -> String {
+    format!("app_source:{source_id}:auth")
+}
+
+pub fn valid_source_auth(username: &str, password: &str) -> bool {
+    !username.is_empty()
+        && username.len() <= 256
+        && !username.chars().any(|c| c.is_control())
+        && !password.is_empty()
+        && password.len() <= 1024
+        && !password.chars().any(|c| c.is_control())
+}
+
+pub async fn store_source_auth(
+    state: &AppState,
+    source_id: &str,
+    username: &str,
+    password: &str,
+    actor: Option<&str>,
+) -> Result<String, ApiError> {
+    if !valid_source_auth(username, password) {
+        return Err(ApiError::bad_request(
+            "invalid source auth username/password",
+        ));
+    }
+    let secret_id = new_id();
+    let aad = source_auth_aad(source_id);
+    let plaintext = json!({"username": username, "password": password}).to_string();
+    let (ct, nonce) = totp::encrypt_secret(&state.master_key, &aad, &plaintext)
+        .map_err(|e| ApiError::internal(format!("source credential encryption failed: {e}")))?;
+    state
+        .store
+        .create_secret(
+            &secret_id,
+            &format!("app_source:{source_id}"),
+            "api_token",
+            &ct,
+            &nonce,
+            1,
+            &aad,
+            actor,
+        )
+        .await
+        .map_err(|e| ApiError::internal(format!("store source credential failed: {e}")))?;
+    Ok(secret_id)
+}
+
+pub async fn load_source_auth(
+    state: &AppState,
+    source_id: &str,
+    secret_id: &str,
+) -> Result<(String, String), String> {
+    let row = state
+        .store
+        .get_secret(secret_id)
+        .await
+        .map_err(|e| format!("load source credential failed: {e}"))?
+        .ok_or_else(|| "source credential secret is missing".to_string())?;
+    let expected_aad = source_auth_aad(source_id);
+    if row.aad != expected_aad {
+        return Err("source credential AAD mismatch".into());
+    }
+    let plaintext = totp::decrypt_secret(
+        &state.master_key,
+        &expected_aad,
+        &row.ciphertext,
+        &row.nonce,
+    )
+    .map_err(|_| "failed to decrypt source credential".to_string())?;
+    let v: Value = serde_json::from_str(&plaintext)
+        .map_err(|_| "invalid source credential payload".to_string())?;
+    let username = v
+        .get("username")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "source credential username missing".to_string())?
+        .to_string();
+    let password = v
+        .get("password")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "source credential password missing".to_string())?
+        .to_string();
+    Ok((username, password))
 }
 
 /// Resolve an HTTPS Git remote and reject private/loopback/link-local/metadata
@@ -180,7 +269,18 @@ pub async fn seed_official_source(state: &AppState) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-fn git_command(args: &[String], cwd: Option<&Path>) -> Result<String, String> {
+#[derive(Clone, Copy)]
+struct GitAskpass<'a> {
+    script: &'a Path,
+    username: &'a str,
+    password: &'a str,
+}
+
+fn git_command(
+    args: &[String],
+    cwd: Option<&Path>,
+    askpass: Option<GitAskpass<'_>>,
+) -> Result<String, String> {
     let has_timeout = Command::new("timeout").arg("--version").output().is_ok();
     let mut cmd = if has_timeout {
         let mut c = Command::new("timeout");
@@ -193,7 +293,6 @@ fn git_command(args: &[String], cwd: Option<&Path>) -> Result<String, String> {
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_ASKPASS", "/bin/true")
         .env(
             "GIT_ALLOW_PROTOCOL",
             if allow_local_remotes() {
@@ -203,6 +302,15 @@ fn git_command(args: &[String], cwd: Option<&Path>) -> Result<String, String> {
             },
         )
         .env_remove("GIT_CONFIG_COUNT");
+    cmd.env_remove("RSPANEL_GIT_USERNAME")
+        .env_remove("RSPANEL_GIT_PASSWORD");
+    if let Some(a) = askpass {
+        cmd.env("GIT_ASKPASS", a.script)
+            .env("RSPANEL_GIT_USERNAME", a.username)
+            .env("RSPANEL_GIT_PASSWORD", a.password);
+    } else {
+        cmd.env("GIT_ASKPASS", "/bin/true");
+    }
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }
@@ -230,6 +338,7 @@ fn clone_source(
     git_ref: Option<&str>,
     pin_config: Option<&str>,
     dest: &Path,
+    askpass: Option<GitAskpass<'_>>,
 ) -> Result<String, String> {
     let mut args: Vec<String> = vec![
         "clone".into(),
@@ -241,6 +350,8 @@ fn clone_source(
     ];
     args.push("-c".into());
     args.push("core.hooksPath=/dev/null".into());
+    args.push("-c".into());
+    args.push("credential.helper=".into());
     args.push("-c".into());
     args.push("http.followRedirects=false".into());
     if let Some(pin) = pin_config {
@@ -256,8 +367,8 @@ fn clone_source(
     }
     args.push(url.to_string());
     args.push(dest.to_string_lossy().to_string());
-    git_command(&args, None)?;
-    git_command(&["rev-parse".into(), "HEAD".into()], Some(dest))
+    git_command(&args, None, askpass)?;
+    git_command(&["rev-parse".into(), "HEAD".into()], Some(dest), None)
 }
 
 fn verify_ed25519(public_key_b64: &str, data: &[u8], signature: &[u8]) -> Result<(), String> {
@@ -779,9 +890,20 @@ pub async fn sync_source(state: &AppState, source_id: &str) -> Result<Value, Str
     if !valid_source_url(&source.url) {
         return Err("source url must be an https:// git repository".into());
     }
-    if source.auth_secret_id.is_some() {
-        return Err("private source authentication is not implemented in this build".into());
-    }
+    let source_auth = match source.auth_secret_id.as_deref() {
+        Some(secret_id) => match load_source_auth(state, &source.id, secret_id).await {
+            Ok(v) => Some(v),
+            Err(e) => {
+                let mut updated = source.clone();
+                updated.last_sync_at = Some(now_ms());
+                updated.last_error = Some(e.chars().take(500).collect());
+                updated.updated_at = now_ms();
+                let _ = state.store.update_app_source(&updated).await;
+                return Err(e);
+            }
+        },
+        None => None,
+    };
     let snapshot_id = new_id();
     let clone_dir =
         std::env::temp_dir().join(format!("rspanel-appstore-clone-{}", uuid::Uuid::now_v7()));
@@ -798,24 +920,64 @@ pub async fn sync_source(state: &AppState, source_id: &str) -> Result<Value, Str
         let snapshot_id = snapshot_id.clone();
         let clone_dir = clone_dir.clone();
         let snapshot_dir = snapshot_dir.clone();
+        let source_auth = source_auth.clone();
         move || -> Result<(AppSourceSnapshotRow, Vec<AppCatalogCacheRow>, String, Option<String>), String> {
             let _ = fs::remove_dir_all(&clone_dir);
-            let pin = if url.starts_with("https://") {
-                https_git_resolve_config(&url)?
-            } else {
-                None
-            };
-            let commit = clone_source(&url, git_ref.as_deref(), pin.as_deref(), &clone_dir)?;
-            let result = parse_and_stage(
-                &clone_dir,
-                &snapshot_dir,
-                &trust_mode,
-                pinned.as_deref(),
-                pending.as_deref(),
-                &source_id,
-                &snapshot_id,
-                commit,
-            );
+            let result = (|| -> Result<(AppSourceSnapshotRow, Vec<AppCatalogCacheRow>, String, Option<String>), String> {
+                let askpass_dir = source_auth.as_ref().map(|_| {
+                    std::env::temp_dir().join(format!(
+                        "rspanel-git-askpass-{}",
+                        uuid::Uuid::now_v7()
+                    ))
+                });
+                let askpass_script = if let Some(dir) = &askpass_dir {
+                    fs::create_dir_all(dir).map_err(|e| format!("create askpass dir failed: {e}"))?;
+                    let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+                    let script = dir.join("askpass.sh");
+                    fs::write(
+                        &script,
+                        "#!/bin/sh\ncase \"$1\" in\n  Username*) printf '%s\\n' \"$RSPANEL_GIT_USERNAME\" ;;\n  Password*) printf '%s\\n' \"$RSPANEL_GIT_PASSWORD\" ;;\n  *) exit 1 ;;\nesac\n",
+                    )
+                    .map_err(|e| format!("write askpass script failed: {e}"))?;
+                    let _ = fs::set_permissions(&script, fs::Permissions::from_mode(0o700));
+                    Some(script)
+                } else {
+                    None
+                };
+                let clone_result = (|| -> Result<String, String> {
+                    let pin = if url.starts_with("https://") {
+                        https_git_resolve_config(&url)?
+                    } else {
+                        None
+                    };
+                    let askpass = match (&askpass_script, &source_auth) {
+                        (Some(script), Some((username, password))) => Some(GitAskpass {
+                            script,
+                            username,
+                            password,
+                        }),
+                        _ => None,
+                    };
+                    clone_source(&url, git_ref.as_deref(), pin.as_deref(), &clone_dir, askpass)
+                })();
+                if let Some(dir) = &askpass_dir {
+                    let _ = fs::remove_dir_all(dir);
+                }
+                let commit = clone_result.map_err(|e| match &source_auth {
+                    Some((_, password)) if !password.is_empty() => e.replace(password, "***"),
+                    _ => e,
+                })?;
+                parse_and_stage(
+                    &clone_dir,
+                    &snapshot_dir,
+                    &trust_mode,
+                    pinned.as_deref(),
+                    pending.as_deref(),
+                    &source_id,
+                    &snapshot_id,
+                    commit,
+                )
+            })();
             let _ = fs::remove_dir_all(&clone_dir);
             match result {
                 Ok(v) => Ok(v),
@@ -927,6 +1089,187 @@ pub async fn execute_sync_job(state: &AppState, job: &JobRow) -> Result<Value, V
         .map_err(|e| json!({"code":"app_source_sync_failed","message":e}))
 }
 
+pub fn auto_sync_due(source: &AppSourceRow, now: i64) -> bool {
+    if !source.enabled || !source.auto_sync {
+        return false;
+    }
+    let interval_ms = source
+        .sync_interval_hours
+        .clamp(1, 720)
+        .saturating_mul(3_600_000);
+    match source.last_sync_at {
+        Some(last) => now.saturating_sub(last) >= interval_ms,
+        None => true,
+    }
+}
+
+fn auto_sync_audit(state: &AppState, source_id: &str, job_id: &str) {
+    let row = AuditRow {
+        id: new_id(),
+        ts: now_ms(),
+        host_id: Some("local".into()),
+        actor_type: "system".into(),
+        actor_id: None,
+        actor_name: "appstore-scheduler".into(),
+        action: "app_sources.sync".into(),
+        resource_type: Some("app_source".into()),
+        resource_id: Some(source_id.to_string()),
+        result: "success".into(),
+        error_code: None,
+        source_ip: None,
+        request_id: None,
+        job_id: Some(job_id.to_string()),
+        detail: Some(json!({"job_id": job_id, "auto": true})),
+    };
+    let store = state.store.clone();
+    tokio::spawn(async move {
+        if let Err(e) = store.insert_audit(&row).await {
+            tracing::warn!("failed to write auto sync audit: {e}");
+        }
+    });
+}
+
+pub async fn cleanup_old_app_snapshots(
+    state: &AppState,
+    keep_superseded: usize,
+) -> Result<usize, String> {
+    let stacks = state
+        .store
+        .list_app_stacks(None)
+        .await
+        .map_err(|e| e.to_string())?;
+    let protected: HashSet<String> = stacks
+        .iter()
+        .filter_map(|s| s.source_snapshot_id.clone())
+        .collect();
+    let sources = state
+        .store
+        .list_app_sources()
+        .await
+        .map_err(|e| e.to_string())?;
+    let snapshots_root = PathBuf::from(&state.config.app_store.cache_dir).join("snapshots");
+    let mut removed = 0usize;
+    for source in sources {
+        let snapshots = state
+            .store
+            .list_app_snapshots(&source.id)
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut kept_superseded = 0usize;
+        for snap in snapshots {
+            if matches!(snap.status.as_str(), "active" | "awaiting_trust")
+                || protected.contains(&snap.id)
+            {
+                continue;
+            }
+            if kept_superseded < keep_superseded {
+                kept_superseded += 1;
+                continue;
+            }
+            if state
+                .store
+                .delete_app_snapshot(&snap.id)
+                .await
+                .map_err(|e| e.to_string())?
+            {
+                let _ = fs::remove_dir_all(snapshots_root.join(&snap.id));
+                removed += 1;
+            }
+        }
+    }
+    Ok(removed)
+}
+
+pub async fn run_auto_sync_tick(state: &AppState) -> usize {
+    let Ok(sources) = state.store.list_app_sources().await else {
+        return 0;
+    };
+    let now = now_ms();
+    let mut queued = 0usize;
+    for source in sources {
+        if !auto_sync_due(&source, now) {
+            continue;
+        }
+        match state.store.has_active_app_sync_job(&source.id).await {
+            Ok(true) => continue,
+            Ok(false) => {}
+            Err(e) => {
+                tracing::warn!("auto sync active job check failed: {e}");
+                continue;
+            }
+        }
+        let job_id = new_id();
+        let job = JobRow {
+            id: job_id.clone(),
+            host_id: "local".into(),
+            kind: "app-store.sync".into(),
+            target_type: Some("app_source".into()),
+            target_id: Some(source.id.clone()),
+            status: "queued".into(),
+            progress: Some(0),
+            message: Some(format!("auto sync app source {}", source.name)),
+            result_json: None,
+            error_json: None,
+            created_by: None,
+            created_at: now,
+            started_at: None,
+            finished_at: None,
+            params: json!({"source_id": source.id, "auto": true}),
+            operation_id: Some(new_id()),
+            fencing_token: Some(uuid::Uuid::now_v7().to_string()),
+            attempt: 1,
+            cancel_requested_at: None,
+            lease_expires_at: None,
+        };
+        if let Err(e) = state.store.create_job(&job).await {
+            tracing::warn!("auto sync job create failed: {e}");
+            continue;
+        }
+        auto_sync_audit(state, &source.id, &job_id);
+        state.events.publish(EventEnvelope {
+            topic: "job".into(),
+            event_type: "job.created".into(),
+            ts: now,
+            payload: json!({
+                "job_id": job_id,
+                "host_id": "local",
+                "kind": "app-store.sync",
+                "source_id": source.id,
+                "status": "queued",
+                "actor": "system",
+                "auto": true
+            }),
+        });
+        queued += 1;
+    }
+    let keep_superseded = std::env::var("RSPANEL_APPSTORE_SNAPSHOT_KEEP")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(2)
+        .min(20);
+    if let Err(e) = cleanup_old_app_snapshots(state, keep_superseded).await {
+        tracing::warn!("appstore snapshot cleanup failed: {e}");
+    }
+    queued
+}
+
+pub fn spawn_auto_sync_scheduler(state: Arc<AppState>) {
+    tokio::spawn(async move {
+        let tick_secs = std::env::var("RSPANEL_APPSTORE_AUTO_SYNC_TICK_SECS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(300)
+            .max(1);
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(tick_secs)).await;
+            let queued = run_auto_sync_tick(&state).await;
+            if queued > 0 {
+                tracing::info!(count = queued, "queued app source auto sync jobs");
+            }
+        }
+    });
+}
+
 pub fn source_to_dto(s: &AppSourceRow, snapshot: Option<&AppSourceSnapshotRow>) -> Value {
     json!({
         "id": s.id,
@@ -997,5 +1340,43 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn auto_sync_due_and_source_auth_validation() {
+        let mut src = AppSourceRow {
+            id: "s1".into(),
+            name: "s".into(),
+            kind: "custom".into(),
+            url: "https://example.com/repo.git".into(),
+            git_ref: None,
+            trust_mode: "tofu".into(),
+            pinned_fingerprint: None,
+            pending_fingerprint: None,
+            auth_secret_id: None,
+            enabled: true,
+            auto_sync: true,
+            sync_interval_hours: 24,
+            last_sync_at: None,
+            last_commit: None,
+            last_index_sha256: None,
+            last_error: None,
+            created_by: None,
+            created_at: 0,
+            updated_at: 0,
+        };
+        assert!(auto_sync_due(&src, 1_000));
+        src.last_sync_at = Some(0);
+        assert!(!auto_sync_due(&src, 24 * 3_600_000 - 1));
+        assert!(auto_sync_due(&src, 24 * 3_600_000));
+        src.auto_sync = false;
+        assert!(!auto_sync_due(&src, 24 * 3_600_000));
+        src.auto_sync = true;
+        src.enabled = false;
+        assert!(!auto_sync_due(&src, 24 * 3_600_000));
+        assert!(valid_source_auth("token", "ghp_abc123"));
+        assert!(!valid_source_auth("", "x"));
+        assert!(!valid_source_auth("user", "line1\nline2"));
+        assert!(!valid_source_auth("bad\nuser", "x"));
     }
 }

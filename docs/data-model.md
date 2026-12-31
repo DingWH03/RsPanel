@@ -85,7 +85,7 @@ erDiagram
 
 **`settings`**：`key VARCHAR(128)` 主键、`value_json TEXT`、`updated_at`、`updated_by` NULL。仅存非敏感全局设置；敏感值禁止放此表。
 
-**`secrets`**（信封加密密文仓）：`id`、`name`、`kind`（`password`/`private_key`/`api_token`/`totp`/`generic`）、`ciphertext`、`nonce`、`key_version`、`aad`（`secret:<id>:<kind>`）、`created_at`、`updated_at`、`created_by` NULL。索引：`idx_secrets_kind(kind)`。主密钥 `/var/lib/rspanel/server/master.key`（32 字节，0600 `rspanel`）；轮换见 [security-model.md](security-model.md)。
+**`secrets`**（信封加密密文仓）：`id`、`name`、`kind`（`password`/`private_key`/`api_token`/`totp`/`generic`）、`ciphertext`、`nonce`、`key_version`、`aad`（按用途绑定，如 `database_instance:<id>:admin`、`database_account:<instance_id>:<account_id>`、`alert_channel:<secret_id>`、`app_source:<source_id>:auth`）、`created_at`、`updated_at`、`created_by` NULL。索引：`idx_secrets_kind(kind)`。主密钥 `/var/lib/rspanel/server/master.key`（32 字节，0600 `rspanel`）；轮换见 [security-model.md](security-model.md)。
 
 **`bootstrap_state`**（单行/KV）：`initialized_at`、`setup_token_hash`、`setup_token_expires_at`、`setup_token_used_at` 等；初始化完成后清空 token 哈希。
 
