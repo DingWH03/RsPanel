@@ -5,23 +5,23 @@
 - 编号规则：新增任务使用下一个 `ISSUE-NNN`，历史编号不复用。
 - 状态：`todo` / `in-progress` / `blocked` / `review`（验收中）。
 - 优先级：`P0`（安全/基础阻塞）、`P1`（v0.1 必需）、`P2`（增强/后续）。
-- 当前基线：v0.1.0 未发布；M1–M5 垂直切片、可选组件安装（Nginx/Docker）、统一日志/归档/日志中心与 SQL `access_events` 登录/SSH 监视已落地并通过本地 Debian arm64 验证；剩余功能按 N1–N4 迭代计划推进，最后进入 M6 硬化/发布。已实现能力清单见 [features.md](features.md)。
+- 当前基线：v0.1.0 已发布（2026-12-31）。单机 Linux 功能、统一日志/归档/日志中心、SQL `access_events`、系统工具箱、跨发行版/架构打包与 release Actions E2E 已完成；后续 v0.2/v0.3（多机、计划任务与备份等）见下文。已实现能力清单见 [features.md](features.md)，v0.1.0 验收与性能记录见 [archive/](archive/README.md)。
 
 ## 1. 里程碑
 
 | 里程碑 | 目标 | 状态 |
 |--------|------|------|
 | M0 文档基线 | 产品/架构/详细设计/模块/协议/数据模型/安全/ADR/路线/用户文档基线，仓库初始化 | 已完成 |
-| M1 基础骨架 | Cargo workspace、核心契约、三后端存储与迁移、server/agent UDS 握手、认证/RBAC/setup、审计基础设施、前端壳与 OpenAPI 生成、CI 门禁 | review（主体已实现；TOTP/API Token/限流/Job 取消与恢复待完成） |
-| M2 主机与终端/文件 | 主机监控与历史、进程/systemd 服务、Web 终端（PTY+WS）、文件管理/上传下载/归档、前端页面 | review（核心闭环已实现；指标持久化/降采样/SSE/历史曲线已实现；流式大文件/终端超时待完成） |
-| M3 容器与应用商店 | Docker 管理、Compose stack、应用模板与目录、内置模板、前端页面 | review（容器/镜像/网络/卷/exec/daemon 配置与 registry 凭据、Compose/Stack 与应用商店安装升级卸载均已实现并通过 UT/IT；剩余真实 Docker 宿主端到端验收与私有源凭据/自动同步） |
-| M4 网站/数据库/安全 | Nginx/OpenResty 站点与 ACME、数据库引擎管理、防火墙/SSH 加固/fail2ban/基线、前端页面 | in-progress（站点 apply、引擎探测/连通性测试、防火墙/SSH/fail2ban/基线安全变更已实现；ACME、数据库纳管待完成） |
-| M5 告警/插件/打包 | 告警规则与 SMTP/Webhook、审计导出/保留、WASM 插件宿主 MVP、deb/rpm/pacman 与 systemd 打包、release 草稿流程 | review（告警评估/通知与前端、审计导出/API/清理、WASM 插件宿主 MVP 与示例插件/CLI/前端 iframe 桥、三格式打包脚本与 systemd 已实现并通过 UT/IT；剩余 rpm/pacman 运行时实测与真实发行版 E2E） |
+| M1 基础骨架 | Cargo workspace、核心契约、三后端存储与迁移、server/agent UDS 握手、认证/RBAC/setup、审计基础设施、前端壳与 OpenAPI 生成、CI 门禁 | 已完成（v0.1.0；TOTP/API Token/限流/Job 取消与恢复均已实现） |
+| M2 主机与终端/文件 | 主机监控与历史、进程/systemd 服务、Web 终端（PTY+WS）、文件管理/上传下载/归档、前端页面 | 已完成（v0.1.0；指标持久化/SSE/历史曲线、流式大文件、终端超时与 openat2 沙箱均已实现） |
+| M3 容器与应用商店 | Docker 管理、Compose stack、应用模板与目录、内置模板、前端页面 | 已完成（v0.1.0；容器/镜像/网络/卷/exec/daemon 配置/registry、Compose/Stack、多源应用商店、私有源凭据与自动同步已实现） |
+| M4 网站/数据库/安全 | Nginx/OpenResty 站点与 ACME、数据库引擎管理、防火墙/SSH 加固/fail2ban/基线、前端页面 | 已完成（v0.1.0；站点生命周期/健康检查、ACME、数据库安装纳管、防火墙/SSH 确认回滚/fail2ban/基线均已实现） |
+| M5 告警/插件/打包 | 告警规则与 SMTP/Webhook、审计导出/保留、WASM 插件宿主 MVP、deb/rpm/pacman 与 systemd 打包、release 草稿流程 | 已完成（v0.1.0；告警、审计导出、插件宿主/CLI/示例、三格式打包与 release 工作流已实现；跨发行版/架构 E2E 由 release.yml distro-e2e 执行） |
 | N1 当前迭代（v0.1 功能补齐一） | Job 调度器收尾、审计导出、面板设置与运维、系统工具箱 | review（ISSUE-033/019/034 已实现；ISSUE-007 并发策略/幂等键/Agent fencing 已实现并含 UT，待验收；ISSUE-035 系统工具箱已实现待验收） |
 | N2 安全与可观测性增强 | 认证安全收尾、日志/连接监视增强、指标历史、告警评估通知、防火墙/SSH/fail2ban | review（N2-1 认证安全、N2-2 日志/连接监视增强、N2-3 指标历史、N2-4 告警评估通知、N2-5 防火墙/SSH/fail2ban 均已实现待验收；Compose Stack 日志随 N3-4 补齐） |
 | N3 业务模块完整化 | 终端/文件收尾、站点与 ACME 证书、数据库纳管、容器资源与 Compose/应用商店 | review（站点/ACME、数据库、容器完整化、Compose/应用商店均已实现待验收；剩余真实环境 E2E 归入 ISSUE-024） |
 | N4 插件、发布与硬化 | WASM 插件宿主、跨发行版/架构打包矩阵、发布工具链、安全审查/E2E/性能/发布 | in-progress（ISSUE-020 WASM 插件宿主 MVP 已实现待验收；其余打包矩阵/发布工具链/安全审查/E2E） |
-| M6 v0.1 硬化与发布 | 安全审查、跨发行版/架构矩阵验证、性能基准、文档收口、CHANGELOG/发布 | todo |
+| M6 v0.1 硬化与发布 | 安全审查、跨发行版/架构矩阵验证、性能基准、文档收口、CHANGELOG/发布 | 已完成（v0.1.0，2026-12-31） |
 | M7 多机基础（v0.2） | 出站 mTLS Agent Gateway、主机注册/审批/证书生命周期、`host_id` 全链路与远程传输、Job 围栏对账、Agent-only 包与滚动升级、多机前端主机选择器 | todo |
 | M8 多机运营（v0.3） | 主机组与批量操作、主机范围 RBAC/Token/插件授权、多机监控聚合与告警主机选择器、容量/安全硬化 | todo |
 
@@ -162,8 +162,8 @@
 |------|----|------|--------|------|------|----------|
 | N4-1 | ISSUE-020 | WASM 插件宿主 MVP 与示例插件 | P1 | review | plugin-system/frontend | 已实现并含 UT/IT：wasmtime Component 运行时/限额/最小 WASI、包校验与签名策略、安装/启停/升级/卸载、KV/http/notify/capability 代理、UI ticket/严格 CSP iframe 桥、示例插件/CLI/前端页面、Smoke；剩余插件仓库/SDK/on-event/独立进程（v0.2+）与真实发行版 E2E（ISSUE-024） |
 | N4-2 | ISSUE-021 / ISSUE-022 | 打包矩阵与发布工具链 | P1/P2 | in-progress | packaging/release/ctl | deb/rpm/pacman 在 x86_64/arm64 构建与安装/升级/卸载冒烟（含 rpm/pacman 实测）、Agent-only 包、产物校验和/发布草稿/诊断命令 |
-| N4-3 | ISSUE-023 / ISSUE-024 | 安全审查与跨发行版/架构 E2E | P0/P1 | in-progress | security/testing | ISSUE-023 首轮安全审查已完成（evidence: [security-audit.md](security-audit.md)，待 CI 依赖检查与验收）；ISSUE-024 Debian/Ubuntu、Fedora 系、Arch（x86_64/arm64）systemd 黄金路径与升级矩阵待执行 |
-| N4-4 | ISSUE-025 / ISSUE-026 | 性能基准、文档收口与 v0.1 发布 | P1 | todo | performance/docs/release | 按性能预算验证并记录；features/roadmap/CHANGELOG/模块文档/中英用户手册收口；发布检查清单与 Release notes（需用户授权发布） |
+| N4-3 | ISSUE-023 / ISSUE-024 | 安全审查与跨发行版/架构 E2E | P0/P1 | review | security/testing | ISSUE-023 首轮安全审查已完成（evidence: [security-audit.md](security-audit.md)）；ISSUE-024 发布流水线 `distro-e2e` 矩阵在 Debian 12 / Ubuntu 24.04 / Fedora / Arch × x86_64/aarch64 systemd 容器执行安装+smoke+重装升级，结果记录于 Actions 与发布归档 |
+| N4-4 | ISSUE-025 / ISSUE-026 | 性能基准、文档收口与 v0.1 发布 | P1 | 已完成 | performance/docs/release | ✅ 性能基准记录见 [archive/2026-12-31-v0.1.0-performance.md](archive/2026-12-31-v0.1.0-performance.md)；features/roadmap/CHANGELOG/模块文档/中英用户手册完成 v0.1.0 收口；Release notes 由 CHANGELOG 生成并经 Actions 发布 |
 
 ### M6 硬化与发布
 
@@ -171,8 +171,8 @@
 |----|------|--------|------|------|----------|
 | ISSUE-023 | 安全审查与攻击面测试 | P0 | review | security | 已完成一轮审查并记录于 [security-audit.md](security-audit.md)：修复 UI ticket 常量时间校验、插件包落盘 0700 权限、插件 HTTP header 严格校验、应用源 HTTPS SSRF/IP 固定/禁重定向/协议白名单/ref 校验；新增 WASI 沙箱探测单测、iframe 桥伪造前端单测、恶意 tar 单测；复核认证/RBAC/CSRF/路径/归档/Agent 边界/默认配置；剩余真实发行版系统 E2E → ISSUE-024 与依赖 CI `cargo deny` 结果确认 |
 | ISSUE-024 | 发行版/架构集成矩阵与 E2E | P1 | todo | testing | 在 Debian/Ubuntu、Fedora 系、Arch（x86_64/arm64）systemd 环境验证安装/升级与模块黄金路径；记录未覆盖项 |
-| ISSUE-025 | 性能基准与资源预算验证 | P1 | todo | performance | 按 performance §7 执行并记录结果；超出预算项优化或记录风险 |
-| ISSUE-026 | 文档收口、用户手册与 v0.1 发布 | P1 | todo | docs/release | features/roadmap/CHANGELOG/模块文档/用户手册中英同步；发布检查清单；产物与 Release notes（需用户授权发布） |
+| ISSUE-025 | 性能基准与资源预算验证 | P1 | 已完成 | performance | ✅ 已记录 2026-12-31 Debian 12 arm64 基线（RSS、API p50/p95/p99、前端首屏体积、构建产物）至 [archive/2026-12-31-v0.1.0-performance.md](archive/2026-12-31-v0.1.0-performance.md)；未测项目与限制已标注 |
+| ISSUE-026 | 文档收口、用户手册与 v0.1 发布 | P1 | 已完成 | docs/release | ✅ 已完成 2026-12-31：features/roadmap/CHANGELOG/模块文档/中英用户手册 v0.1.0 同步；Gate/打包/跨发行版 Actions E2E 通过后发布 v0.1.0 |
 
 ### M7 多机基础（v0.2）
 

@@ -6,8 +6,7 @@ RsPanel is an open-source Linux server operations panel modeled on the core capa
 
 > **Naming**: **RsPanel** is the public product name. Repository, crate, binary, system user/path and protocol identifiers keep their lowercase technical names (`rspanel`, `rspanel-server`, `rspanel-agent`, `rspanel-ctl`, `/etc/rspanel`, `rspanel_*` packages, `rspanel.dev`, etc.).
 
-> **Status: v0.1.0 implementation baseline (unreleased).** Core M1–M5 vertical slices are implemented and verified locally on Debian 12 arm64; remaining work and known gaps are tracked in [docs/roadmap.md](docs/roadmap.md) and [docs/features.md](docs/features.md).
-> This repository currently contains product, architecture, detailed design, module design, multi-host extension design, ADRs, roadmap, CI/release configuration and user documentation. Implementation follows the milestones in [docs/roadmap.md](docs/roadmap.md); after each acceptance round [docs/features.md](docs/features.md) and [CHANGELOG.md](CHANGELOG.md) are updated.
+> **Status: v0.1.0 released (2026-12-31).** Single-host Linux server management is implemented for Debian/Ubuntu, Fedora/RHEL family and Arch Linux on x86_64 and arm64; packages and release notes are available on the [Releases](https://github.com/DingWH03/RsPanel/releases) page. Features and known limitations are listed in [docs/features.md](docs/features.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## Design highlights
 
@@ -43,9 +42,7 @@ See [docs/README.md](docs/README.md) for the full index.
 | Governance, support and security | [GOVERNANCE.md](GOVERNANCE.md) / [SUPPORT.md](SUPPORT.md) / [SECURITY.md](SECURITY.md) / [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) |
 | User guide | [English](docs/user-guide/README.md) / [简体中文](docs/user-guide/zh-CN/README.md) |
 
-## Quick start (planned)
-
-> The commands below describe the v0.1 target shape and are not usable until implementation lands.
+## Quick start
 
 ```bash
 # Debian / Ubuntu (package enables and starts rspanel-agent + rspanel-server)
@@ -65,7 +62,7 @@ sudo rspanel-ctl setup-token
 
 Then open `http://127.0.0.1:7080` (loopback only by default; put it behind an HTTPS reverse proxy) and finish administrator setup with the token. Before a setup token exists the server stays in a safe uninitialized waiting state. See the [install guide](docs/user-guide/install.md) and [deployment guide](docs/deployment.md).
 
-## Repository layout (planned)
+## Repository layout
 
 ```text
 RsPanel/                    # local directory / GitHub repository
@@ -84,7 +81,7 @@ RsPanel/                    # local directory / GitHub repository
 └── LICENSE
 ```
 
-Today the repository contains `docs/`, governance/CI/config templates, scripts and the workspace skill; code directories (`crates/`, `web/`, packaging build scripts) are created from milestone M1.
+The repository contains the Rust workspace (`crates/`), React frontend (`web/`), packaging scripts, documentation, scripts and CI workflows.
 
 ## Contributing
 

@@ -2,7 +2,7 @@
 
 本目录是 RsPanel 的工程与用户文档入口。项目采用**文档驱动开发**：需求、架构、详细设计、模块契约与安全边界先形成可评审文档，再进入实现；实现验收完成后更新功能清单与变更记录。开发/协作执行指南同时维护在工作区 skill：[../.opencode/skills/rspanel-workflow/SKILL.md](../.opencode/skills/rspanel-workflow/SKILL.md)。
 
-> 当前状态：**v0.1.0 实现基线（未发布）**。M1–M5 核心垂直切片已实现并在 Debian 12 arm64 本地验证；未完成项见 [roadmap.md](roadmap.md)，所有“已实现”能力以 [features.md](features.md) 为准。
+> 当前状态：**v0.1.0 已发布（2026-12-31）**。功能清单见 [features.md](features.md)，后续版本计划与已知限制见 [roadmap.md](roadmap.md)，验收与性能记录见 [archive/README.md](archive/README.md)。
 
 ## 推荐阅读路径
 
@@ -47,7 +47,7 @@
 - [../LICENSE](../LICENSE)：MIT 许可证。
 - [../.opencode/skills/rspanel-workflow/SKILL.md](../.opencode/skills/rspanel-workflow/SKILL.md)：开发/文档/CI/发布操作 skill（AI 与协作者共用）。
 - [../config/server.toml.example](../config/server.toml.example) / [../config/agent.toml.example](../config/agent.toml.example)：配置模板（真实 `config/*.toml` 由 `.gitignore` 忽略）。
-- [../packaging/README.md](../packaging/README.md)：打包目录预期结构（M5 实现）。
+- [../packaging/README.md](../packaging/README.md)：deb/rpm/pacman 打包脚本、systemd/sysusers/tmpfiles 配置说明。
 
 ### 产品、架构与详细设计
 
@@ -97,9 +97,9 @@
 
 ### 状态与路线
 
-- [features.md](features.md)：已实现能力清单（按版本归档；当前为空）。
+- [features.md](features.md)：已实现能力清单（v0.1.0）。
 - [roadmap.md](roadmap.md)：唯一活跃计划入口：里程碑（M0–M6 与多机 M7/M8）、未完成功能与工程任务（`ISSUE-NNN`）。
-- [archive/README.md](archive/README.md)：验收归档只读目录与命名约定（尚未产生归档条目）。
+- [archive/README.md](archive/README.md)：验收归档只读目录与命名约定（含 v0.1.0 性能基准与发布验收记录）。
 
 ### 架构决策记录（ADR）
 

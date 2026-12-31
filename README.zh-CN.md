@@ -6,8 +6,7 @@ RsPanel 是一个面向 Linux 服务器的开源运维管理面板，目标是�
 
 > **命名约定**：对外项目名为 **RsPanel**；仓库、crate、二进制、系统用户/路径及协议等技术标识符保持既有小写形式（`rspanel`、`rspanel-server`、`rspanel-agent`、`rspanel-ctl`、`/etc/rspanel`、`rspanel_*` 安装包、`rspanel.dev` 等）。
 
-> **当前状态：v0.1.0 实现基线（未发布）。** M1–M5 核心垂直切片已实现并在 Debian 12 arm64 本地验证；未完成项与已知限制见 [docs/roadmap.md](docs/roadmap.md) 与 [docs/features.md](docs/features.md)。
-> 本仓库当前包含产品、架构、详细设计、模块设计、多机扩展设计、ADR、路线图、CI/发布配置与用户文档。实现将按 [docs/roadmap.md](docs/roadmap.md) 的里程碑推进，并在每轮验收后更新 [docs/features.md](docs/features.md) 与 [CHANGELOG.md](CHANGELOG.md)。
+> **当前状态：v0.1.0 已发布（2026-12-31）。** 已支持 Debian/Ubuntu、Fedora/RHEL 系与 Arch Linux 的 x86_64/arm64 单机服务器运维；安装包与发布说明见 [Releases](https://github.com/DingWH03/RsPanel/releases) 页面。功能与已知限制见 [docs/features.md](docs/features.md) 与 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 设计要点
 
@@ -43,9 +42,7 @@ RsPanel 是一个面向 Linux 服务器的开源运维管理面板，目标是�
 | 治理、支持与安全 | [GOVERNANCE.md](GOVERNANCE.md) / [SUPPORT.md](SUPPORT.md) / [SECURITY.md](SECURITY.md) / [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) |
 | 用户手册 | [简体中文](docs/user-guide/zh-CN/README.md) / [English](docs/user-guide/README.md) |
 
-## 快速开始（规划）
-
-> 以下命令对应 v0.1 目标形态，实现完成前不可用。
+## 快速开始
 
 ```bash
 # Debian / Ubuntu（安装包会启用并启动 rspanel-agent 与 rspanel-server）
@@ -65,7 +62,7 @@ sudo rspanel-ctl setup-token
 
 随后访问 `http://127.0.0.1:7080`（默认只监听本机，推荐经反向代理启用 HTTPS），使用 setup token 完成管理员初始化。在生成 setup token 前服务处于安全等待初始化的状态。详见 [安装指南](docs/user-guide/zh-CN/install.md) 与 [部署文档](docs/deployment.md)。
 
-## 仓库结构（规划）
+## 仓库结构
 
 ```text
 RsPanel/                    # 本地目录 / GitHub 仓库
@@ -84,7 +81,7 @@ RsPanel/                    # 本地目录 / GitHub 仓库
 └── LICENSE
 ```
 
-当前仓库已包含 `docs/`、治理/CI/配置模板、校验脚本与工作区 skill；代码目录（`crates/`、`web/`、打包构建脚本）自 M1 起建立。
+仓库包含 Rust workspace（`crates/`）、React 前端（`web/`）、打包脚本、工程文档、校验脚本与 CI 工作流。
 
 ## 贡献
 

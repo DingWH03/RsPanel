@@ -1,6 +1,6 @@
 # 快速上手
 
-> 状态：v0.1.0 实现基线（未发布）。M1–M5 核心垂直切片已实现并在 Debian 12 arm64 本地验证；文中标注为规划或后续的能力（TOTP、API Token、ACME、数据库纳管、Compose Stack、告警发送、多机）当前尚未启用，详见 [roadmap.md](../../roadmap.md)。
+> 状态：v0.1.0 已发布（2026-12-31）。本文所述单机能力均已提供；多机与 v0.2+ 规划见 [roadmap.md](../../roadmap.md) 与 [multi-host.md](../../multi-host.md)。
 
 ## 1. 登录
 
@@ -82,4 +82,4 @@ SuperAdmin 可安装 `.rspanel-plugin` 插件包，查看 manifest 声明的权�
 
 ## 5. 多机（v0.2/v0.3 规划）
 
-v0.1 仅管理本机（`local`）。多机扩展设计见 [multi-host.md](../../multi-host.md)：顶部主机选择器、远程 Agent 以 mTLS 主动出站连接控制面 Agent Gateway（7443）、主机作用域的资源/任务/审计/事件，以及按主机范围授权的角色/Token/插件权限。本节能力在 v0.1 尚未启用。
+v0.1 仅管理本机（`local`）。多机扩展设计见 [multi-host.md](../../multi-host.md)：顶部主机选择器、远程 Agent 以 mTLS 主动出站连接控制面 Agent Gateway（7443）、主机作用域的资源/任务/审计/事件，以及按主机范围授权的角色/Token/插件权限。本节能力不在 v0.1 中提供。

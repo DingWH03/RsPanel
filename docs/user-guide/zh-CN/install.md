@@ -1,6 +1,6 @@
 # 安装、首次初始化与卸载
 
-> 状态：v0.1.0 实现基线（未发布）。M1–M5 核心垂直切片已实现并在 Debian 12 arm64 本地验证；文中标注为规划或后续的能力（TOTP、API Token、ACME、数据库纳管、Compose Stack、告警发送、多机）当前尚未启用，详见 [roadmap.md](../../roadmap.md)。
+> 状态：v0.1.0 已发布（2026-12-31）。本文所述单机能力均已提供；多机与 v0.2+ 规划见 [roadmap.md](../../roadmap.md) 与 [multi-host.md](../../multi-host.md)。
 
 ## 1. 环境要求
 

@@ -2,7 +2,7 @@
 
 本文定义 RsPanel 的开发环境、仓库布局、分支/提交规范、质量门禁与常见开发流程。贡献入口见 [../CONTRIBUTING.md](../CONTRIBUTING.md)，文档驱动流程见 [iteration-workflow.md](iteration-workflow.md)，CI/三分支流水线见 [ci.md](ci.md)，测试策略见 [testing.md](testing.md)。工作区执行 skill 见 [../.opencode/skills/rspanel-workflow/SKILL.md](../.opencode/skills/rspanel-workflow/SKILL.md)（开始任何开发/文档任务前先读）。
 
-> 当前处于文档基线阶段，代码目录尚未创建；文中命令为 M1 起的目标约定，实际脚本落地后更新本文。
+> 本文对应当前 v0.1.0 实现；本地开发与 CI 使用相同的 Rust/Web/文档门禁。
 
 ## 1. 工具链与依赖
 
@@ -39,7 +39,7 @@
 └── LICENSE
 ```
 
-当前为文档基线：`docs/`、治理/CI/config 模板、`scripts/` 校验脚本与工作区 skill 已存在；`crates/`、`web/` 与打包构建脚本自 M1 建立。
+仓库包含全部 Rust crate、React 前端、打包脚本、文档与 CI 工作流；本机完整门禁见 [ci.md](ci.md) §5。
 
 ## 3. 分支与提交
 

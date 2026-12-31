@@ -1,6 +1,6 @@
 # Getting Started
 
-> **Document status: v0.1.0 implementation baseline (unreleased).** The core M1–M5 vertical slice is implemented and verified locally on Debian 12 arm64. Items marked as planned or future (TOTP, API tokens, ACME, managed databases, Compose stacks, alert delivery, multi-host) are not active yet; see [roadmap.md](../roadmap.md).
+> **Document status: v0.1.0 released (2026-12-31).** Single-host features described here are available; future multi-host and v0.2+ capabilities are described in [roadmap.md](../roadmap.md) and [multi-host.md](../multi-host.md).
 
 ## 1. Sign in
 
@@ -80,6 +80,6 @@ SuperAdmins can install `.rspanel-plugin` packages, review declared permissions 
 
 Operations such as installing packages, applying site configurations, pulling images or deploying apps run as background **Jobs**. Open **Jobs** (`/jobs`) to see progress and logs; you can leave the page and return to the job details. Failed jobs keep their logs for troubleshooting; dangerous configuration changes are rolled back automatically when possible.
 
-## 5. Multi-host (planned for v0.2/v0.3)
+## 5. Multi-host (v0.2/v0.3)
 
-v0.1 manages the local host (`local`) only. The multi-host extension design is documented in [multi-host.md](../multi-host.md): a host selector in the top bar, remote agents that connect outbound with mTLS to the control-plane Agent Gateway (7443), host-scoped resources/jobs/audit/events and host-scoped roles, tokens and plugin permissions. Nothing in this section is active in v0.1.
+v0.1 manages the local host (`local`) only. The multi-host extension design is documented in [multi-host.md](../multi-host.md): a host selector in the top bar, remote agents that connect outbound with mTLS to the control-plane Agent Gateway (7443), host-scoped resources/jobs/audit/events and host-scoped roles, tokens and plugin permissions. This capability is not included in v0.1.
