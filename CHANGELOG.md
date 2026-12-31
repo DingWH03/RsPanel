@@ -6,6 +6,7 @@
 
 ### Added
 
+- 主机工具箱（ISSUE-035）：Agent 新增 `host.toolbox.info`/`host.timezone.set`/`host.journal.vacuum`/`host.docker.prune`/`host.updates.check`；Server 新增只读工具箱/更新检查与需 `confirm=true` 的时区/日志清理/Docker 分类清理 API（host:manage + CSRF + 审计，共享 `rspanel-proto::system_contract` 校验）；支持 timedatectl 或 /etc/localtime 时区回退、journald 1-365 天 vacuum、Docker containers/images/volumes/networks prune、apt/dnf/pacman 更新检查、重启提示；前端设置页工具箱卡片；新增 host/container/proto 单测与 `toolbox_it` 集成测试、更新 smoke 校验。
 - 架构收敛整理：`rspanel-server` 将原 `handlers/modules.rs` 拆分为 sites/certs、alerts、audit、settings、workloads 独立模块并删除单体文件；`rspanel-storage` 拆分 `models.rs`、17 个 `store_*.rs` 领域实现与 `tests.rs`（公开 API 不变）；前端所有路由改为 React.lazy/Suspense 懒加载并配置 Vite manualChunks（react/router/xterm 独立分包，消除 >500KiB 主 chunk 警告），移动端侧栏改为抽屉+遮罩，应用商店源信任模式/签名状态增加风险分级徽标。
 - 应用商店完整化（A4/A5）：私有 Git HTTPS 应用源凭据（用户名/密码或 token 经 `secrets` 加密存储，AAD 绑定源 ID；同步通过临时 0700 askpass 脚本与受限环境注入，禁用 credential helper/终端提示，错误信息脱敏，响应/审计/日志不回显）及创建/更新/清除/删除源联动；后台 `auto_sync` 调度器按 `sync_interval_hours` 触发 `app-store.sync` Job 并防同源并发重复；旧快照与缓存清理（保留 active/awaiting_trust/被 stack 引用及最近 N 个 superseded，默认 2，DB 与目录同步清理）；前端源凭据输入/设置/清除操作与中英文案；新增调度/凭据/IT 单测与集成测试。
 - 安全审查修复（ISSUE-023 首轮）：插件 UI ticket 改用常量时间 HMAC 校验；插件包落盘目录强制 0700/文件 0600 并加测试；插件 HTTP 出站 header 严格 token/控制字符/危险头校验；应用源 HTTPS 同步新增 DNS 解析私网/环回/链路本地/元数据拦截、解析 IP 固定（`http.curloptResolve`）、禁重定向、协议白名单、拒绝 userinfo 与非法 git ref；示例插件新增 WASI 文件/环境/参数/socket 拒绝探测测试；前端插件 iframe 桥校验抽取为 `parsePluginBridgeMessage` 并补充伪造/重放/超限单测；新增 `docs/security-audit.md` 审查记录，并将安装冒烟限定在 release 流水线执行。

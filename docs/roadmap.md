@@ -17,7 +17,7 @@
 | M3 容器与应用商店 | Docker 管理、Compose stack、应用模板与目录、内置模板、前端页面 | review（容器/镜像/网络/卷/exec/daemon 配置与 registry 凭据、Compose/Stack 与应用商店安装升级卸载均已实现并通过 UT/IT；剩余真实 Docker 宿主端到端验收与私有源凭据/自动同步） |
 | M4 网站/数据库/安全 | Nginx/OpenResty 站点与 ACME、数据库引擎管理、防火墙/SSH 加固/fail2ban/基线、前端页面 | in-progress（站点 apply、引擎探测/连通性测试、防火墙/SSH/fail2ban/基线安全变更已实现；ACME、数据库纳管待完成） |
 | M5 告警/插件/打包 | 告警规则与 SMTP/Webhook、审计导出/保留、WASM 插件宿主 MVP、deb/rpm/pacman 与 systemd 打包、release 草稿流程 | review（告警评估/通知与前端、审计导出/API/清理、WASM 插件宿主 MVP 与示例插件/CLI/前端 iframe 桥、三格式打包脚本与 systemd 已实现并通过 UT/IT；剩余 rpm/pacman 运行时实测与真实发行版 E2E） |
-| N1 当前迭代（v0.1 功能补齐一） | Job 调度器收尾、审计导出、面板设置与运维、系统工具箱 | in-progress（ISSUE-033 日志/归档/access_events 已完成；ISSUE-019 导出/清理已实现；ISSUE-007 核心完成；ISSUE-034 安全入口/备份/升级已实现待验收；ISSUE-035 待完成） |
+| N1 当前迭代（v0.1 功能补齐一） | Job 调度器收尾、审计导出、面板设置与运维、系统工具箱 | review（ISSUE-033/019/034 已实现；ISSUE-007 剩余并发策略/幂等键/fencing 边界与前端 Job SSE Hook；ISSUE-035 系统工具箱已实现待验收） |
 | N2 安全与可观测性增强 | 认证安全收尾、日志/连接监视增强、指标历史、告警评估通知、防火墙/SSH/fail2ban | review（N2-1 认证安全、N2-2 日志/连接监视增强、N2-3 指标历史、N2-4 告警评估通知、N2-5 防火墙/SSH/fail2ban 均已实现待验收；Compose Stack 日志随 N3-4 补齐） |
 | N3 业务模块完整化 | 终端/文件收尾、站点与 ACME 证书、数据库纳管、容器资源与 Compose/应用商店 | review（站点/ACME、数据库、容器完整化、Compose/应用商店均已实现待验收；剩余真实环境 E2E 归入 ISSUE-024） |
 | N4 插件、发布与硬化 | WASM 插件宿主、跨发行版/架构打包矩阵、发布工具链、安全审查/E2E/性能/发布 | in-progress（ISSUE-020 WASM 插件宿主 MVP 已实现待验收；其余打包矩阵/发布工具链/安全审查/E2E） |
@@ -46,7 +46,7 @@
 | 告警与通知 | 规则/通道 CRUD+校验、加密通道凭据与测试发送、后台四类规则评估（持续窗口/冷却/恢复/确认静默/手动关闭抑制）、去重指纹含主机、Webhook HMAC/SSRF/DNS 固定/重试、SMTP、投递记录、SSE alerts/security 主题、告警页面（筛选/详情/投递/确认/关闭/SSE 刷新） | 更多通道/静默/维护窗口/分组 → v0.2+；ISSUE-018 进入 review |
 | 插件系统 | manifest/权限/包与 Ed25519 签名校验、wasmtime Component 运行时（fuel/epoch/内存/WASI 默认拒绝）、KV/http/notify/capability host ABI 与缓存/代理/审计、安装/检视/升级/启停/重载/权限/卸载、UI ticket + 严格 CSP 静态托管、前端沙箱 iframe postMessage 桥、`rspanel-ctl plugin` 与示例插件 | 插件 SDK 完整工具链/公共与私有仓库、`on-event` 事件订阅、独立进程宿主、KV HTTP 管理 API → v0.2+；真实发行版 E2E → ISSUE-024 |
 | 任务中心与实时事件 | 持久化 Job 调度器、队列领取/并发限制、取消 API、启动恢复 reconciling+对账、Job 日志/页面、job SSE 事件、SSE 主题/主机过滤+Last-Event-ID 重放+overflow | 每类任务并发策略配置、Idempotency-Key、Agent fencing 强校验/恢复边界测试、Job SSE 前端实时 Hook（当前列表轮询） → ISSUE-007 收尾（N1） |
-| 系统设置与运维 | 站点名/语言/保留策略/安全入口设置、系统信息、组件状态/安装 API/页面、`doctor`/OpenAPI/版本/个人资料、运维信息、面板备份导出/恢复 CLI、升级指引 | 时区/系统信息/磁盘、journald vacuum/Docker prune/更新检查与重启提示 → ISSUE-035（N1，P2）；内置 TLS/绑定域名动态修改列为后续增强（当前由 `server.toml` + 反向代理配置） |
+| 系统设置与运维 | 站点名/语言/保留策略/安全入口设置、系统信息、组件状态/安装 API/页面、`doctor`/OpenAPI/版本/个人资料、运维信息、面板备份导出/恢复 CLI、升级指引 | 时区/系统信息/磁盘、journald vacuum/Docker prune/更新检查与重启提示已实现 → ISSUE-035（review）；内置 TLS/绑定域名动态修改列为后续增强（当前由 `server.toml` + 反向代理配置） |
 | 打包、安装与升级 | deb/rpm/pacman 脚本、systemd/sysusers/tmpfiles、配置模板、日志目录、本机 Debian arm64 `.deb` 安装/升级与接口验收 | x86_64/arm64 打包矩阵、rpm/pacman 安装/升级/卸载冒烟、Agent-only 包 → ISSUE-021（N4-2）；校验和/签名/发布草稿/诊断 → ISSUE-022（N4-2）；安全审查/E2E 矩阵/性能/文档发布 → ISSUE-023–026（N4-3/4） |
 | 计划任务与备份（v0.2） | 5 段 cron 解析基础库（无用户页面） | Cron 调度器、备份策略/本地/S3/WebDAV、恢复/保留、面板定期备份 → [scheduler-backup.md](modules/scheduler-backup.md) / v0.2；面板最小备份导出由 ISSUE-034 先覆盖 |
 | 多机管理（v0.2/v0.3） | 无（单机 `local`） | Agent Gateway mTLS/PKI/主机注册审批、`host_id` 全链路、远程 Job 围栏对账/滚动升级、多机前端主机选择器 → ISSUE-027–030（M7）；主机组/批量/主机范围 RBAC/容量安全 → ISSUE-031–032（M8） |
@@ -128,7 +128,7 @@
 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
 |----|------|--------|------|------|----------|
 | ISSUE-034 | 面板设置与运维（安全入口、HTTPS/绑定域名、面板备份与升级引导） | P1 | review | server/frontend/users-rbac | 已实现：安全入口路径（前缀路由/SPA base/404 拒绝）、运维信息、SQLite+config tar.gz 备份导出（排除 master.key）、`restore-backup` CLI、升级指引；HTTPS/绑定域名/可信代理按 `server.toml`（public_url/trusted_proxies）与反向代理部署指引配置（未内置 TLS 终止） |
-| ISSUE-035 | 系统工具箱与受控清理 | P2 | todo | host-monitoring/frontend | 时区/系统信息/磁盘用量展示；受控清理：面板归档/站点日志、journald vacuum（需确认）、Docker prune（容器/镜像/卷分类确认）；发行版更新检查与重启提示；不提供任意命令执行；审计/确认/测试 |
+| ISSUE-035 | 系统工具箱与受控清理 | P2 | review | host-monitoring/frontend | 已实现并含 UT/IT：主机工具箱摘要（主机名/OS/内核/运行时间/时区/包管理器/journald 占用/重启提示）；时区设置（IANA 校验、timedatectl 或 /etc/localtime 回退、confirm、审计）；journald vacuum（1-365 天确认、审计）；Docker 分类型 prune（containers/images/volumes/networks 确认、审计）；apt/dnf/pacman 只读更新检查；前端设置页工具箱卡片与 host:manage 权限门控；面板归档/站点日志清理复用日志中心受控清理；不提供任意命令执行 |
 
 - N1 必选范围为收尾 ISSUE-007/ISSUE-019 + ISSUE-034；ISSUE-035 视进度作为可选项。
 - N1 **不**纳入完整计划任务/备份体系（v0.2）、ACME/证书全流程（ISSUE-015）、数据库/容器/应用商店完整实现（M3/M4）、WASM 插件宿主（M5）与多机（M7/M8）；这些在 N2–N4 或后续里程碑推进。

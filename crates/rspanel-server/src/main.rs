@@ -270,6 +270,26 @@ async fn main() {
         )
         .route("/api/v1/hosts/{host_id}/health", get(handlers::host_health))
         .route(
+            "/api/v1/hosts/{host_id}/system/toolbox",
+            get(handlers::toolbox_info),
+        )
+        .route(
+            "/api/v1/hosts/{host_id}/system/timezone",
+            post(handlers::toolbox_timezone_set),
+        )
+        .route(
+            "/api/v1/hosts/{host_id}/system/journal/vacuum",
+            post(handlers::toolbox_journal_vacuum),
+        )
+        .route(
+            "/api/v1/hosts/{host_id}/system/docker/prune",
+            post(handlers::toolbox_docker_prune),
+        )
+        .route(
+            "/api/v1/hosts/{host_id}/system/updates",
+            get(handlers::toolbox_updates),
+        )
+        .route(
             "/api/v1/hosts/{host_id}/logs/panel",
             get(handlers::panel_logs),
         )

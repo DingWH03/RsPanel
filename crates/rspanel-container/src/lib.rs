@@ -321,6 +321,32 @@ pub fn prune_images() -> Result<Value> {
     Ok(serde_json::json!({ "output": out.trim() }))
 }
 
+pub fn valid_prune_kind(kind: &str) -> bool {
+    rspanel_proto::system_contract::valid_prune_kind(kind)
+}
+
+/// Controlled Docker prune by category; never removes tagged images or volumes
+/// referenced by containers (Docker prune semantics).
+pub fn prune_docker(kind: &str) -> Result<Value> {
+    let args: Vec<&str> = match kind {
+        "containers" => vec!["container", "prune", "-f"],
+        "images" => vec!["image", "prune", "-f"],
+        "volumes" => vec!["volume", "prune", "-f"],
+        "networks" => vec!["network", "prune", "-f"],
+        _ => {
+            return Err(ContainerError::Invalid(
+                "prune kind must be containers, images, volumes or networks".into(),
+            ));
+        }
+    };
+    let out = run_checked(&args)?;
+    Ok(serde_json::json!({
+        "kind": kind,
+        "output": out.trim().chars().take(4000).collect::<String>(),
+        "ok": true
+    }))
+}
+
 pub fn list_networks() -> Result<Vec<Value>> {
     let out = run_checked(&["network", "ls", "--format", "{{json .}}"])?;
     let mut items = Vec::new();
@@ -685,6 +711,10 @@ mod tests {
             classify_docker_error("something else".into()),
             ContainerError::Command(_)
         ));
+        assert!(valid_prune_kind("containers"));
+        assert!(valid_prune_kind("volumes"));
+        assert!(!valid_prune_kind("images_all"));
+        assert!(prune_docker("bad").is_err());
         assert!(!valid_container_ref("-rm"));
         assert!(valid_resource_name("ok_name-1.2"));
         assert!(!valid_resource_name("../bad"));

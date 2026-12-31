@@ -397,6 +397,9 @@ fn mutating_method(m: &str) -> bool {
         m,
         "host.process.kill"
             | "host.service.action"
+            | "host.timezone.set"
+            | "host.journal.vacuum"
+            | "host.docker.prune"
             | "files.write"
             | "files.mkdir"
             | "files.rename"
@@ -618,6 +621,45 @@ async fn dispatch_inner(state: &SharedState, method: &str, params: Value) -> Rpc
         return res;
     }
     match method {
+        "host.toolbox.info" => {
+            let mut info = tokio::task::spawn_blocking(rspanel_host::toolbox::toolbox_info)
+                .await
+                .map_err(|e| internal(format!("toolbox info task failed: {e}")))?
+                .map_err(host_err)?;
+            if let Some(obj) = info.as_object_mut() {
+                obj.insert("package_manager".into(), json!(rspanel_pkg::detect()));
+            }
+            Ok(info)
+        }
+        "host.timezone.set" => {
+            let tz = str_param(&params, "timezone")?.to_string();
+            tokio::task::spawn_blocking(move || rspanel_host::toolbox::set_timezone(&tz))
+                .await
+                .map_err(|e| internal(format!("timezone set task failed: {e}")))?
+                .map_err(host_err)
+        }
+        "host.journal.vacuum" => {
+            let days = params
+                .get("days")
+                .and_then(Value::as_u64)
+                .and_then(|v| u32::try_from(v).ok())
+                .ok_or_else(|| invalid("days must be 1..=365"))?;
+            tokio::task::spawn_blocking(move || rspanel_host::toolbox::journal_vacuum(days))
+                .await
+                .map_err(|e| internal(format!("journal vacuum task failed: {e}")))?
+                .map_err(host_err)
+        }
+        "host.docker.prune" => {
+            let kind = str_param(&params, "kind")?.to_string();
+            tokio::task::spawn_blocking(move || rspanel_container::prune_docker(&kind))
+                .await
+                .map_err(|e| internal(format!("docker prune task failed: {e}")))?
+                .map_err(stack_err)
+        }
+        "host.updates.check" => tokio::task::spawn_blocking(rspanel_host::toolbox::updates_check)
+            .await
+            .map_err(|e| internal(format!("updates check task failed: {e}")))?
+            .map_err(host_err),
         "host.info" => Ok(json!({
             "host_id": state.host_id,
             "os": host::os_info_json(),

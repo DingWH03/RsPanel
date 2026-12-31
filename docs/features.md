@@ -167,6 +167,8 @@
 
 ## 13. 系统设置与运维
 
+- [x] 主机工具箱：受控时区读取/设置（IANA 时区校验、`timedatectl`/`/etc/localtime` 回退、`confirm=true`、审计）、journald 占用与按天 vacuum（1-365 天确认、审计）、Docker 分类 prune（containers/images/volumes/networks 确认、审计）、发行版更新检查（apt/dnf/pacman 只读检查）与重启提示；系统信息与磁盘用量在仪表盘/工具箱展示；前端设置页工具箱卡片与权限控制
+
 - [x] 站点名称、语言、审计/Job/日志/指标保留天数设置读取/更新（白名单 + 审计）
 - [x] 系统信息接口（版本、构建、主机名、初始化状态、Agent 连通性）
 - [x] 组件状态/安装 API（nginx/docker）与页面安装按钮/Job 进度

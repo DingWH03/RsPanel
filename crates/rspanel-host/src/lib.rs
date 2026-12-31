@@ -1,4 +1,5 @@
 //! Host metrics, process and systemd service inspection.
+pub mod toolbox;
 use rspanel_proto::*;
 use std::collections::HashMap;
 use std::ffi::CString;

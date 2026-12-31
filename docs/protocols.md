@@ -160,7 +160,7 @@
 
 | 命名空间 | 方法示例 | 模块 |
 |----------|----------|------|
-| `host` | `host.info`、`host.metrics.snapshot`、`host.metrics.range`、`host.process.list/kill`、`host.service.list/action/logs` | [host-monitoring](modules/host-monitoring.md) |
+| `host` | `host.info`、`host.metrics.snapshot`、`host.metrics.range`、`host.process.list/kill`、`host.service.list/action/logs`、`host.toolbox.info`、`host.timezone.set`、`host.journal.vacuum`、`host.docker.prune`、`host.updates.check` | [host-monitoring](modules/host-monitoring.md) |
 | `pkg` | `pkg.info`、`pkg.install`、`pkg.remove`、`pkg.list_installed` | 站点/数据库/安全模块复用 |
 | `terminal` | `terminal.open`、`terminal.close`（数据走 WS） | [terminal-files](modules/terminal-files.md) |
 | `files` | `files.stat/list/read/write/mkdir/rename/remove/copy/chmod/chown/archive/extract`（内容流 `/files/v1/content`） | [terminal-files](modules/terminal-files.md) |

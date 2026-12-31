@@ -152,6 +152,8 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Plugin list empty state and navigation entry
 
 ## 13. System Settings & Operations
+
+- [x] Host toolbox: controlled timezone read/set (IANA timezone validation, `timedatectl` with `/etc/localtime` fallback, `confirm=true`, audited), journald disk usage and vacuum by days (1-365 confirmed, audited), categorized Docker prune (containers/images/volumes/networks confirmed, audited), OS package update check (read-only apt/dnf/pacman) and reboot-required hint; system/disk info in dashboard/toolbox; Settings page toolbox card with permission-aware controls
 - [x] Site name, language, audit/job/log/metric retention settings read/update (whitelist + audit)
 - [x] System info API (version, build, hostname, initialization state, Agent connectivity)
 - [x] Component status/install API (nginx/docker) and frontend install button/Job progress

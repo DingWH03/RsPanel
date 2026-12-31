@@ -3,6 +3,7 @@
 pub mod capability;
 pub mod container_contract;
 pub mod database_contract;
+pub mod system_contract;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
@@ -1052,6 +1053,11 @@ pub fn openapi_document() -> Value {
             "/api/v1/hosts/{host_id}/components": {"get": op("Detect optional components (nginx/docker/fail2ban) and service state", "host:read")},
             "/api/v1/hosts/{host_id}/components/install": {"post": post("Install/enable whitelisted component (nginx/docker/fail2ban) as Job", "sites:manage|containers:manage|security:manage")},
             "/api/v1/containers/status": {"get": op("Container backend status", "containers:read")},
+            "/api/v1/hosts/{host_id}/system/toolbox": {"get": op("Host toolbox summary (timezone, disk/journal usage, reboot flag, package manager)", "host:read")},
+            "/api/v1/hosts/{host_id}/system/timezone": {"post": op("Set host timezone (IANA zone, confirm=true, audited)", "host:manage")},
+            "/api/v1/hosts/{host_id}/system/journal/vacuum": {"post": op("Vacuum journald logs by days (1-365, confirm=true, audited)", "host:manage")},
+            "/api/v1/hosts/{host_id}/system/docker/prune": {"post": op("Prune Docker resources by category (confirm=true, audited)", "host:manage")},
+            "/api/v1/hosts/{host_id}/system/updates": {"get": op("Check available OS package updates (read-only, apt/dnf/pacman)", "host:read")},
             "/api/v1/containers/daemon-config": {"get": op("Get managed Docker daemon.json summary", "containers:read"), "post": post("Apply safe Docker daemon.json options with backup/restart/rollback (confirm=true)", "containers:manage")},
             "/api/v1/containers/registries/login": {"post": post("Login to container registry (password via stdin, audited)", "containers:manage")},
             "/api/v1/containers/registries/logout": {"post": post("Logout from container registry", "containers:manage")},

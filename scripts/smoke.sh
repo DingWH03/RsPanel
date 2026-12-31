@@ -307,6 +307,26 @@ c.request("POST", "/api/v1/images/prune", {"confirm": False}, expect=400)
 c.request("POST", "/api/v1/images/pull", {"image": "bad image"}, expect=400)
 print("smoke: container resources validation ok")
 
+# Host toolbox read paths + confirmation/validation guards (no destructive mutation in smoke).
+tb = c.request("GET", "/api/v1/hosts/local/system/toolbox", expect=200)[2]
+assert "timezone" in tb and "reboot_required" in tb and "journalctl_available" in tb, tb
+c.request("POST", "/api/v1/hosts/local/system/timezone", {"timezone": "UTC"}, expect=400)
+c.request(
+    "POST",
+    "/api/v1/hosts/local/system/journal/vacuum",
+    {"days": 7},
+    expect=400,
+)
+c.request(
+    "POST",
+    "/api/v1/hosts/local/system/docker/prune",
+    {"kind": "containers"},
+    expect=400,
+)
+updates = c.request("GET", "/api/v1/hosts/local/system/updates", expect=200)[2]
+assert "manager" in updates and "count" in updates, updates
+print("smoke: host toolbox validation ok")
+
 # Plugin package inspect/install/enable/RPC/UI/uninstall.
 plugin_path = os.environ.get("RSPANEL_SMOKE_EXAMPLE_PLUGIN", "")
 assert plugin_path and os.path.isfile(plugin_path), f"example plugin package missing: {plugin_path}"

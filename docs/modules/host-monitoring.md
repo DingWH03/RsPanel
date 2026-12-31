@@ -88,3 +88,13 @@
 
 - 磁盘 SMART、网络连接（ss）、GPU、传感器等扩展指标；自定义指标采集插件（通过 host ABI 扩展）。
 - 多节点时 `hosts` 列表与跨主机聚合；告警规则支持按主机维度过滤。
+
+
+## 主机工具箱与受控清理（ISSUE-035）
+
+- 只读摘要：`GET /api/v1/hosts/{host_id}/system/toolbox`（`host:read`）→ Agent `host.toolbox.info`，返回主机名、OS/内核、运行时间、时区、包管理器探测、journald 占用、重启提示与 Docker/journalctl 可用性；`GET /api/v1/hosts/{host_id}/system/updates` 只读检查 apt/dnf/pacman 可用更新（最多返回 100 项/总数）。
+- 受控变更（均要求 `host:manage` + CSRF + `confirm=true` + 审计，目标仅 `local`）：
+  - `POST /api/v1/hosts/{host_id}/system/timezone`：`{timezone}` IANA 语法校验，Agent 校验 `/usr/share/zoneinfo/<tz>` 后优先 `timedatectl set-timezone`，无 systemd 时回退 `/etc/localtime` symlink + `/etc/timezone`。
+  - `POST /api/v1/hosts/{host_id}/system/journal/vacuum`：`{days: 1..=365}` → `journalctl --vacuum-time=<days>d`。
+  - `POST /api/v1/hosts/{host_id}/system/docker/prune`：`kind=containers|images|volumes|networks` → 对应 `docker <kind> prune -f`（不删除被引用卷/非 dangling 镜像；输出截断）。
+- 面板归档/站点日志清理由日志中心现有受控清理接口承担；不提供任意命令执行。

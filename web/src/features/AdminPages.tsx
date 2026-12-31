@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, apiUrl, refreshCsrf } from '../api/client';
 import { useApp } from '../app/context';
 import { Card, Empty, ErrorBox, PageHeader, Table } from '../components/ui';
-import { formatTs } from '../lib/format';
+import { formatDuration, formatTs, hasPermission } from '../lib/format';
 
 interface UserDto { id: string; username: string; display_name: string; email?: string | null; status: string; totp_enabled: boolean; last_login_at?: number | null; created_at: number; roles: string[] }
 interface RoleDto { id: string; name: string; description: string; built_in: boolean; permissions: string[] }
@@ -124,29 +124,109 @@ interface UpgradeInfo {
   upgrade_steps: string[];
 }
 
+interface ToolboxInfo {
+  host_id: string; hostname: string; os: string; kernel: string; uptime_secs: number;
+  timezone: string; reboot_required: boolean; journal_disk_usage?: string | null;
+  journalctl_available: boolean; docker_cli_available: boolean;
+  package_manager?: { manager: string; os_id: string; os_pretty_name: string; available: boolean };
+}
+interface UpdatesInfo {
+  manager: string; available: boolean; count: number; packages: string[]; truncated?: boolean; message?: string;
+}
+
 export function SettingsPage() {
-  const { t } = useApp();
+  const { t, me } = useApp();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [opsInfo, setOpsInfo] = useState<OpsInfo | null>(null);
   const [upgradeInfo, setUpgradeInfo] = useState<UpgradeInfo | null>(null);
+  const [toolbox, setToolbox] = useState<ToolboxInfo | null>(null);
+  const [updates, setUpdates] = useState<UpdatesInfo | null>(null);
+  const [toolboxMessage, setToolboxMessage] = useState('');
+  const [toolboxBusy, setToolboxBusy] = useState(false);
+  const [timezone, setTimezone] = useState('');
+  const [timezoneConfirm, setTimezoneConfirm] = useState(false);
+  const [journalDays, setJournalDays] = useState('7');
+  const [journalConfirm, setJournalConfirm] = useState(false);
+  const [pruneKind, setPruneKind] = useState('containers');
+  const [pruneConfirm, setPruneConfirm] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [message, setMessage] = useState('');
+  const canManageHost = hasPermission(me?.permissions ?? [], 'host:manage');
+
+  const refreshToolbox = useCallback(async () => {
+    try {
+      const tb = await api<ToolboxInfo>('/hosts/local/system/toolbox');
+      setToolbox(tb);
+    } catch {
+      setToolbox(null);
+    }
+  }, []);
 
   const load = useCallback(async () => {
     try {
-      const [s, ops, up] = await Promise.all([
+      const [s, ops, up, tb] = await Promise.all([
         api<Settings>('/settings'),
         api<OpsInfo>('/system/ops-info').catch(() => null),
         api<UpgradeInfo>('/system/upgrade-info').catch(() => null),
+        api<ToolboxInfo>('/hosts/local/system/toolbox').catch(() => null),
       ]);
       setSettings(s);
       setOpsInfo(ops);
       setUpgradeInfo(up);
+      setToolbox(tb);
+      if (tb) setTimezone(tb.timezone);
       setError(null);
     } catch (err) { setError(err); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+
+  async function saveTimezone(e: FormEvent) {
+    e.preventDefault();
+    setError(null); setToolboxMessage(''); setToolboxBusy(true);
+    try {
+      const res = await api<{ timezone_now?: string }>('/hosts/local/system/timezone', {
+        method: 'POST', body: JSON.stringify({ timezone: timezone.trim(), confirm: timezoneConfirm }),
+      });
+      setToolboxMessage(`${t('settings.timezoneApplied')}: ${res.timezone_now || timezone.trim()}`);
+      setTimezoneConfirm(false);
+      await refreshToolbox();
+    } catch (err) { setError(err); } finally { setToolboxBusy(false); }
+  }
+
+  async function vacuumJournal(e: FormEvent) {
+    e.preventDefault();
+    setError(null); setToolboxMessage(''); setToolboxBusy(true);
+    try {
+      const res = await api<{ output?: string }>('/hosts/local/system/journal/vacuum', {
+        method: 'POST', body: JSON.stringify({ days: Number(journalDays), confirm: journalConfirm }),
+      });
+      setToolboxMessage(`${t('settings.journalVacuumed')}: ${res.output || 'ok'}`);
+      setJournalConfirm(false);
+      await refreshToolbox();
+    } catch (err) { setError(err); } finally { setToolboxBusy(false); }
+  }
+
+  async function pruneDocker(e: FormEvent) {
+    e.preventDefault();
+    setError(null); setToolboxMessage(''); setToolboxBusy(true);
+    try {
+      const res = await api<{ output?: string }>('/hosts/local/system/docker/prune', {
+        method: 'POST', body: JSON.stringify({ kind: pruneKind, confirm: pruneConfirm }),
+      });
+      setToolboxMessage(`${t('settings.dockerPruned')} (${pruneKind}): ${res.output || 'ok'}`);
+      setPruneConfirm(false);
+      await refreshToolbox();
+    } catch (err) { setError(err); } finally { setToolboxBusy(false); }
+  }
+
+  async function checkUpdates() {
+    setError(null); setToolboxMessage(''); setToolboxBusy(true);
+    try {
+      const res = await api<UpdatesInfo>('/hosts/local/system/updates');
+      setUpdates(res);
+    } catch (err) { setError(err); } finally { setToolboxBusy(false); }
+  }
 
   async function downloadBackup() {
     setError(null);
@@ -231,6 +311,61 @@ export function SettingsPage() {
             <span>{t('settings.logRetention')}</span><strong>{opsInfo.log_retention_days} {t('settings.days')}</strong>
           </div>
         ) : <div className="muted">{t('common.empty')}</div>}
+      </Card>
+      <Card title={t('settings.toolboxTitle')} actions={<button className="btn btn-sm" onClick={() => void refreshToolbox()}>{t('common.refresh')}</button>}>
+        {toolboxMessage && <div className="alert alert-ok">{toolboxMessage}</div>}
+        {toolbox ? (
+          <div className="kv">
+            <span>{t('common.host')}</span><strong>{toolbox.hostname}</strong>
+            <span>OS</span><strong>{toolbox.os} · {toolbox.kernel}</strong>
+            <span>{t('dashboard.uptime')}</span><strong>{formatDuration(toolbox.uptime_secs)}</strong>
+            <span>{t('settings.timezone')}</span><strong>{toolbox.timezone}</strong>
+            <span>{t('settings.packageManager')}</span><strong>{toolbox.package_manager?.manager || '-'} {toolbox.package_manager?.os_pretty_name ? `· ${toolbox.package_manager.os_pretty_name}` : ''}</strong>
+            <span>{t('settings.journalUsage')}</span><strong>{toolbox.journal_disk_usage || '-'}</strong>
+            <span>{t('settings.rebootRequired')}</span><strong>{toolbox.reboot_required ? `⚠ ${t('settings.rebootRequiredYes')}` : t('settings.rebootRequiredNo')}</strong>
+          </div>
+        ) : <div className="muted">{t('settings.toolboxUnavailable')}</div>}
+        <div className="form-grid" style={{ marginTop: 14 }}>
+          <form className="stack-form" onSubmit={saveTimezone}>
+            <label className="field">{t('settings.timezone')}
+              <input value={timezone} onChange={(e) => setTimezone(e.target.value)} placeholder="Asia/Shanghai" required />
+            </label>
+            <label className="checkbox"><input type="checkbox" checked={timezoneConfirm} onChange={(e) => setTimezoneConfirm(e.target.checked)} /> {t('settings.confirmChange')}</label>
+            <div><button className="btn btn-primary btn-sm" disabled={!canManageHost || toolboxBusy || !timezoneConfirm}>{t('settings.applyTimezone')}</button></div>
+          </form>
+          <form className="stack-form" onSubmit={vacuumJournal}>
+            <label className="field">{t('settings.journalDays')}
+              <input type="number" min={1} max={365} value={journalDays} onChange={(e) => setJournalDays(e.target.value)} />
+            </label>
+            <label className="checkbox"><input type="checkbox" checked={journalConfirm} onChange={(e) => setJournalConfirm(e.target.checked)} /> {t('settings.confirmCleanup')}</label>
+            <div><button className="btn btn-primary btn-sm" disabled={!canManageHost || toolboxBusy || !journalConfirm}>{t('settings.vacuumJournal')}</button></div>
+          </form>
+          <form className="stack-form" onSubmit={pruneDocker}>
+            <label className="field">{t('settings.pruneCategory')}
+              <select value={pruneKind} onChange={(e) => setPruneKind(e.target.value)}>
+                <option value="containers">containers</option>
+                <option value="images">images</option>
+                <option value="volumes">volumes</option>
+                <option value="networks">networks</option>
+              </select>
+            </label>
+            <label className="checkbox"><input type="checkbox" checked={pruneConfirm} onChange={(e) => setPruneConfirm(e.target.checked)} /> {t('settings.confirmCleanup')}</label>
+            <div><button className="btn btn-primary btn-sm" disabled={!canManageHost || toolboxBusy || !pruneConfirm}>{t('settings.pruneDocker')}</button></div>
+          </form>
+        </div>
+        <div className="inline-form" style={{ marginTop: 10 }}>
+          <button type="button" className="btn btn-sm" onClick={() => void checkUpdates()} disabled={toolboxBusy}>{t('settings.checkUpdates')}</button>
+          {updates && (
+            <span className="muted">
+              {updates.available
+                ? `${updates.manager}: ${updates.count} ${t('settings.updatesAvailable')}`
+                : updates.message || t('settings.updatesUnsupported')}
+            </span>
+          )}
+        </div>
+        {updates && updates.packages.length > 0 && (
+          <pre className="log-view" style={{ marginTop: 8 }}>{updates.packages.join('\n')}</pre>
+        )}
       </Card>
       <Card title={t('settings.backupTitle')}>
         <p className="muted">{t('settings.backupDesc')}</p>
