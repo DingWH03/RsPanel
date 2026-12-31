@@ -1,6 +1,6 @@
 # 终端与文件模块（terminal-files）
 
-> 实现状态（v0.1.0 未发布）：已实现 PTY+UDS 帧+WS 桥接与终端页面、终端 shell/cwd 白名单与环境清理、并发上限、双端空闲/最大时长超时、WS Origin 校验、64KiB 帧上限、容器 exec 终端（`terminal.open` 带 `container_id`，仅 `docker exec -it <id> sh|bash`，复用同一 WS/会话/超时链路）；文件路径规范化/受保护路径/读写/ETag/原子写、Agent 会话分块流式上传、Range/ETag 流式下载、归档/解压 API 与页面；剩余 openat2/cap-std 路径沙箱强化与跨发行版 E2E 收尾。
+> 实现状态（v0.1.0 未发布）：已实现 PTY+UDS 帧+WS 桥接与终端页面、终端 shell/cwd 白名单与环境清理、并发上限、双端空闲/最大时长超时、WS Origin 校验、64KiB 帧上限、容器 exec 终端（`terminal.open` 带 `container_id`，仅 `docker exec -it <id> sh|bash`，复用同一 WS/会话/超时链路）；文件路径规范化/受保护路径/读写/ETag/原子写、Agent 会话分块流式上传、Range/ETag 流式下载、归档/解压 API 与页面；openat2 路径沙箱强化已完成（`RESOLVE_IN_ROOT|RESOLVE_NO_MAGICLINKS` + 父目录 fd 相对 `O_NOFOLLOW` 操作，旧内核回退；UT 覆盖符号链接逃逸/删除/解压安全）；剩余跨发行版 E2E 收尾。
 
 ## 1. 职责与边界
 

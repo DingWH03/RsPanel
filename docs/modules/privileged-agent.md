@@ -41,7 +41,7 @@
 |------------|--------------|---------------|
 | `rspanel-host` | `host.*` | `/proc`、`/sys`、systemd（`systemctl` / D-Bus 可选）、`nix`/`procfs` |
 | `rspanel-terminal` | `terminal.*` + WS | `portable-pty`/`nix::pty`、`nix::unistd`、tokio |
-| `rspanel-fs` | `files.*` + 文件流 | `cap-std`/`rustix`（`openat2` 可用时使用）、tar/flate2/zstd 等归档库 |
+| `rspanel-fs` | `files.*` + 文件流 | Linux `openat2`（`RESOLVE_IN_ROOT|RESOLVE_NO_MAGICLINKS`，旧内核回退 `O_NOFOLLOW`）+ 父目录 fd 相对操作、tar/flate2/zstd 等归档库 |
 | `rspanel-pkg` | `pkg.*`（供其他模块内部复用） | apt/dpkg、dnf/rpm、pacman（命令参数数组 + 非交互环境） |
 | `rspanel-sites` | `sites.*` | 包管理（安装 OpenResty/Nginx）、配置渲染、`nginx -t`、reload、ACME |
 | `rspanel-database` | `databases.*` | 包管理、systemd、MySQL/PostgreSQL/Redis 客户端/初始化命令、TCP 连通性 |

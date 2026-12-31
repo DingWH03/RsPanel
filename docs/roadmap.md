@@ -35,7 +35,7 @@
 | 大功能（参照成熟产品） | 已实现小特性 | 未实现小特性 → 任务 / 迭代 |
 |----------------------|--------------|------------------------------|
 | 面板总览与主机监控 | 仪表盘静态信息、`/proc` 实时指标、短时内存历史、服务器 1m/5m 指标持久化/降采样/保留、`host.metrics` SSE、SVG 历史曲线、主机/健康 API、进程列表/结束确认、systemd 服务操作/日志 | 进程/服务分页与注入测试/基准收尾 → ISSUE-009；开销/准确度基准记录见 ISSUE-025 |
-| 终端与文件 | PTY+UDS 帧+WS 桥接、xterm.js 页面、shell/cwd 白名单、并发上限、双端空闲/最大时长超时、WS Origin 校验、帧上限、流式分块上传/下载（Range/ETag/304/416）、原子写、归档/解压 API+UI | 跨发行版终端 E2E 与 openat2/cap-std 路径沙箱强化 → ISSUE-010/011 收尾（N3-1，review）；SSH/SFTP 远程文件不在 v0.1 |
+| 终端与文件 | PTY+UDS 帧+WS 桥接、xterm.js 页面、shell/cwd 白名单、并发上限、双端空闲/最大时长超时、WS Origin 校验、帧上限、流式分块上传/下载（Range/ETag/304/416）、原子写、归档/解压 API+UI、openat2 路径沙箱 | 跨发行版终端 E2E → ISSUE-010/011 收尾（N3-1，review）；SSH/SFTP 远程文件不在 v0.1 |
 | 网站与反向代理/证书 | Nginx/OpenResty 探测/安装引导、站点 CRUD/PATCH/reapply、版本备份/回滚、漂移检测、受控选项、TLS/ACME 路径渲染、固定日志路径、证书上传解析/存储/绑定/删除保护、站点与证书页面 | 健康检查探测细化；ACME HTTP-01 账户/签发/续期/到期告警 → ISSUE-015 剩余（N3-2）；DNS-01/证书导出/WAF/重定向/缓存等 → v0.2+ |
 | 数据库 | 引擎能力探测、TCP 连通性测试；安装 Job/纳管/启停/数据库/用户/授权/回收/重置密码/凭据加密与揭示审计/前端页面；Redis 信息/密码修改；`database_accounts` 迁移 0006 | 真实三发行版/三引擎适配验收记录 → ISSUE-024；备份恢复/phpMyAdmin/pgAdmin/慢查询/远程纳管/Redis ACL → v0.2+ |
 | 容器与镜像 | Docker 探测/安装引导/默认日志轮转、容器列表/启停重启/详情/统计/删除/exec、日志查询、镜像列表/拉取 Job/删除/清理、网络/卷 CRUD、Docker daemon.json 受控配置（镜像加速/日志轮转/live-restore，备份重启回滚）、registry 登录/退出、容器页面完整管理 | Podman 适配、容器创建表单、日志实时流 → v0.2+；真实 Docker 宿主端到端验收 → ISSUE-024 |
@@ -90,7 +90,7 @@
 | ISSUE-008 | 主机信息、指标采集与历史存储 | P1 | review | host-monitoring | `/proc` 采集、SSE 推送、rollup 持久化与清理、查询降采样已实现并含 UT/IT；剩余开销/准确度基准记录 |
 | ISSUE-009 | 进程与 systemd 服务管理 | P1 | review | host-monitoring | 进程分页/排序/结束确认；服务列表/启停/日志；参数校验与命令注入测试；审计；前端页面 |
 | ISSUE-010 | Web 终端（PTY + WS） | P1 | review | terminal-files | 已实现并含 UT/IT：会话创建/WS 双向/resize/关闭、stream_id 映射、shell/cwd 白名单与环境清理、并发上限、Server+Agent 双端空闲/最大时长超时、Origin 同源校验、64KiB 帧上限、未连接回收；跨发行版 E2E 收尾 |
-| ISSUE-011 | 文件管理与流式传输 | P1 | review | terminal-files | 已实现并含 UT/IT：路径规范化/受保护路径、读写/ETag/原子写、分块流式上传会话与清理、分块下载 Range/ETag/304/416、归档/解压 API+UI、审计；剩余 openat2/cap-std 路径沙箱强化 |
+| ISSUE-011 | 文件管理与流式传输 | P1 | review | terminal-files | 已实现并含 UT/IT：路径规范化/受保护路径、读写/ETag/原子写、分块流式上传会话与清理、分块下载 Range/ETag/304/416、归档/解压 API+UI、审计；`openat2(RESOLVE_IN_ROOT\|RESOLVE_NO_MAGICLINKS)` + 父目录 fd 相对 `O_NOFOLLOW` 沙箱已完成（读写/删除/重命名/chmod/上传均不跟随最终符号链接，递归删除不跟随子符号链接，解压逐段拒绝符号链接/路径穿越并防 zip-slip；旧内核回退 `O_NOFOLLOW`），UT 覆盖符号链接逃逸/删除保护；剩余跨发行版 E2E |
 
 ### M3 容器与应用商店
 
@@ -151,7 +151,7 @@
 
 | 顺序 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
 |------|----|------|--------|------|------|----------|
-| N3-1 | ISSUE-010 / ISSUE-011 | 终端与文件收尾 | P1 | review | terminal-files/frontend | 已实现并含 UT/IT/IT：终端 shell/cwd 白名单、并发上限、双端超时、Origin 校验、帧上限、stream_id 清理；流式上传会话、Range/ETag 下载、归档/解压 API 与 UI；剩余跨发行版 E2E 与 openat2/cap-std 强化 |
+| N3-1 | ISSUE-010 / ISSUE-011 | 终端与文件收尾 | P1 | review | terminal-files/frontend | 已实现并含 UT/IT：终端 shell/cwd 白名单、并发上限、双端超时、Origin 校验、帧上限、stream_id 清理；流式上传会话、Range/ETag 下载、归档/解压 API 与 UI；openat2 路径沙箱与符号链接防护（UT 覆盖）已完成；剩余跨发行版 E2E |
 | N3-2 | ISSUE-014 / ISSUE-015 | 站点配置生命周期与证书 ACME | P1 | review | sites-proxy/frontend | 已实现并含 UT/IT：站点 PATCH/reapply/版本备份/回滚/漂移/受控选项、证书上传解析/匹配/存储/绑定/删除保护；ACME HTTP-01 签发/手动续期/绑定站点/定时自动续期/挑战清理与证书页面已落地，到期告警复用 `cert_expiry`；站点健康检查探测已实现（review），剩余真实 ACME 域名验收记录 |
 | N3-3 | ISSUE-016 | 数据库引擎管理完整化 | P1 | review | databases/frontend | 已实现并含 UT/IT：安装 Job/纳管/启停/状态、数据库与用户/授权/回收/重置密码/凭据揭示审计、连通性测试、前端页面；剩余真实三发行版/三引擎适配验收记录；数据库备份恢复对接 v0.2 |
 | N3-4 | ISSUE-012 / ISSUE-013 / ISSUE-045 | 容器完整化与 Compose/应用商店 | P1 | review | containers-apps/appstore/frontend | 容器统计/详情/exec/删除、镜像拉取 Job/删除/清理（确认/冲突）、网络/卷 CRUD、Docker daemon 受控配置/加速/registry 凭据、共享校验与前端管理页已实现并通过 UT/IT（真实 Docker 端到端归 ISSUE-024）；Compose Stack apply/up/down/restart/remove/logs、模板 manifest/变量 schema/渲染/部署升级/失败回滚/卸载与前端日志中心已实现并通过 UT/IT；独立官方应用商店仓库 + 用户 Git 仓库源、签名/TOFU、固定快照缓存与源 API/页面已实现；A4/A5 已实现（自动同步调度与快照清理、私有源凭据）；剩余真实 Docker 宿主端到端验收记录（ISSUE-024） |

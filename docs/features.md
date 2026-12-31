@@ -31,6 +31,7 @@
 - [x] 流式下载：Agent 分块读取转发、`Range`（闭合/开放/后缀范围）、`206 Partial Content`、`Accept-Ranges`、`ETag`、`If-None-Match` → 304、无效范围 416 与 `Content-Range`
 - [x] 文件新建目录、重命名、删除确认、chmod
 - [x] tar.gz 归档/解压 API（`/files/archive`、`/files/extract`，拒绝路径穿越/符号链接/过多条目）与前端压缩/解压按钮
+- [x] 文件路径沙箱（ISSUE-011）：Linux `openat2(RESOLVE_IN_ROOT|RESOLVE_NO_MAGICLINKS)` 解析（旧内核回退 `O_NOFOLLOW`），父目录 fd + `openat/renameat/unlinkat/fstatat` 相对操作，读写/上传/chmod/归档不跟随最终符号链接，递归删除/解压不跟随符号链接，解压逐段拒绝符号链接/`..`；上传临时文件校验 dev/ino 防替换；单元测试覆盖符号链接读写拒绝、父目录符号链接合法解析、解压 zip-slip/符号链接逃逸拒绝与递归删除不伤目标
 - [x] 前端文件管理页：路径导航、查看/编辑、上传、下载、压缩/解压、新建目录、删除
 
 ## 3. 网站与反向代理

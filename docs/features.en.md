@@ -29,6 +29,7 @@ This file records **implemented and locally verified** user-facing capabilities.
 - [x] Streaming download: Agent chunked reads, `Range` (closed/open/suffix), `206 Partial Content`, `Accept-Ranges`, `ETag`, `If-None-Match` → 304, invalid range 416 with `Content-Range`
 - [x] mkdir, rename, delete confirmation, chmod
 - [x] tar.gz archive/extract API (`/files/archive`, `/files/extract`, rejects traversal/symlinks/excess entries) and frontend archive/extract buttons
+- [x] Filesystem path sandbox (ISSUE-011): Linux `openat2(RESOLVE_IN_ROOT|RESOLVE_NO_MAGICLINKS)` resolution with `O_NOFOLLOW` fallback on older kernels; parent-fd relative `openat/renameat/unlinkat/fstatat` operations; read/write/upload/chmod/archive refuse final symlinks; recursive delete and extraction never traverse symlinks; extraction rejects `..`/absolute entries; upload temp files verify dev/ino against replacement; unit tests cover symlink read/write denial, in-root symlink parents, zip-slip/symlink extraction rejection, and safe recursive deletion
 - [x] Frontend Files page: navigation, view/edit, upload, download, archive/extract, mkdir, delete
 
 ## 3. Sites & Reverse Proxy
