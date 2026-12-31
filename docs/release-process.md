@@ -44,7 +44,7 @@
 
 ## 4. 打包要求
 
-- 构建可复现：锁定 Rust toolchain（stable 快照于 CI 镜像/日期记录）、Cargo.lock、pnpm-lock.yaml、Node 版本；产物包含构建信息（`--version` 输出 git commit/构建时间/目标三元组）。发布 CI 在 `ubuntu-24.04` / `ubuntu-24.04-arm` 原生构建两种架构，并在 Debian 12、Ubuntu 24.04、Fedora、Arch systemd 容器中执行安装→冒烟→重装 E2E。
+- 构建可复现：锁定 Rust toolchain（stable 快照于 CI 镜像/日期记录）、Cargo.lock、pnpm-lock.yaml、Node 版本；产物包含构建信息（`--version` 输出 git commit/构建时间/目标三元组）。发布 CI 在 `ubuntu-24.04` / `ubuntu-24.04-arm` 上使用 `rust:1-bookworm`（Debian 12）容器原生构建两种架构，并在 Debian 12、Ubuntu 24.04、Fedora、Arch（arm64 使用 Arch Linux ARM 官方 rootfs）systemd 容器中执行安装→冒烟→重装 E2E。
 - 安装脚本（postinst 等）：创建用户/组（sysusers）、通过 tmpfiles 创建 `/run/rspanel`（0750 `root:rspanel`）与 `/var/lib/rspanel` 目录、不覆盖已有配置；**安装后启用（enable）并启动（start）`rspanel-agent` 与 `rspanel-server`**（若未生成 setup token，server 处于安全等待初始化的状态；管理员随后执行 `rspanel-ctl setup-token`）。README 与用户手册的 `systemctl enable --now` 作为检查/兜底命令（幂等）。卸载保留 `/var/lib/rspanel` 与 `/etc/rspanel` 数据与配置（purge 时提示或显式删除）。
 - 配置权限：`/etc/rspanel/server.toml` 为 `root:rspanel 0640`（含数据库密码时 0600 或使用 0600 EnvironmentFile）；`/etc/rspanel/agent.toml` 为 `root:root 0600`。
 - 升级：停止/重启服务顺序由包脚本处理（先 agent 后 server 启动；升级后重启两者）；数据库迁移在 server 启动时自动执行（保持向后兼容）；失败时保留旧二进制在包管理器缓存便于回滚。

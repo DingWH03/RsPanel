@@ -39,6 +39,8 @@ jobs:
           - arch: aarch64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    env:
+      CARGO_TARGET_DIR: target-bookworm
     outputs:
       built: ${{ steps.detect.outputs.enabled }}
     steps:
@@ -60,13 +62,6 @@ jobs:
         if: steps.detect.outputs.enabled == 'true'
         uses: ./.github/actions/install-linux-deps
 
-      - name: Install packaging tools
-        if: steps.detect.outputs.enabled == 'true'
-        shell: bash
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends dpkg-dev rpm fakeroot
-
       - name: Setup Rust
         if: steps.detect.outputs.enabled == 'true'
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
@@ -76,7 +71,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         if: steps.detect.outputs.enabled == 'true'
         with:
-          workspaces: ". -> target"
+          workspaces: ". -> target-bookworm"
 
       - name: Setup pnpm
         if: steps.detect.outputs.enabled == 'true' && hashFiles('web/package.json') != ''
@@ -92,17 +87,30 @@ jobs:
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
 
-      - name: Build Debian package
-        if: steps.detect.outputs.enabled == 'true' && inputs.build_deb && hashFiles('packaging/build-deb.sh') != ''
-        run: ./packaging/build-deb.sh "${{ matrix.arch }}"
+      - name: Build web frontend
+        if: steps.detect.outputs.enabled == 'true' && hashFiles('web/package.json') != ''
+        working-directory: web
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm build
 
-      - name: Build RPM package
-        if: steps.detect.outputs.enabled == 'true' && hashFiles('packaging/build-rpm.sh') != ''
-        run: ./packaging/build-rpm.sh "${{ matrix.arch }}"
-
-      - name: Build Arch Linux package
-        if: steps.detect.outputs.enabled == 'true' && hashFiles('packaging/build-pacman.sh') != ''
-        run: ./packaging/build-pacman.sh "${{ matrix.arch }}"
+      - name: Build packages in Debian 12 container
+        if: steps.detect.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm             -v "$PWD:/src" -w /src             -e CARGO_TARGET_DIR=/src/target-bookworm             rust:1-bookworm             bash -euxo pipefail -c '
+              apt-get update
+              apt-get install -y --no-install-recommends                 build-essential pkg-config cmake clang libssl-dev zlib1g-dev zstd                 dpkg-dev rpm fakeroot
+              build_deb="$1"
+              arch="$2"
+              if [ -x packaging/build-deb.sh ] && [ "$build_deb" = "true" ]; then ./packaging/build-deb.sh "$arch"; fi
+              if [ -x packaging/build-rpm.sh ]; then ./packaging/build-rpm.sh "$arch"; fi
+              if [ -x packaging/build-pacman.sh ]; then ./packaging/build-pacman.sh "$arch"; fi
+            ' build "${{ inputs.build_deb }}" "${{ matrix.arch }}"
+          sudo chown -R "$(id -u):$(id -g)" target-bookworm dist
 
       - name: Validate package artifacts
         if: steps.detect.outputs.enabled == 'true'
