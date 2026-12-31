@@ -2942,6 +2942,116 @@
         "x-required-permission": "logs:read"
       }
     },
+    "/api/v1/hosts/{host_id}/system/docker/prune": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Prune Docker resources by category (confirm=true, audited)",
+        "x-required-permission": "host:manage"
+      }
+    },
+    "/api/v1/hosts/{host_id}/system/journal/vacuum": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Vacuum journald logs by days (1-365, confirm=true, audited)",
+        "x-required-permission": "host:manage"
+      }
+    },
+    "/api/v1/hosts/{host_id}/system/timezone": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Set host timezone (IANA zone, confirm=true, audited)",
+        "x-required-permission": "host:manage"
+      }
+    },
+    "/api/v1/hosts/{host_id}/system/toolbox": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Host toolbox summary (timezone, disk/journal usage, reboot flag, package manager)",
+        "x-required-permission": "host:read"
+      }
+    },
+    "/api/v1/hosts/{host_id}/system/updates": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Check available OS package updates (read-only, apt/dnf/pacman)",
+        "x-required-permission": "host:read"
+      }
+    },
     "/api/v1/images": {
       "get": {
         "responses": {
