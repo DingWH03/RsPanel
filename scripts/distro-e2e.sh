@@ -53,6 +53,7 @@ if [[ "$IMAGE" == "archlinuxarm-rootfs" ]]; then
     exit 2
   fi
   LOCAL_IMAGE="rspanel-e2e-archlinuxarm:local"
+  IMPORTED_LOCAL_IMAGE=1
   if ! docker image inspect "$LOCAL_IMAGE" >/dev/null 2>&1; then
     echo "distro-e2e: preparing Arch Linux ARM rootfs image"
     ROOTFS_ARCHIVE="$(mktemp /tmp/rspanel-archlinuxarm-XXXXXX.tar.gz)"
@@ -66,6 +67,7 @@ if [[ "$IMAGE" == "archlinuxarm-rootfs" ]]; then
   IMAGE="$LOCAL_IMAGE"
 fi
 
+IMPORTED_LOCAL_IMAGE="${IMPORTED_LOCAL_IMAGE:-0}"
 CONTAINER="rspanel-e2e-${FAMILY}-$$"
 cleanup() {
   docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
@@ -84,13 +86,15 @@ case "$FAMILY" in
     REINSTALL_CMD="rpm -Uvh --replacepkgs --nosignature --nodigest /artifacts/$PACKAGE_NAME"
     ;;
   pacman)
-    BOOTSTRAP='pacman-key --init >/dev/null 2>&1 || true; pacman-key --populate archlinuxarm >/dev/null 2>&1 || true; pacman -Syu --noconfirm --needed systemd python git curl openssl >/dev/null'
+    BOOTSTRAP='pacman-key --init >/dev/null 2>&1 || true; pacman-key --populate archlinuxarm >/dev/null 2>&1 || true; pacman -Syu --noconfirm --needed systemd python git curl ca-certificates openssl >/dev/null'
     INSTALL_CMD="pacman -U --noconfirm /artifacts/$PACKAGE_NAME"
     REINSTALL_CMD="pacman -U --noconfirm /artifacts/$PACKAGE_NAME"
     ;;
 esac
 
-docker pull -q "$IMAGE" >/dev/null
+if [[ "$IMPORTED_LOCAL_IMAGE" == "0" ]]; then
+  docker pull -q "$IMAGE" >/dev/null
+fi
 docker run -d --name "$CONTAINER" \
   --hostname rspanel-e2e \
   --privileged --cgroupns=host \
@@ -98,7 +102,7 @@ docker run -d --name "$CONTAINER" \
   -v "$ROOT:/workspace:ro" \
   -v "$(cd "$DIST_DIR" && pwd):/artifacts:ro" \
   --tmpfs /run --tmpfs /tmp \
-  "$IMAGE" /bin/bash -lc "$BOOTSTRAP; exec /usr/lib/systemd/systemd" >/dev/null
+  "$IMAGE" /bin/bash -lc "$BOOTSTRAP; test -s /etc/machine-id || systemd-machine-id-setup >/dev/null 2>&1 || true; exec /usr/lib/systemd/systemd" >/dev/null
 
 cleanup_on_error() {
   local rc=$?
