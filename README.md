@@ -6,7 +6,7 @@ RsPanel is an open-source Linux server operations panel modeled on the core capa
 
 > **Naming**: **RsPanel** is the public product name. Repository, crate, binary, system user/path and protocol identifiers keep their lowercase technical names (`rspanel`, `rspanel-server`, `rspanel-agent`, `rspanel-ctl`, `/etc/rspanel`, `rspanel_*` packages, `rspanel.dev`, etc.).
 
-> **Status: v0.1.0 released (2026-12-31).** Single-host Linux server management is implemented for Debian/Ubuntu, Fedora/RHEL family and Arch Linux on x86_64 and arm64; packages and release notes are available on the [Releases](https://github.com/DingWH03/RsPanel/releases) page. Features and known limitations are listed in [docs/features.md](docs/features.md) and [CHANGELOG.md](CHANGELOG.md).
+> **Status: v0.1.0 released (2026-12-31); current development version v0.1.1 (unreleased patch).** Single-host Linux server management is implemented for Debian/Ubuntu, Fedora/RHEL family and Arch Linux on x86_64 and arm64; packages and release notes are available on the [Releases](https://github.com/DingWH03/RsPanel/releases) page. Features and known limitations are listed in [docs/features.md](docs/features.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## Design highlights
 

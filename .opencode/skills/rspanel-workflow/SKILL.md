@@ -111,14 +111,14 @@ pnpm run generate-api -- --check
 - 三分支：`develop`（日常集成）→ `RC`（发布候选）→ `master`（稳定发布）。功能/修复/文档 PR 到 `develop`；promotion PR `develop → RC`、`RC → master`；tag `vX.Y.Z` 只在 `master`。分支/标签由 rulesets 保护（见 `docs/ci.md` §2）；管理员可在明确记录的情况下 bypass。
 - **合并策略（强制）**：所有 PR（包括功能/修复/文档与 promotion PR）一律使用 **merge commit** 合并（`gh pr merge --merge`），禁止 squash 与 rebase；仓库已关闭 squash/rebase merge，rulesets 仅允许 merge commit，`master` 不启用 required linear history。不要在文档/PR/发布流程中使用 squash/rebase。
 - 提交：Conventional Commits + DCO (`git commit -s`)；提交前 `git diff --check`、`git status --short`；不提交真实凭据/个人路径/构建产物/本地配置。
-- 版本：`VERSION` 为唯一来源；发布版本与 `Cargo.toml [workspace.package].version`、`web/package.json`、`CHANGELOG.md` 同步；当前 `0.1.0` 已发布。`scripts/check-version.sh [tag]` 校验，`scripts/extract-changelog.sh` 生成 release notes；发布前按 `docs/release-process.md` 清单执行。
+- 版本：`VERSION` 为唯一来源；发布版本与 `Cargo.toml [workspace.package].version`、`web/package.json`、`CHANGELOG.md` 同步；`0.1.0` 已发布，当前开发版本为 `0.1.1`（未发布，待维护者决定发布）。`scripts/check-version.sh [tag]` 校验，`scripts/extract-changelog.sh` 生成 release notes；发布前按 `docs/release-process.md` 清单执行。
 - 发布：仅用户明确指令时创建 tag/发布；先走 promotion PR（`develop → RC → master`，merge commit），在 `master` 合并提交上打 annotated tag `vX.Y.Z`；release workflow 必须等 `version-check`、quality、双架构打包、release smoke、`distro-e2e` 全部成功后再生成 draft Release；复核产物/notes 后用 `gh release edit vX.Y.Z --draft=false --latest` 发布，并在 `docs/archive/` 记录 tag/commit/run/产物/未覆盖项。GPG 签名为可选 secret；未配置时在发布说明/步骤摘要中如实标注。
 - **禁止在已发布 Release 上移动 tag**；发布前若 Release E2E 失败，可修复→重新 promotion→删除并重建未发布 tag（或提高 patch 版本），每次失败修复都应保留在 commit 与 Actions 历史中。发布后修复只走新 patch 版本。
 - 文档/脚本改动同样走 CI（链接检查、版本检查）；GitHub Actions 固定 SHA，权限最小化；新增 secret 只通过仓库 secrets。
 
 ## 6. 当前状态与下一步（续作先读）
 
-- 版本：`VERSION=0.1.0`（已发布，2026-12-31）；release tag `v0.1.0` 指向 `master` 提交 `5117a86`，Release Actions run `52997613658` 全绿，GitHub Release 已发布（latest）；`develop` 之后有发布后归档提交（当前 `90063ae`），后续功能从 `develop` 继续。
+- 版本：已完成发布版本 `0.1.0`（2026-12-31，tag `v0.1.0` 指向 `master` 提交 `5117a86`）；当前开发版本 `0.1.1`（未发布，0.1 修订版，等待维护者发布指令），Release Actions run `52997613658` 全绿，GitHub Release 已发布（latest）；`develop` 后续包含发布后归档、登录 CSRF 修复与 v0.1.1 版本号更新，后续开发从 `develop` 继续。
 - 已实现：单机主机监控、终端/文件、站点/证书/ACME、数据库、容器/Compose/应用商店、安全中心、用户/RBAC/TOTP/API Token、日志/审计/告警、Job/SSE/幂等/fencing、WASM 插件、系统工具箱与三格式安装包；详细清单见 `docs/features.md`，性能/发布记录见 `docs/archive/2026-12-31-v0.1.0-performance.md` 与 `docs/archive/2026-12-31-v0.1.0-release.md`。
 - 活跃计划唯一入口：`docs/roadmap.md`（v0.2/v0.3：多机 Agent Gateway、计划任务/备份、运行环境、扩展通知渠道等）；未覆盖/限制见 `docs/roadmap.md` 与用户手册。
 - 下一步：按用户优先级推进 v0.2 多机基础与计划任务/备份；发布修复遵循 `v0.1.x` patch 版本与 Actions 验证。

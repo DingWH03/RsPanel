@@ -2,7 +2,7 @@
 
 This file records **implemented and locally verified** user-facing capabilities. It is organized around feature domains commonly found in mature server management panels: each major feature is broken into small independently acceptable capabilities; `[x]` means implemented and verified locally. Unimplemented small items are tracked only in [roadmap.md](roadmap.md) using the same feature domains and moved here after acceptance.
 
-> Status: **v0.1.0 released (2026-12-31)**. Locally verified on Debian 12 arm64 via build, unit tests, API verification and `.deb` install; the Release Actions pipeline builds x86_64/aarch64 packages and runs install + smoke + reinstall E2E in Debian 12 / Ubuntu 24.04 / Fedora / Arch systemd containers (see [ci.md](ci.md)).
+> Status: **v0.1.0 released (2026-12-31); current development version v0.1.1 (unreleased patch)**. Locally verified on Debian 12 arm64 via build, unit tests, API verification and `.deb` install; the Release Actions pipeline builds x86_64/aarch64 packages and runs install + smoke + reinstall E2E in Debian 12 / Ubuntu 24.04 / Fedora / Arch systemd containers (see [ci.md](ci.md)).
 
 ## 1. Dashboard & Host Monitoring
 - [x] Dashboard: hostname, OS, kernel, arch, uptime, CPU model/count

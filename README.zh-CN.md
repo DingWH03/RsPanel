@@ -6,7 +6,7 @@ RsPanel 是一个面向 Linux 服务器的开源运维管理面板，目标是�
 
 > **命名约定**：对外项目名为 **RsPanel**；仓库、crate、二进制、系统用户/路径及协议等技术标识符保持既有小写形式（`rspanel`、`rspanel-server`、`rspanel-agent`、`rspanel-ctl`、`/etc/rspanel`、`rspanel_*` 安装包、`rspanel.dev` 等）。
 
-> **当前状态：v0.1.0 已发布（2026-12-31）。** 已支持 Debian/Ubuntu、Fedora/RHEL 系与 Arch Linux 的 x86_64/arm64 单机服务器运维；安装包与发布说明见 [Releases](https://github.com/DingWH03/RsPanel/releases) 页面。功能与已知限制见 [docs/features.md](docs/features.md) 与 [CHANGELOG.md](CHANGELOG.md)。
+> **当前状态：v0.1.0 已发布（2026-12-31）；当前开发版本 v0.1.1（未发布修订版）。** 已支持 Debian/Ubuntu、Fedora/RHEL 系与 Arch Linux 的 x86_64/arm64 单机服务器运维；安装包与发布说明见 [Releases](https://github.com/DingWH03/RsPanel/releases) 页面。功能与已知限制见 [docs/features.md](docs/features.md) 与 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 设计要点
 
