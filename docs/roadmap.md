@@ -114,7 +114,7 @@
 | ID | 标题 | 优先级 | 状态 | 模块 | 验收摘要 |
 |----|------|--------|------|------|----------|
 | ISSUE-018 | 告警规则评估与通知通道 | P1 | review | audit-alerts | 已实现并含 UT/IT：metric/event/cert_expiry/agent_offline 规则、持续窗口、冷却/恢复/去重、确认/手动关闭抑制、SSE alerts/security、SMTP 与 Webhook（HMAC/重试 5 次/SSRF/DNS 固定）、加密凭据、测试发送、事件详情/投递/筛选页面 |
-| ISSUE-019 | 审计导出与保留策略清理 | P1 | review | audit-alerts | 背景 SQL 保留清理与 CSV/NDJSON 导出（过滤/上限/权限/审计动作）已实现；待补导出边界/权限测试与验收记录 |
+| ISSUE-019 | 审计导出与保留策略清理 | P1 | review | audit-alerts | 背景 SQL 保留清理与 CSV/NDJSON 导出（过滤/上限/权限/审计动作）已实现；补充 CSV 引号/换行转义、公式注入防护（前缀 '，NDJSON 保留原始值）、过滤/limit/未认证/非法格式与 `audit.export` 审计记录 IT；待发布验收 |
 | ISSUE-020 | WASM 插件宿主 MVP 与示例插件 | P1 | review | plugin-system | 已实现并含 UT/IT：wasmtime 52 Component 加载与 fuel+epoch/StoreLimits 限额、最小拒绝 WASI 上下文、manifest/ABI/semver/权限词表与包限额/路径安全、Ed25519 签名策略、KV/日志/HTTP(SSRF)/notify/capability 代理、安装/inspect/升级/启停/重载/权限/卸载/RPC、UI ticket+严格 CSP+ETag、插件 actor/自动禁用审计与 SSE、前端插件管理与 PluginFrame 桥、`rspanel-ctl plugin pack|verify|keygen`、示例插件与打包产物、Smoke 校验；剩余 on-event/独立进程/仓库 SDK（v0.2+）与真实发行版 E2E（ISSUE-024） |
 | ISSUE-021 | 打包（deb/rpm/pacman）、systemd 与安装初始化 | P1 | in-progress | packaging | 三格式包构建（x86_64/arm64 矩阵）、sysusers/tmpfiles、服务单元、setup-token/初始化、升级/卸载冒烟；文档/用户手册安装章节 |
 | ISSUE-022 | 发布工具链与诊断命令 | P2 | in-progress | release/ctl | set-version/check-version、CHANGELOG/版本一致性检查、`rspanel-ctl doctor`、产物校验和与发布草稿流程 |

@@ -2,7 +2,7 @@ use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
 use rand::RngCore;
 use rspanel_proto::RpcResponse;
-use rspanel_storage::Store;
+use rspanel_storage::{AuditRow, Store};
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -262,6 +262,26 @@ fn host_toolbox_validation_permissions_and_audit_it() {
             .await
             .unwrap();
         store.assign_role("u-viewer", "role-viewer").await.unwrap();
+        store
+            .insert_audit(&AuditRow {
+                id: "audit-csv-1".into(),
+                ts: rspanel_core::ids::now_ms(),
+                host_id: Some("local".into()),
+                actor_type: "user".into(),
+                actor_id: Some("u-admin".into()),
+                actor_name: "=SUM(A1:A2)".into(),
+                action: "test.csv".into(),
+                resource_type: Some("demo".into()),
+                resource_id: Some("id,with,\"quotes\"".into()),
+                result: "success".into(),
+                error_code: None,
+                source_ip: None,
+                request_id: Some("req-csv-1".into()),
+                job_id: None,
+                detail: Some(json!({"note": "line1\nline2"})),
+            })
+            .await
+            .unwrap();
     });
     drop(rt);
     let socket = dir.join("agent.sock");
@@ -472,7 +492,7 @@ fn host_toolbox_validation_permissions_and_audit_it() {
         port,
         "GET",
         "/api/v1/audit-logs?limit=100",
-        &[("Cookie", cookie)],
+        &[("Cookie", cookie.clone())],
         None,
     );
     assert_eq!(audits.status, 200);
@@ -492,4 +512,65 @@ fn host_toolbox_validation_permissions_and_audit_it() {
             "missing audit {expected}: {actions:?}"
         );
     }
+
+    // Audit export: CSV escaping/formula guard, NDJSON, filters, permissions and audit-of-export.
+    let csv_resp = http(
+        port,
+        "POST",
+        "/api/v1/audit-logs/export",
+        &auth,
+        Some("{\"format\":\"csv\",\"action\":\"test.csv\"}"),
+    );
+    assert_eq!(csv_resp.status, 200, "csv export: {}", csv_resp.body);
+    assert!(csv_resp.body.starts_with("id,ts,host_id,actor_type,"));
+    assert!(csv_resp.body.contains("'=SUM(A1:A2)"), "{}", csv_resp.body);
+    assert!(
+        csv_resp.body.contains("\"id,with,\"\"quotes\"\""),
+        "{}",
+        csv_resp.body
+    );
+    assert!(csv_resp.body.contains("line1\\nline2"), "{}", csv_resp.body);
+    assert_eq!(csv_resp.body.matches("audit-csv-1").count(), 1);
+    let nd_resp = http(
+        port,
+        "POST",
+        "/api/v1/audit-logs/export",
+        &auth,
+        Some("{\"format\":\"ndjson\",\"action\":\"test.csv\",\"limit\":1}"),
+    );
+    assert_eq!(nd_resp.status, 200, "ndjson export: {}", nd_resp.body);
+    let nd_rows: Vec<Value> = nd_resp
+        .body
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(nd_rows.len(), 1);
+    assert_eq!(nd_rows[0]["actor_name"], "=SUM(A1:A2)");
+    assert_eq!(nd_rows[0]["request_id"], "req-csv-1");
+    let unauth_export = http(
+        port,
+        "POST",
+        "/api/v1/audit-logs/export",
+        &[],
+        Some("{\"format\":\"csv\"}"),
+    );
+    assert_eq!(unauth_export.status, 401);
+    let bad_format = http(
+        port,
+        "POST",
+        "/api/v1/audit-logs/export",
+        &auth,
+        Some("{\"format\":\"xml\"}"),
+    );
+    assert_eq!(bad_format.status, 400);
+    let after_export = http(
+        port,
+        "GET",
+        "/api/v1/audit-logs?action=audit.export",
+        &[("Cookie", cookie)],
+        None,
+    );
+    assert_eq!(after_export.status, 200);
+    assert_eq!(json(&after_export)["items"].as_array().unwrap().len(), 2);
 }
