@@ -125,6 +125,63 @@ impl Store {
         Ok(None)
     }
 
+    /// Claim the oldest queued job that fits per-kind concurrency limits and does not
+    /// conflict on the same `(host_id, target_type, target_id)` with a running job.
+    pub async fn claim_next_job_with_policy(
+        &self,
+        lease_ms: i64,
+        kind_limits: &std::collections::HashMap<String, usize>,
+        default_limit: usize,
+    ) -> Result<Option<JobRow>> {
+        let running = sqlx::query(
+            "SELECT host_id, kind, target_type, target_id FROM jobs WHERE status IN ('running', 'cancelling')",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let mut running_by_kind: std::collections::HashMap<String, usize> =
+            std::collections::HashMap::new();
+        let mut running_targets: std::collections::HashSet<(String, String, String)> =
+            std::collections::HashSet::new();
+        for r in &running {
+            let kind: String = r.try_get("kind")?;
+            *running_by_kind.entry(kind).or_insert(0) += 1;
+            let host: String = r.try_get("host_id")?;
+            let tt: Option<String> = r.try_get("target_type")?;
+            let ti: Option<String> = r.try_get("target_id")?;
+            if let (Some(tt), Some(ti)) = (tt, ti) {
+                running_targets.insert((host, tt, ti));
+            }
+        }
+        let queued = sqlx::query(
+            "SELECT * FROM jobs WHERE status = 'queued' ORDER BY created_at ASC LIMIT 200",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        for row in &queued {
+            let job = Self::map_job(row)?;
+            let limit = *kind_limits.get(&job.kind).unwrap_or(&default_limit).max(&1);
+            if running_by_kind.get(&job.kind).copied().unwrap_or(0) >= limit {
+                continue;
+            }
+            if let (Some(tt), Some(ti)) = (&job.target_type, &job.target_id)
+                && running_targets.contains(&(job.host_id.clone(), tt.clone(), ti.clone()))
+            {
+                continue;
+            }
+            let now = now_ms();
+            let res = sqlx::query("UPDATE jobs SET status = 'running', started_at = COALESCE(started_at, ?), lease_expires_at = ?, attempt = attempt + 1, message = COALESCE(message, 'running') WHERE id = ? AND status = 'queued'")
+                .bind(now)
+                .bind(now + lease_ms.max(1000))
+                .bind(&job.id)
+                .execute(&self.pool)
+                .await?;
+            if res.rows_affected() == 1 {
+                return self.get_job(&job.id).await;
+            }
+        }
+        Ok(None)
+    }
+
     /// Request cancellation: queued jobs become cancelled immediately; running ones
     /// become cancelling and are finalized by the scheduler after the current step.
     pub async fn request_job_cancel(&self, id: &str) -> Result<Option<JobRow>> {

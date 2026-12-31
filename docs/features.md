@@ -119,9 +119,9 @@
 
 ## 9. 任务中心与实时事件
 
-- [x] 持久化 Job 表与调度器：队列领取、状态（queued/running/cancelling/cancelled/succeeded/failed/reconciling）、并发限制（4）
+- [x] 持久化 Job 表与调度器：队列领取、状态（queued/running/cancelling/cancelled/succeeded/failed/reconciling）、按 kind 并发限额（默认 2，容器拉取/证书签发/栈等 2，app-store.sync 1，服务操作 4）与同主机同目标串行、全局并发 8
 - [x] 全局变更请求幂等：`Idempotency-Key` 中间件按用户+方法/路由/查询+key 缓存首次响应 24h，同键不同请求体返回 `409 idempotency_conflict`，5xx 不缓存，后台清理过期键
-- [x] 服务操作与组件安装通过 Job 执行；Agent 调用带 `operation_id`/`fencing_token`
+- [x] 服务操作与组件安装通过 Job 执行；Agent 调用带 `operation_id`/`fencing_token`；Agent 操作记录（0600 原子写）校验参数哈希与 fencing token 单调性，旧 token 返回 `stale_operation`，重复操作重放首次成功/失败结果或返回 `operation_conflict`，`operations.status/list` 过滤非法/临时文件
 - [x] Job 取消 API（创建者或 `host:manage`；queued 直接取消，running 置 cancelling 并在步骤结束后取消；审计）
 - [x] 启动恢复：未完成 running/cancelling 任务转 reconciling，经 Agent `operations.status` 对账终态
 - [x] Job 日志表、日志追加与截断查询、Job 详情/日志页面

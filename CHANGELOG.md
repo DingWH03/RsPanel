@@ -6,6 +6,7 @@
 
 ### Added
 
+- Job 调度与 Agent 围栏加固（ISSUE-007）：调度器按 kind 并发限额（默认 2；`app-store.sync` 1、服务操作 4 等）并避免同主机同目标并发，取代固定全局 4 并发（全局上限 8）；Agent 操作记录改为含 `job_id/host_id/method/params_hash/fencing_token/deadline` 的 0600 原子写文件，强校验参数哈希与 token 单调性（旧 token `stale_operation`、重复操作幂等重放/`operation_conflict`、路径校验），补充 Agent 与存储单测。
 - 全局变更请求幂等（ISSUE-007）：新增 `Idempotency-Key` 中间件与三后端 `idempotency_keys` 迁移（0007）；同一用户 + 方法/路由/查询 + key 在 24h 内重放首次响应（`Idempotency-Replayed: true`，5xx 不缓存），相同 key 不同请求体返回 `409 idempotency_conflict`；过期键由保留清理任务删除；`toolbox_it` 覆盖重放与冲突。
 - Job 页面实时更新：接入 SSE `job` 主题（`EventSource /api/v1/events?topics=job`），任务创建/进度/完成时自动刷新列表、更新选中任务状态并追加 `job.log` 日志，保留 15s 轮询兜底。
 - 站点健康检查（ISSUE-014/A7）：新增 Agent `sites.health_check` 与 `GET /api/v1/sites/{id}/health`（`sites:read`），对站点域名（含 wildcard → www 探测）经本机回环 `--resolve` 探测 HTTP/HTTPS 可达性、状态码、延迟与错误，TLS 探测不校验证书链（证书管理独立）；返回总体 `ok` 与逐域名 probes；前端站点页健康检查按钮与中英文案；新增单元测试与 `sites_it` 断言。

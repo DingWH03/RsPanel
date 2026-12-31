@@ -20,14 +20,19 @@ pub fn spawn(state: Arc<AppState>) {
                 reconcile(&reconcile_state).await;
             }
         });
-        let sem = Arc::new(Semaphore::new(4));
+        let sem = Arc::new(Semaphore::new(8));
+        let limits = job_kind_limits();
         let mut tick = tokio::time::interval(Duration::from_millis(400));
         loop {
             tick.tick().await;
             let Ok(permit) = sem.clone().acquire_owned().await else {
                 break;
             };
-            match state.store.claim_next_job(300_000).await {
+            match state
+                .store
+                .claim_next_job_with_policy(300_000, &limits, 2)
+                .await
+            {
                 Ok(Some(job)) => {
                     let st = state.clone();
                     tokio::spawn(async move {
@@ -43,6 +48,23 @@ pub fn spawn(state: Arc<AppState>) {
             }
         }
     });
+}
+
+/// Per-kind concurrency limits (default 2). Same-target conflicts are enforced separately.
+fn job_kind_limits() -> std::collections::HashMap<String, usize> {
+    [
+        ("containers.image.pull", 2),
+        ("sites.cert_issue", 2),
+        ("app-store.sync", 1),
+        ("app-stack.apply", 2),
+        ("app-stack.action", 2),
+        ("databases.install", 2),
+        ("components.install", 2),
+        ("host.service.action", 4),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v))
+    .collect()
 }
 
 async fn recover(state: &AppState) {

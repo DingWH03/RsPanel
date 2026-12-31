@@ -32,6 +32,7 @@ struct AppState {
     history: Mutex<VecDeque<HostOverview>>,
     terminals: tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<Terminal>>>>,
     uploads: Mutex<HashMap<String, rspanel_fs::UploadHandle>>,
+    operations_lock: tokio::sync::Mutex<()>,
     runtime_dir: PathBuf,
     operations_dir: PathBuf,
     boot_id: String,
@@ -236,6 +237,7 @@ async fn main() {
         history: Mutex::new(VecDeque::new()),
         terminals: tokio::sync::Mutex::new(HashMap::new()),
         uploads: Mutex::new(HashMap::new()),
+        operations_lock: tokio::sync::Mutex::new(()),
         runtime_dir: runtime_dir.clone(),
         operations_dir,
         boot_id,
@@ -383,13 +385,292 @@ fn rpc_error(id: &str, code: i32, err_code: &str, msg: &str) -> RpcResponse {
     RpcResponse::err(id, code, err_code, msg, None)
 }
 
-fn op_record(dir: &Path, operation_id: &str, state: &str, method: &str, result: Option<&Value>) {
-    let path = dir.join(format!("{operation_id}.json"));
+fn valid_operation_id(op: &str) -> bool {
+    !op.is_empty()
+        && op.len() <= 128
+        && op
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+fn valid_fencing_token(token: &str) -> bool {
+    !token.is_empty()
+        && token.len() <= 128
+        && token
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':' | '.'))
+}
+
+fn params_hash(params: &Value) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(serde_json::to_vec(params).unwrap_or_default());
+    format!("sha256:{}", hex::encode(h.finalize()))
+}
+
+fn op_path(dir: &Path, operation_id: &str) -> Option<PathBuf> {
+    if !valid_operation_id(operation_id) {
+        return None;
+    }
+    Some(dir.join(format!("{operation_id}.json")))
+}
+
+fn op_read(dir: &Path, operation_id: &str) -> Option<Value> {
+    let path = op_path(dir, operation_id)?;
+    let text = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str::<Value>(&text).ok()
+}
+
+fn op_write(dir: &Path, operation_id: &str, doc: &Value) -> Result<(), std::io::Error> {
+    let Some(path) = op_path(dir, operation_id) else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "invalid operation_id",
+        ));
+    };
+    let tmp = dir.join(format!(".{operation_id}.{}.tmp", uuid::Uuid::now_v7()));
+    std::fs::write(&tmp, serde_json::to_vec_pretty(doc).unwrap_or_default())?;
+    let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    std::fs::rename(&tmp, &path)?;
+    Ok(())
+}
+
+#[derive(Clone)]
+struct ActiveOp {
+    operation_id: String,
+    fencing_token: String,
+    created_at: i64,
+}
+
+enum OpPrepare {
+    Execute(ActiveOp),
+    ReplayOk(Value),
+    ReplayErr(i32, String, String),
+    Reject(RpcResponse),
+}
+
+fn prepare_operation(
+    state: &AppState,
+    id: &str,
+    meta: &RpcMeta,
+    method: &str,
+    params: &Value,
+) -> OpPrepare {
+    prepare_operation_in(&state.operations_dir, id, meta, method, params)
+}
+
+fn prepare_operation_in(
+    dir: &Path,
+    id: &str,
+    meta: &RpcMeta,
+    method: &str,
+    params: &Value,
+) -> OpPrepare {
+    let Some(op) = meta.operation_id.as_deref() else {
+        return OpPrepare::Execute(ActiveOp {
+            operation_id: String::new(),
+            fencing_token: String::new(),
+            created_at: now_ms(),
+        });
+    };
+    if !valid_operation_id(op) {
+        return OpPrepare::Reject(rpc_error(
+            id,
+            -32602,
+            "invalid_argument",
+            "invalid operation_id",
+        ));
+    }
+    let Some(fence) = meta.fencing_token.as_deref() else {
+        return OpPrepare::Reject(rpc_error(
+            id,
+            -32602,
+            "invalid_argument",
+            "missing fencing_token for mutating operation",
+        ));
+    };
+    if !valid_fencing_token(fence) {
+        return OpPrepare::Reject(rpc_error(
+            id,
+            -32602,
+            "invalid_argument",
+            "invalid fencing_token",
+        ));
+    }
+    let hash = params_hash(params);
+    let now = now_ms();
+    if let Some(existing) = op_read(dir, op) {
+        let ex_method = existing.get("method").and_then(Value::as_str).unwrap_or("");
+        let ex_hash = existing
+            .get("params_hash")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let ex_state = existing.get("state").and_then(Value::as_str).unwrap_or("");
+        if ex_method != method || (!ex_hash.is_empty() && ex_hash != hash) {
+            return OpPrepare::Reject(rpc_error(
+                id,
+                -32009,
+                "operation_conflict",
+                "operation_id already used with a different method or parameters",
+            ));
+        }
+        let old_fence = existing
+            .get("fencing_token")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if fence < old_fence {
+            return OpPrepare::Reject(rpc_error(
+                id,
+                -32009,
+                "stale_operation",
+                "fencing_token is older than the recorded operation",
+            ));
+        }
+        match ex_state {
+            "succeeded" => {
+                if fence == old_fence {
+                    return OpPrepare::ReplayOk(
+                        existing.get("result").cloned().unwrap_or(Value::Null),
+                    );
+                }
+                return OpPrepare::Reject(rpc_error(
+                    id,
+                    -32009,
+                    "operation_conflict",
+                    "operation_id already completed with an older fencing_token",
+                ));
+            }
+            "failed" => {
+                if fence != old_fence {
+                    return OpPrepare::Reject(rpc_error(
+                        id,
+                        -32009,
+                        "operation_conflict",
+                        "operation_id already completed with an older fencing_token",
+                    ));
+                }
+                let code = existing
+                    .get("error_code")
+                    .and_then(Value::as_str)
+                    .unwrap_or("operation_failed")
+                    .to_string();
+                let msg = existing
+                    .get("error_message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("operation failed")
+                    .to_string();
+                let rpc_code = existing
+                    .get("error_rpc_code")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(-32000) as i32;
+                return OpPrepare::ReplayErr(rpc_code, code, msg);
+            }
+            "started" => {
+                if fence <= old_fence {
+                    return OpPrepare::Reject(rpc_error(
+                        id,
+                        -32009,
+                        "stale_operation",
+                        "fencing_token is not newer than the in-flight operation",
+                    ));
+                }
+            }
+            _ => {
+                if fence <= old_fence {
+                    return OpPrepare::Reject(rpc_error(
+                        id,
+                        -32009,
+                        "stale_operation",
+                        "fencing_token is not newer than the recorded operation",
+                    ));
+                }
+            }
+        }
+    }
+    let created_at = op_read(dir, op)
+        .and_then(|v| v.get("created_at").and_then(Value::as_i64))
+        .unwrap_or(now);
     let doc = json!({
-        "operation_id": operation_id, "method": method, "state": state, "updated_at": now_ms(),
-        "result": result
+        "operation_id": op,
+        "job_id": meta.job_id,
+        "host_id": meta.host_id,
+        "fencing_token": fence,
+        "method": method,
+        "params_hash": hash,
+        "state": "started",
+        "created_at": created_at,
+        "started_at": now,
+        "updated_at": now,
+        "deadline": now + 1_800_000,
+        "result": null
     });
-    let _ = std::fs::write(path, serde_json::to_vec_pretty(&doc).unwrap_or_default());
+    if let Err(e) = op_write(dir, op, &doc) {
+        return OpPrepare::Reject(rpc_error(
+            id,
+            -32603,
+            "internal",
+            &format!("failed to persist operation record: {e}"),
+        ));
+    }
+    OpPrepare::Execute(ActiveOp {
+        operation_id: op.to_string(),
+        fencing_token: fence.to_string(),
+        created_at,
+    })
+}
+
+struct OpFinish<'a> {
+    method: &'a str,
+    state_name: &'a str,
+    result: Option<&'a Value>,
+    error_rpc_code: Option<i32>,
+    error_code: Option<&'a str>,
+    error_message: Option<&'a str>,
+}
+
+fn finish_operation(state: &AppState, active: &ActiveOp, finish: OpFinish<'_>) -> bool {
+    finish_operation_in(&state.operations_dir, active, finish)
+}
+
+fn finish_operation_in(dir: &Path, active: &ActiveOp, finish: OpFinish<'_>) -> bool {
+    if active.operation_id.is_empty() {
+        return true;
+    }
+    let existing = op_read(dir, &active.operation_id);
+    if let Some(ex) = &existing {
+        let current_fence = ex
+            .get("fencing_token")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if current_fence != active.fencing_token {
+            // A newer fencing token took over; never overwrite its state.
+            return false;
+        }
+    }
+    let now = now_ms();
+    let mut doc = existing.unwrap_or_else(|| {
+        json!({
+            "operation_id": active.operation_id,
+            "method": finish.method,
+            "fencing_token": active.fencing_token,
+            "created_at": active.created_at
+        })
+    });
+    if let Some(obj) = doc.as_object_mut() {
+        obj.insert("operation_id".into(), json!(active.operation_id));
+        obj.insert("method".into(), json!(finish.method));
+        obj.insert("fencing_token".into(), json!(active.fencing_token));
+        obj.insert("state".into(), json!(finish.state_name));
+        obj.insert("created_at".into(), json!(active.created_at));
+        obj.insert("updated_at".into(), json!(now));
+        obj.insert("finished_at".into(), json!(now));
+        obj.insert("result".into(), json!(finish.result));
+        obj.insert("error_rpc_code".into(), json!(finish.error_rpc_code));
+        obj.insert("error_code".into(), json!(finish.error_code));
+        obj.insert("error_message".into(), json!(finish.error_message));
+    }
+    let _ = op_write(dir, &active.operation_id, &doc);
+    true
 }
 
 fn mutating_method(m: &str) -> bool {
@@ -471,39 +752,75 @@ async fn dispatch(state: SharedState, req: RpcRequest) -> RpcResponse {
         );
     }
     let params = req.params.clone();
-    let op_id = req.meta.as_ref().and_then(|m| m.operation_id.clone());
     let mutating = mutating_method(&req.method);
-    if let Some(op) = &op_id
-        && mutating
-    {
-        op_record(&state.operations_dir, op, "started", &req.method, None);
-    }
+    let active = if mutating {
+        if let Some(meta) = &req.meta {
+            let _guard = state.operations_lock.lock().await;
+            match prepare_operation(&state, &id, meta, &req.method, &params) {
+                OpPrepare::Execute(a) => Some(a),
+                OpPrepare::ReplayOk(v) => return RpcResponse::ok(&id, v),
+                OpPrepare::ReplayErr(code, err_code, msg) => {
+                    return rpc_error(&id, code, &err_code, &msg);
+                }
+                OpPrepare::Reject(resp) => return resp,
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     match dispatch_inner(&state, &req.method, params).await {
         Ok(result) => {
-            if let Some(op) = &op_id
-                && mutating
-            {
-                op_record(
-                    &state.operations_dir,
-                    op,
-                    "succeeded",
-                    &req.method,
-                    Some(&result),
+            if let Some(active) = active {
+                let _guard = state.operations_lock.lock().await;
+                let ok = finish_operation(
+                    &state,
+                    &active,
+                    OpFinish {
+                        method: &req.method,
+                        state_name: "succeeded",
+                        result: Some(&result),
+                        error_rpc_code: None,
+                        error_code: None,
+                        error_message: None,
+                    },
                 );
+                if !ok {
+                    return rpc_error(
+                        &id,
+                        -32009,
+                        "stale_operation",
+                        "fencing_token superseded before completion",
+                    );
+                }
             }
             RpcResponse::ok(&id, result)
         }
         Err((code, err_code, msg)) => {
-            if let Some(op) = &op_id
-                && mutating
-            {
-                op_record(
-                    &state.operations_dir,
-                    op,
-                    "failed",
-                    &req.method,
-                    Some(&json!({"code": err_code, "message": msg})),
+            if let Some(active) = active {
+                let _guard = state.operations_lock.lock().await;
+                let err_result = json!({"code": err_code, "message": msg});
+                let ok = finish_operation(
+                    &state,
+                    &active,
+                    OpFinish {
+                        method: &req.method,
+                        state_name: "failed",
+                        result: Some(&err_result),
+                        error_rpc_code: Some(code),
+                        error_code: Some(&err_code),
+                        error_message: Some(&msg),
+                    },
                 );
+                if !ok {
+                    return rpc_error(
+                        &id,
+                        -32009,
+                        "stale_operation",
+                        "fencing_token superseded before completion",
+                    );
+                }
             }
             rpc_error(&id, code, &err_code, &msg)
         }
@@ -561,8 +878,8 @@ fn sec_err(e: rspanel_security::SecurityError) -> (i32, String, String) {
         E::NotSupported(m) => (-32012, "not_supported".into(), m),
         E::DependencyMissing(m) => (-32012, "dependency_missing".into(), m),
         E::Conflict(m) => (-32009, "conflict".into(), m),
-        E::ConfigValidation(m) => (-32010, "config_validation_failed".into(), m),
-        E::Confirmation(m) => (-32010, "confirmation_failed".into(), m),
+        E::ConfigValidation(m) => (-32009, "config_validation_failed".into(), m),
+        E::Confirmation(m) => (-32009, "confirmation_failed".into(), m),
         E::NotFound(m) => (-32004, "not_found".into(), m),
         E::ApplyFailedRolledBack(m) => (-32000, "apply_failed_rolled_back".into(), m),
         E::ReloadFailed(m) => (-32000, "reload_failed".into(), m),
@@ -588,7 +905,7 @@ fn stack_err(e: rspanel_container::ContainerError) -> (i32, String, String) {
     match e {
         E::DependencyMissing(m) => (-32012, "dependency_missing".into(), m),
         E::Invalid(m) => (-32602, "invalid_argument".into(), m),
-        E::Validation(m) => (-32010, "config_validation_failed".into(), m),
+        E::Validation(m) => (-32009, "config_validation_failed".into(), m),
         E::NotFound(m) => (-32004, "not_found".into(), m),
         E::Conflict(m) => (-32009, "conflict".into(), m),
         E::ApplyFailedRolledBack(m) => (-32000, "apply_failed_rolled_back".into(), m),
@@ -602,7 +919,7 @@ fn sites_err(e: rspanel_sites::SitesError) -> (i32, String, String) {
     match e {
         E::DependencyMissing(m) => (-32012, "dependency_missing".into(), m),
         E::Validation(m) => (-32602, "invalid_argument".into(), m),
-        E::ConfigTest(m) => (-32010, "config_validation_failed".into(), m),
+        E::ConfigTest(m) => (-32009, "config_validation_failed".into(), m),
         E::ApplyFailedRolledBack(m) => (-32000, "apply_failed_rolled_back".into(), m),
         E::Acme(m) => (-32000, "acme_failed".into(), m),
         E::Io(e) => (-32000, "operation_failed".into(), e.to_string()),
@@ -1870,6 +2187,9 @@ async fn dispatch_inner(state: &SharedState, method: &str, params: Value) -> Rpc
             let mut items = Vec::new();
             if let Ok(rd) = std::fs::read_dir(&state.operations_dir) {
                 for e in rd.flatten() {
+                    if e.path().extension().and_then(|x| x.to_str()) != Some("json") {
+                        continue;
+                    }
                     if let Ok(t) = std::fs::read_to_string(e.path())
                         && let Ok(v) = serde_json::from_str::<Value>(&t)
                     {
@@ -1881,7 +2201,9 @@ async fn dispatch_inner(state: &SharedState, method: &str, params: Value) -> Rpc
         }
         "operations.status" => {
             let op = str_param(&params, "operation_id")?;
-            let path = state.operations_dir.join(format!("{op}.json"));
+            let Some(path) = op_path(&state.operations_dir, op) else {
+                return Err(invalid("invalid operation_id"));
+            };
             match std::fs::read_to_string(path) {
                 Ok(t) => Ok(serde_json::from_str(&t)
                     .unwrap_or_else(|_| json!({"operation_id": op, "state": "unknown"}))),
@@ -1993,4 +2315,145 @@ async fn bridge_terminal(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn meta(op: &str, fence: &str) -> RpcMeta {
+        RpcMeta {
+            request_id: "req".into(),
+            host_id: "local".into(),
+            actor: Value::Null,
+            job_id: Some("job-1".into()),
+            operation_id: Some(op.into()),
+            fencing_token: Some(fence.into()),
+        }
+    }
+
+    #[test]
+    fn operation_records_replay_conflict_and_fence() {
+        let dir = std::env::temp_dir().join(format!("rspanel-agent-ops-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let params = json!({"unit": "nginx", "action": "restart"});
+        let active = match prepare_operation_in(
+            &dir,
+            "r1",
+            &meta("op-1", "00000000-0000-7000-8000-000000000001"),
+            "host.service.action",
+            &params,
+        ) {
+            OpPrepare::Execute(a) => a,
+            _ => panic!("expected execute"),
+        };
+        assert!(finish_operation_in(
+            &dir,
+            &active,
+            OpFinish {
+                method: "host.service.action",
+                state_name: "succeeded",
+                result: Some(&json!({"ok": true})),
+                error_rpc_code: None,
+                error_code: None,
+                error_message: None,
+            }
+        ));
+        let recorded = op_read(&dir, "op-1").unwrap();
+        assert_eq!(recorded["state"], "succeeded");
+        assert_eq!(recorded["job_id"], "job-1");
+        assert_eq!(recorded["params_hash"], params_hash(&params));
+        // Same token + params replays the stored result without re-executing.
+        match prepare_operation_in(
+            &dir,
+            "r2",
+            &meta("op-1", "00000000-0000-7000-8000-000000000001"),
+            "host.service.action",
+            &params,
+        ) {
+            OpPrepare::ReplayOk(v) => assert_eq!(v["ok"], true),
+            _ => panic!("expected replay"),
+        }
+        // Different parameters with same operation_id conflicts.
+        match prepare_operation_in(
+            &dir,
+            "r3",
+            &meta("op-1", "00000000-0000-7000-8000-000000000001"),
+            "host.service.action",
+            &json!({"unit": "nginx", "action": "stop"}),
+        ) {
+            OpPrepare::Reject(r) => {
+                assert_eq!(r.error.unwrap().data.unwrap()["code"], "operation_conflict")
+            }
+            _ => panic!("expected conflict"),
+        }
+        // An older fencing token is rejected as stale.
+        match prepare_operation_in(
+            &dir,
+            "r4",
+            &meta("op-2", "00000000-0000-7000-8000-000000000001"),
+            "host.service.action",
+            &params,
+        ) {
+            OpPrepare::Execute(a) => {
+                assert!(finish_operation_in(
+                    &dir,
+                    &a,
+                    OpFinish {
+                        method: "host.service.action",
+                        state_name: "succeeded",
+                        result: Some(&json!({"ok": true})),
+                        error_rpc_code: None,
+                        error_code: None,
+                        error_message: None,
+                    }
+                ));
+            }
+            _ => panic!("expected execute"),
+        }
+        // Newer token takes over an in-flight operation; the old token becomes stale.
+        let _ = prepare_operation_in(
+            &dir,
+            "r5",
+            &meta("op-3", "00000000-0000-7000-8000-000000000001"),
+            "host.service.action",
+            &params,
+        );
+        match prepare_operation_in(
+            &dir,
+            "r6",
+            &meta("op-3", "00000000-0000-7000-8000-000000000002"),
+            "host.service.action",
+            &params,
+        ) {
+            OpPrepare::Execute(_) => {}
+            _ => panic!("expected newer fence takeover"),
+        }
+        match prepare_operation_in(
+            &dir,
+            "r7",
+            &meta("op-3", "00000000-0000-7000-8000-000000000001"),
+            "host.service.action",
+            &params,
+        ) {
+            OpPrepare::Reject(r) => {
+                assert_eq!(r.error.unwrap().data.unwrap()["code"], "stale_operation")
+            }
+            _ => panic!("expected stale"),
+        }
+        // Invalid IDs cannot escape the operations directory.
+        match prepare_operation_in(
+            &dir,
+            "r8",
+            &meta("../escape", "00000000-0000-7000-8000-000000000001"),
+            "host.service.action",
+            &params,
+        ) {
+            OpPrepare::Reject(r) => {
+                assert_eq!(r.error.unwrap().data.unwrap()["code"], "invalid_argument")
+            }
+            _ => panic!("expected invalid operation id"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

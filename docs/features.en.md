@@ -110,7 +110,7 @@ This file records **implemented and locally verified** user-facing capabilities.
 
 ## 9. Jobs & Realtime Events
 - [x] Persistent Job table and scheduler: queue claim, states (queued/running/cancelling/cancelled/succeeded/failed/reconciling), concurrency limit (4)
-- [x] Service actions and component installs execute as Jobs; Agent calls carry `operation_id`/`fencing_token`
+- [x] Service actions and component installs execute as Jobs; Agent calls carry `operation_id`/`fencing_token`; Agent operation records (0600 atomic writes) validate params hash and monotonic fencing tokens, reject old tokens with `stale_operation`, replay first success/failure for duplicate operations or return `operation_conflict`, and `operations.status/list` ignore invalid/temp files
 - [x] Job cancel API (creator or `host:manage`; queued cancels immediately, running becomes cancelling and finalizes after step; audit)
 - [x] Startup recovery: unfinished running/cancelling jobs move to reconciling and reconcile via Agent `operations.status`
 - [x] Job logs table, append and cursor query, job detail/logs page

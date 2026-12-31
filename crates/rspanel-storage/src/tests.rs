@@ -991,3 +991,121 @@ async fn plugin_rows_permissions_and_kv_crud() {
             .is_none()
     );
 }
+
+#[tokio::test]
+async fn job_policy_limits_and_idempotency_store() {
+    let dir = std::env::temp_dir().join(format!(
+        "rspanel-storage-policy-test-{}",
+        uuid::Uuid::now_v7()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let url = format!("sqlite://{}", dir.join("policy.db").display());
+    let store = Store::connect(&url, 2).await.unwrap();
+    store.migrate().await.unwrap();
+    let now = now_ms();
+    let make_job = |id: &str, kind: &str, target: &str, created: i64| JobRow {
+        id: id.into(),
+        host_id: "local".into(),
+        kind: kind.into(),
+        target_type: Some("service".into()),
+        target_id: Some(target.into()),
+        status: "queued".into(),
+        progress: Some(0),
+        message: None,
+        result_json: None,
+        error_json: None,
+        created_by: None,
+        created_at: created,
+        started_at: None,
+        finished_at: None,
+        params: serde_json::json!({}),
+        operation_id: Some(format!("op-{id}")),
+        fencing_token: Some(format!("fence-{id}")),
+        attempt: 1,
+        cancel_requested_at: None,
+        lease_expires_at: Some(0),
+    };
+    store
+        .create_job(&make_job("p1", "app-store.sync", "s1", now))
+        .await
+        .unwrap();
+    store
+        .create_job(&make_job("p2", "app-store.sync", "s2", now + 1))
+        .await
+        .unwrap();
+    store
+        .create_job(&make_job("p3", "host.service.action", "nginx", now + 2))
+        .await
+        .unwrap();
+    let mut limits = std::collections::HashMap::new();
+    limits.insert("app-store.sync".to_string(), 1usize);
+    let first = store
+        .claim_next_job_with_policy(60_000, &limits, 2)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(first.id, "p1");
+    // app-store.sync is at its kind limit (1); p3 is allowed to run concurrently.
+    let second = store
+        .claim_next_job_with_policy(60_000, &limits, 2)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(second.id, "p3");
+    assert!(
+        store
+            .claim_next_job_with_policy(60_000, &limits, 2)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    // Same target conflict blocks a new action on nginx while p3 is running.
+    let mut action = make_job("p4", "host.service.action", "nginx", now + 3);
+    action.status = "queued".into();
+    store.create_job(&action).await.unwrap();
+    store
+        .update_job("p1", "succeeded", Some(100), None, None, None)
+        .await
+        .unwrap();
+    let next = store
+        .claim_next_job_with_policy(60_000, &limits, 2)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(next.id, "p2");
+
+    let key = IdempotencyRow {
+        user_id: "u1".into(),
+        host_id: "local".into(),
+        scope: "POST /api/v1/demo".into(),
+        idem_key: "k1".into(),
+        request_hash: "sha256:abc".into(),
+        status_code: Some(201),
+        response_body: Some("Ym9keQ==".into()),
+        content_type: Some("application/json".into()),
+        location: None,
+        created_at: now,
+        expires_at: now + 60_000,
+    };
+    assert!(store.put_idempotency_key(&key).await.unwrap());
+    assert!(!store.put_idempotency_key(&key).await.unwrap());
+    let got = store
+        .get_idempotency_key("u1", "local", "POST /api/v1/demo", "k1")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(got.status_code, Some(201));
+    assert_eq!(store.prune_idempotency_keys().await.unwrap(), 0);
+    store
+        .delete_idempotency_key("u1", "local", "POST /api/v1/demo", "k1")
+        .await
+        .unwrap();
+    assert!(
+        store
+            .get_idempotency_key("u1", "local", "POST /api/v1/demo", "k1")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
