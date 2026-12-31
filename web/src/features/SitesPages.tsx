@@ -153,6 +153,15 @@ export function SitesPage() {
     } catch (err) { setError(err); }
   }
 
+  async function checkHealth(s: SiteDto) {
+    setError(null);
+    try {
+      const res = await api<{ ok: boolean; probes: Array<{ domain: string; status_code?: number | null; error?: string | null; latency_ms?: number }> }>(`/sites/${s.id}/health`);
+      const summary = res.probes.map((p) => `${p.domain}: ${p.status_code ?? p.error ?? '-'}`).join(', ');
+      setMessage(`${s.name}: ${res.ok ? t('sites.healthy') : t('sites.unhealthy')}${summary ? ` · ${summary}` : ''}`);
+    } catch (err) { setError(err); }
+  }
+
   async function reapply(s: SiteDto) {
     setError(null);
     try {
@@ -249,6 +258,7 @@ export function SitesPage() {
               <td>{s.desired_version ?? 0}</td>
               <td className="row-actions">
                 <button className="btn btn-sm" onClick={() => void checkStatus(s)}>{t('sites.checkStatus')}</button>
+                <button className="btn btn-sm" onClick={() => void checkHealth(s)}>{t('sites.checkHealth')}</button>
                 <button className="btn btn-sm" onClick={() => void reapply(s)}>{t('sites.reapply')}</button>
                 <button className="btn btn-sm" onClick={() => { setEditingId(s.id); setEditForm(formFromSite(s)); }}>{t('common.edit')}</button>
                 <button className="btn btn-sm" onClick={() => void openVersions(s)}>{t('sites.versions')}</button>

@@ -159,3 +159,9 @@ server {
 > 补充（N1 规划）：站点日志固定写入 `/var/log/nginx/rspanel-<site>-access.log` / `rspanel-<site>-error.log`（OpenResty 使用对应日志目录），由 Agent 写入 logrotate 配置轮转压缩；统一查看/下载/跟随见 [logging.md](logging.md)。
 
 > 补充（v0.1.0）：已实现 Web 服务器受控组件安装 `components.install`（白名单 `nginx`，发行版包 `nginx`，异步 Job、systemd 启用与 `nginx -t` 校验），前端在未检测到 Nginx/OpenResty 时提供一键安装引导；默认受管目录为发行版 `conf.d`（文件前缀 `rspanel-`），现有 Nginx 直接纳管。
+
+
+## 站点健康检查（ISSUE-014）
+
+- `GET /api/v1/sites/{id}/health`（`sites:read`，目标 `local`）→ Agent `sites.health_check`（domains/listen_port/ssl_enabled）；对每个域名（`*.example.com` 探测 `www.example.com`）使用 `curl --resolve <domain>:<port>:127.0.0.1 --max-redirs 0 --max-time 5 --connect-timeout 2` 访问 `http(s)://<domain>:<port>/`，HTTPS 探测仅检查可达性（`-k`；证书有效性/续期由证书模块管理）。
+- 返回 `{ok, listen_port, ssl_enabled, probes:[{domain,url,reachable,ok,status_code,latency_ms,error}], checked_at_ms}`；2xx/3xx 计为 ok；最多 10 个域名；不执行任意命令/不跟随重定向；前端站点页提供“健康检查”按钮。

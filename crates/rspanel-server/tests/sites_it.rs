@@ -264,6 +264,28 @@ fn handle_conn(stream: &mut UnixStream, state: &Arc<Mutex<FakeState>>) -> std::i
                 .collect();
             ok(json!({"items": items}))
         }
+        "sites.health_check" => {
+            state
+                .lock()
+                .unwrap()
+                .calls
+                .push((rpc_method, params.clone()));
+            ok(json!({
+                "ok": true,
+                "listen_port": params["listen_port"],
+                "ssl_enabled": params["ssl_enabled"],
+                "probes": [{
+                    "domain": params["domains"][0],
+                    "url": "http://example.com:80/",
+                    "reachable": true,
+                    "ok": true,
+                    "status_code": 200,
+                    "latency_ms": 12,
+                    "error": null
+                }],
+                "checked_at_ms": now
+            }))
+        }
         "sites.remove" => {
             state.lock().unwrap().calls.push((rpc_method, params));
             ok(json!({"ok": true}))
@@ -491,6 +513,18 @@ fn sites_lifecycle_drift_rollback_and_certificates_it() {
     assert_eq!(json(&synced)["status"], "synced");
     assert_eq!(json(&synced)["drift"], false);
     agent.state.lock().unwrap().drift = true;
+    let health = http(
+        port,
+        "GET",
+        &format!("/api/v1/sites/{site_id}/health"),
+        &[("Cookie", cookie.clone())],
+        None,
+    );
+    assert_eq!(health.status, 200, "health: {}", health.body);
+    assert_eq!(json(&health)["ok"], true);
+    assert_eq!(json(&health)["site_id"], site_id);
+    assert_eq!(json(&health)["probes"][0]["status_code"], 200);
+
     let drifted = http(
         port,
         "GET",

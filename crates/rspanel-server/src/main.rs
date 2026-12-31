@@ -440,6 +440,7 @@ async fn main() {
         )
         .route("/api/v1/sites/{id}/reapply", post(handlers::sites_reapply))
         .route("/api/v1/sites/{id}/status", get(handlers::sites_status))
+        .route("/api/v1/sites/{id}/health", get(handlers::sites_health))
         .route("/api/v1/sites/{id}/versions", get(handlers::sites_versions))
         .route(
             "/api/v1/sites/{id}/rollback",

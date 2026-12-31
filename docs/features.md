@@ -40,6 +40,7 @@
 - [x] 静态站点与反向代理站点创建/列表/详情/修改/删除，域名/端口/上游/根目录校验，防注入；受控扩展选项（`client_max_body_size`/`proxy_read_timeout`/`gzip`/`hsts`/`spa_fallback`）
 - [x] 站点配置生命周期：`PATCH` 更新并生成新版本、`reapply` 重新应用、配置备份到 `/var/lib/rspanel/agent/sites/backups/<site>/<ts>-v<n>/`、版本列表与回滚到任意历史版本（生成新版本）
 - [x] 配置漂移检测：站点状态 API 调 Agent 读取实际配置哈希对比期望哈希，标记 `synced`/`drifted`/`missing` 并更新页面状态
+- [x] 站点健康检查探测：`GET /api/v1/sites/{id}/health`（`sites:read`）→ Agent `sites.health_check` 使用 curl 对 `127.0.0.1:<listen_port>` 按域名/wildcard（`*.example.com` → `www.example.com`）`--resolve` + `--max-redirs 0` 探测 HTTP/HTTPS 可达性/状态码/延迟/错误（TLS 探测 `-k`，证书校验由证书模块管理），前端站点页健康检查按钮；新增单元测试与 `sites_it` 断言
 - [x] 配置渲染（含 HTTP→HTTPS 跳转、ACME 挑战路径、SSL 证书路径、TLS 协议）、`nginx -t` 校验、reload；校验/重载失败自动恢复旧配置，站点元数据/状态/版本登记与审计
 - [x] 证书管理：上传 PEM 证书链与私钥（大小限制、`openssl` 解析 SAN/CN、有效期/签发者/指纹、私钥与证书公钥匹配校验）、列表/改名/自动续期开关/删除；私钥仅由 Agent 写入证书目录 `0600`，API/审计不回显私钥
 - [x] ACME HTTP-01：`sites.cert_issue` Job 与 `POST /api/v1/certificates/acme`（域名/邮箱/目录 URL 校验、默认 Let's Encrypt 生产目录、支持 staging/自定义配置）、`POST /api/v1/certificates/{id}/renew` 手动续期；Agent 使用 `openssl` 生成/复用 P-256 账户密钥（`/var/lib/rspanel/agent/acme/account.key` 0600）与证书密钥/CSR、ES256 JWS 账户/订单/授权/挑战流程（`curl` HTTPS-only 无重定向）、挑战文件写入受管根 `/var/www/rspanel-acme` 并在成功/失败后清理、私钥/证书校验后 0600/0644 落盘；站点配置始终包含 ACME 挑战路径；绑定站点自动切换 SSL 并重新 apply；失败保留旧证书元数据或标记 `error`

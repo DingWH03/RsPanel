@@ -6,6 +6,7 @@
 
 ### Added
 
+- 站点健康检查（ISSUE-014/A7）：新增 Agent `sites.health_check` 与 `GET /api/v1/sites/{id}/health`（`sites:read`），对站点域名（含 wildcard → www 探测）经本机回环 `--resolve` 探测 HTTP/HTTPS 可达性、状态码、延迟与错误，TLS 探测不校验证书链（证书管理独立）；返回总体 `ok` 与逐域名 probes；前端站点页健康检查按钮与中英文案；新增单元测试与 `sites_it` 断言。
 - 审计导出加固与测试：CSV 导出对以 `= / + / - / @ / Tab / CR` 开头的字段加 `'` 防公式注入，保持引号/换行 CSV 转义；NDJSON 保留原始值；`toolbox_it` 覆盖格式过滤/limit/未认证/非法格式/导出审计记录。
 - 主机工具箱（ISSUE-035）：Agent 新增 `host.toolbox.info`/`host.timezone.set`/`host.journal.vacuum`/`host.docker.prune`/`host.updates.check`；Server 新增只读工具箱/更新检查与需 `confirm=true` 的时区/日志清理/Docker 分类清理 API（host:manage + CSRF + 审计，共享 `rspanel-proto::system_contract` 校验）；支持 timedatectl 或 /etc/localtime 时区回退、journald 1-365 天 vacuum、Docker containers/images/volumes/networks prune、apt/dnf/pacman 更新检查、重启提示；前端设置页工具箱卡片；新增 host/container/proto 单测与 `toolbox_it` 集成测试、更新 smoke 校验。
 - 架构收敛整理：`rspanel-server` 将原 `handlers/modules.rs` 拆分为 sites/certs、alerts、audit、settings、workloads 独立模块并删除单体文件；`rspanel-storage` 拆分 `models.rs`、17 个 `store_*.rs` 领域实现与 `tests.rs`（公开 API 不变）；前端所有路由改为 React.lazy/Suspense 懒加载并配置 Vite manualChunks（react/router/xterm 独立分包，消除 >500KiB 主 chunk 警告），移动端侧栏改为抽屉+遮罩，应用商店源信任模式/签名状态增加风险分级徽标。

@@ -1,5 +1,6 @@
 //! Nginx/OpenResty site configuration rendering, versioned apply and TLS certificates.
 pub mod acme;
+pub mod health;
 use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
 use std::fs;

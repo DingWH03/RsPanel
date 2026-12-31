@@ -1031,6 +1031,7 @@ pub fn openapi_document() -> Value {
             "/api/v1/sites/{id}": {"get": op("Get site details and versions", "sites:read"), "patch": post("Update site spec and re-apply", "sites:manage"), "delete": post("Delete site and rendered config", "sites:manage")},
             "/api/v1/sites/{id}/reapply": {"post": post("Re-apply current desired site spec", "sites:manage")},
             "/api/v1/sites/{id}/status": {"get": op("Check site drift against agent observed config hash", "sites:read")},
+            "/api/v1/sites/{id}/health": {"get": op("Site HTTP/HTTPS health probe via Agent (reachability/status/latency; read-only)", "sites:read")},
             "/api/v1/sites/{id}/versions": {"get": op("List site config versions", "sites:read")},
             "/api/v1/sites/{id}/rollback": {"post": post("Rollback site to a previous config version", "sites:manage")},
             "/api/v1/sites/{id}/logs": {"get": op("Query fixed-path site access/error logs", "logs:read")},

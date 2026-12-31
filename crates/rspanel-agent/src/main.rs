@@ -1087,6 +1087,33 @@ async fn dispatch_inner(state: &SharedState, method: &str, params: Value) -> Rpc
                 .collect();
             Ok(json!({ "items": items }))
         }
+        "sites.health_check" => {
+            let domains: Vec<String> = params
+                .get("domains")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let listen_port = params
+                .get("listen_port")
+                .and_then(Value::as_u64)
+                .and_then(|v| u16::try_from(v).ok())
+                .unwrap_or(0);
+            let ssl_enabled = params
+                .get("ssl_enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            tokio::task::spawn_blocking(move || {
+                rspanel_sites::health::probe_site(&domains, listen_port, ssl_enabled)
+            })
+            .await
+            .map_err(|e| internal(format!("site health task failed: {e}")))?
+            .map_err(sites_err)
+        }
         "sites.remove" => {
             let name = str_param(&params, "name")?;
             rspanel_sites::remove_site(name, &sites_managed_dir(state)).map_err(sites_err)?;

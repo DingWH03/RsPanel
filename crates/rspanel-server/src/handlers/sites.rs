@@ -1159,3 +1159,37 @@ pub async fn certificates_delete(
     .await;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
+
+pub async fn sites_health(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let auth = authenticate(&state, &headers).await?;
+    require_perm(&auth, "sites:read")?;
+    let row = state
+        .store
+        .get_site(&id)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| ApiError::not_found("site not found"))?;
+    ensure_local(&row.host_id)?;
+    let mut value = state
+        .agent
+        .with_timeout(std::time::Duration::from_secs(60))
+        .call(
+            "sites.health_check",
+            json!({
+                "domains": row.domains,
+                "listen_port": row.listen_port,
+                "ssl_enabled": row.ssl_enabled
+            }),
+        )
+        .await
+        .map_err(|e| map_agent_error(e, &row.host_id))?;
+    if let Some(obj) = value.as_object_mut() {
+        obj.insert("site_id".into(), json!(id));
+        obj.insert("name".into(), json!(row.name));
+    }
+    Ok(Json(value))
+}
