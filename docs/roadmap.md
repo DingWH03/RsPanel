@@ -5,7 +5,7 @@
 - 编号规则：新增任务使用下一个 `ISSUE-NNN`，历史编号不复用。
 - 状态：`todo` / `in-progress` / `blocked` / `review`（验收中）。
 - 优先级：`P0`（安全/基础阻塞）、`P1`（v0.1 必需）、`P2`（增强/后续）。
-- 当前基线：v0.1.0 已发布（2026-12-31）。单机 Linux 功能、统一日志/归档/日志中心、SQL `access_events`、系统工具箱、跨发行版/架构打包与 release Actions E2E 已完成；后续 v0.2/v0.3（多机、计划任务与备份等）见下文。已实现能力清单见 [features.md](features.md)，v0.1.0 验收与性能记录见 [archive/](archive/README.md)。
+- 当前基线：v0.1.1 已发布（2026-12-31，v0.1.0 的修订版）。单机 Linux 功能、统一日志/归档/日志中心、SQL `access_events`、系统工具箱、跨发行版/架构打包与 release Actions E2E 已完成；后续 v0.2/v0.3（多机、计划任务与备份等）见下文。已实现能力清单见 [features.md](features.md)，v0.1.0 验收与性能记录见 [archive/](archive/README.md)。
 
 ## 1. 里程碑
 

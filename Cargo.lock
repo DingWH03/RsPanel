@@ -2022,7 +2022,7 @@ dependencies = [
 
 [[package]]
 name = "rspanel-agent"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "base64",
@@ -2057,7 +2057,7 @@ dependencies = [
 
 [[package]]
 name = "rspanel-agent-client"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rspanel-proto",
  "serde",
@@ -2069,7 +2069,7 @@ dependencies = [
 
 [[package]]
 name = "rspanel-alerts"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hex",
  "serde_json",
@@ -2079,7 +2079,7 @@ dependencies = [
 
 [[package]]
 name = "rspanel-container"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hex",
  "rspanel-proto",
@@ -2093,7 +2093,7 @@ dependencies = [
 
 [[package]]
 name = "rspanel-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "flate2",
@@ -2105,7 +2105,7 @@ dependencies = [
 
 [[package]]
 name = "rspanel-ctl"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "argon2",
@@ -2128,7 +2128,7 @@ dependencies = [
 
 [[package]]
 name = "rspanel-database"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rspanel-pkg",
  "rspanel-proto",
@@ -2139,7 +2139,7 @@ dependencies = [
 
 [[package]]
 name = "rspanel-fs"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64",
  "flate2",
@@ -2154,7 +2154,7 @@ dependencies = [
 
 [[package]]
 name = "rspanel-gateway"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hex",
  "rand 0.8.8",
@@ -2165,7 +2165,7 @@ dependencies = [
 
 [[package]]
 name = "rspanel-host"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "libc",
@@ -2177,7 +2177,7 @@ dependencies = [
 
 [[package]]
 name = "rspanel-pkg"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "thiserror 2.0.27",
@@ -2186,7 +2186,7 @@ dependencies = [
 
 [[package]]
 name = "rspanel-plugin"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64",
  "chrono",
@@ -2207,7 +2207,7 @@ dependencies = [
 
 [[package]]
 name = "rspanel-proto"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2216,7 +2216,7 @@ dependencies = [
 
 [[package]]
 name = "rspanel-scheduler"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "serde",
@@ -2225,7 +2225,7 @@ dependencies = [
 
 [[package]]
 name = "rspanel-security"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "hex",
@@ -2240,7 +2240,7 @@ dependencies = [
 
 [[package]]
 name = "rspanel-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "argon2",
  "axum",
@@ -2281,7 +2281,7 @@ dependencies = [
 
 [[package]]
 name = "rspanel-sites"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64",
  "chrono",
@@ -2295,7 +2295,7 @@ dependencies = [
 
 [[package]]
 name = "rspanel-stack"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hex",
  "serde",
@@ -2307,7 +2307,7 @@ dependencies = [
 
 [[package]]
 name = "rspanel-storage"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "rspanel-core",
@@ -2321,7 +2321,7 @@ dependencies = [
 
 [[package]]
 name = "rspanel-terminal"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "portable-pty",
  "rspanel-proto",
