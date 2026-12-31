@@ -55,10 +55,13 @@ if [[ "$IMAGE" == "archlinuxarm-rootfs" ]]; then
   LOCAL_IMAGE="rspanel-e2e-archlinuxarm:local"
   if ! docker image inspect "$LOCAL_IMAGE" >/dev/null 2>&1; then
     echo "distro-e2e: preparing Arch Linux ARM rootfs image"
-    ROOTFS_WORK="$(mktemp -d)"
-    curl -fsSL --retry 3 --retry-delay 2 http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz | tar -xz -C "$ROOTFS_WORK"
-    tar -C "$ROOTFS_WORK" -c . | docker import - "$LOCAL_IMAGE" >/dev/null
-    rm -rf "$ROOTFS_WORK"
+    ROOTFS_ARCHIVE="$(mktemp /tmp/rspanel-archlinuxarm-XXXXXX.tar.gz)"
+    if ! curl -fsSL --retry 3 --retry-delay 2 http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz -o "$ROOTFS_ARCHIVE"; then
+      rm -f "$ROOTFS_ARCHIVE"
+      exit 1
+    fi
+    docker import "$ROOTFS_ARCHIVE" "$LOCAL_IMAGE" >/dev/null
+    rm -f "$ROOTFS_ARCHIVE"
   fi
   IMAGE="$LOCAL_IMAGE"
 fi
