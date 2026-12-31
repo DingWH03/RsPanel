@@ -48,6 +48,15 @@ prepare_binaries() {
   (cd "$ROOT" && cargo build --release --locked --bin rspanel-agent --bin rspanel-server --bin rspanel-ctl)
 }
 
+release_bin() {
+  local name="$1"
+  local target_dir="${CARGO_TARGET_DIR:-$ROOT/target}"
+  if [[ "$target_dir" != /* ]]; then
+    target_dir="$ROOT/$target_dir"
+  fi
+  printf '%s/release/%s\n' "$target_dir" "$name"
+}
+
 stage_common() {
   local stage="$1"
   mkdir -p "$stage/usr/bin" \
@@ -66,9 +75,9 @@ stage_common() {
     "$stage/var/log/rspanel/agent" \
     "$stage/var/log/rspanel/ctl" \
     "$stage/opt/rspanel/stacks"
-  install -m 0755 "$ROOT/target/release/rspanel-agent" "$stage/usr/bin/rspanel-agent"
-  install -m 0755 "$ROOT/target/release/rspanel-server" "$stage/usr/bin/rspanel-server"
-  install -m 0755 "$ROOT/target/release/rspanel-ctl" "$stage/usr/bin/rspanel-ctl"
+  install -m 0755 "$(release_bin rspanel-agent)" "$stage/usr/bin/rspanel-agent"
+  install -m 0755 "$(release_bin rspanel-server)" "$stage/usr/bin/rspanel-server"
+  install -m 0755 "$(release_bin rspanel-ctl)" "$stage/usr/bin/rspanel-ctl"
   install -m 0644 "$ROOT/packaging/systemd/rspanel-agent.service" "$stage/usr/lib/systemd/system/rspanel-agent.service"
   install -m 0644 "$ROOT/packaging/systemd/rspanel-server.service" "$stage/usr/lib/systemd/system/rspanel-server.service"
   install -m 0644 "$ROOT/packaging/sysusers/rspanel.conf" "$stage/usr/lib/sysusers.d/rspanel.conf"
