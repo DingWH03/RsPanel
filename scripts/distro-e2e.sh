@@ -136,6 +136,11 @@ echo "distro-e2e: installing $PACKAGE_NAME"
 docker exec "$CONTAINER" /bin/bash -lc "$INSTALL_CMD"
 docker exec "$CONTAINER" /bin/bash -lc '
   set -euo pipefail
+  systemctl start rspanel-agent.service rspanel-server.service || true
+  for _ in $(seq 1 60); do
+    if curl -fsS http://127.0.0.1:7080/healthz >/dev/null 2>&1; then break; fi
+    sleep 1
+  done
   mkdir -p /etc/systemd/system/rspanel-server.service.d
   printf "[Service]\nEnvironment=RSPANEL_APPSTORE_ALLOW_LOCAL=1\n" > /etc/systemd/system/rspanel-server.service.d/appstore-local.conf
   systemctl daemon-reload
